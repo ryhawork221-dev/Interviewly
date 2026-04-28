@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
+import { ProfileNameLink } from "@/components/ProfileNameLink";
 
 interface Profile {
   _id: string;
+  detailLink?: string;
   profile: {
     info: {
       name: string;
@@ -23,6 +25,8 @@ export default function ProfileManagementPage() {
   const router = useRouter();
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [loading, setLoading] = useState(true);
+  const [linkDrafts, setLinkDrafts] = useState<Record<string, string>>({});
+  const [savingId, setSavingId] = useState<string | null>(null);
 
   useEffect(() => {
     fetch("/api/profiles")
@@ -34,12 +38,53 @@ export default function ProfileManagementPage() {
       .catch(() => setLoading(false));
   }, []);
 
+  const profilesSyncKey = useMemo(
+    () => JSON.stringify(profiles.map((p) => [p._id, p.detailLink ?? ""])),
+    [profiles]
+  );
+
+  useEffect(() => {
+    setLinkDrafts((prev) => {
+      const next: Record<string, string> = {};
+      for (const p of profiles) {
+        next[p._id] = prev[p._id] ?? p.detailLink ?? "";
+      }
+      return next;
+    });
+  }, [profilesSyncKey]);
+
   const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.preventDefault();
     if (!confirm("Delete this profile?")) return;
     const res = await fetch(`/api/profiles/${id}`, { method: "DELETE" });
     if (res.ok) setProfiles((prev) => prev.filter((p) => p._id !== id));
   };
+
+  const saveDetailLink = useCallback(
+    async (profile: Profile, e: React.MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const draft = (linkDrafts[profile._id] ?? "").trim();
+      const prevServer = (profile.detailLink ?? "").trim();
+      if (draft === prevServer) return;
+      setSavingId(profile._id);
+      try {
+        const res = await fetch(`/api/profiles/${profile._id}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ profile: profile.profile, detailLink: draft }),
+        });
+        if (res.ok) {
+          setProfiles((prev) =>
+            prev.map((p) => (p._id === profile._id ? { ...p, detailLink: draft } : p))
+          );
+        }
+      } finally {
+        setSavingId(null);
+      }
+    },
+    [linkDrafts]
+  );
 
   if (loading) {
     return (
@@ -64,7 +109,7 @@ export default function ProfileManagementPage() {
         </button>
       </div>
       <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
-        <table className="w-full text-left text-sm">
+        <table className="w-full min-w-[960px] text-left text-sm">
           <thead className="border-b border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800">
             <tr>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Name</th>
@@ -72,6 +117,9 @@ export default function ProfileManagementPage() {
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Location</th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Phone</th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">LinkedIn</th>
+              <th className="min-w-[12rem] px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">
+                Detail link
+              </th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Created</th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Updated</th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Actions</th>
@@ -85,7 +133,13 @@ export default function ProfileManagementPage() {
                 onClick={() => router.push(`/admin/profile/${profile._id}`)}
               >
                 <td className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">
-                  {profile.profile?.info?.name ?? "—"}
+                  <ProfileNameLink
+                    profileId={profile._id}
+                    label={profile.profile?.info?.name ?? "—"}
+                    detailLink={profile.detailLink}
+                    className="font-medium text-zinc-900 dark:text-zinc-100"
+                    onLinkClick={(e) => e.stopPropagation()}
+                  />
                 </td>
                 <td className="px-4 py-3 text-zinc-700 dark:text-zinc-300">
                   {profile.profile?.info?.email ?? "—"}
@@ -110,6 +164,30 @@ export default function ProfileManagementPage() {
                   ) : (
                     "—"
                   )}
+                </td>
+                <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex max-w-xs flex-col gap-1">
+                    <input
+                      type="url"
+                      placeholder="https://…"
+                      value={linkDrafts[profile._id] ?? ""}
+                      onChange={(e) =>
+                        setLinkDrafts((prev) => ({ ...prev, [profile._id]: e.target.value }))
+                      }
+                      className="w-full rounded border border-zinc-300 bg-white px-2 py-1 text-xs dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
+                    />
+                    <button
+                      type="button"
+                      disabled={
+                        savingId === profile._id ||
+                        (linkDrafts[profile._id] ?? "").trim() === (profile.detailLink ?? "").trim()
+                      }
+                      onClick={(e) => void saveDetailLink(profile, e)}
+                      className="self-start rounded border border-zinc-300 px-2 py-0.5 text-xs font-medium hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-600 dark:hover:bg-zinc-800"
+                    >
+                      {savingId === profile._id ? "Saving…" : "Save link"}
+                    </button>
+                  </div>
                 </td>
                 <td className="px-4 py-3 text-zinc-600 dark:text-zinc-400">
                   {profile.createdAt

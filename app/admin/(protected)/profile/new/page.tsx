@@ -28,6 +28,7 @@ export default function NewProfilePage() {
   const [editedJson, setEditedJson] = useState(
     () => JSON.stringify(DEFAULT_PROFILE, null, 2)
   );
+  const [detailLink, setDetailLink] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -49,7 +50,7 @@ export default function NewProfilePage() {
       const res = await fetch("/api/profiles/new", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(parsed),
+        body: JSON.stringify({ ...parsed, detailLink: detailLink.trim() }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -89,6 +90,18 @@ export default function NewProfilePage() {
         </button>
       </div>
       {error && <p className="mb-2 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      <div className="mb-4 rounded-lg border border-zinc-200 bg-zinc-50/80 p-4 dark:border-zinc-700 dark:bg-zinc-800/50">
+        <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
+          Detail link (optional)
+        </label>
+        <input
+          type="url"
+          value={detailLink}
+          onChange={(e) => setDetailLink(e.target.value)}
+          placeholder="https://…"
+          className="w-full max-w-xl rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
+        />
+      </div>
       <JsonEditor
         value={editedJson}
         onChange={setEditedJson}

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { format } from "date-fns";
 import { JobTitleLink } from "@/components/JobTitleLink";
+import { ProfileNameLink } from "@/components/ProfileNameLink";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
 import { INTERVIEW_WORKFLOW_LABELS, applicationStageLabel } from "@/types";
 import type { ApplicationDetailModel, ApplicationInterviewListRow } from "@/components/applicationDetailTypes";
@@ -11,6 +12,8 @@ interface ApplicationDetailsSidebarProps {
   application: ApplicationDetailModel;
   applicationId: string;
   profileMap: Record<string, string>;
+  /** Profile id → detail URL for linked profile name */
+  profileDetailLinks?: Record<string, string>;
   interviews: ApplicationInterviewListRow[];
   onStartNewInterview: () => void;
   onDeleteApplication: () => void;
@@ -22,6 +25,7 @@ export function ApplicationDetailsSidebar({
   application,
   applicationId,
   profileMap,
+  profileDetailLinks,
   interviews,
   onStartNewInterview,
   onDeleteApplication,
@@ -51,7 +55,12 @@ export function ApplicationDetailsSidebar({
         <div>
           <dt className="text-zinc-500 dark:text-zinc-400">Profile</dt>
           <dd className="font-medium text-zinc-900 dark:text-zinc-100">
-            {profileMap[application.associatedProfile] ?? application.associatedProfile}
+            <ProfileNameLink
+              profileId={application.associatedProfile}
+              label={profileMap[application.associatedProfile] ?? application.associatedProfile}
+              detailLink={profileDetailLinks?.[application.associatedProfile]}
+              className="font-medium text-zinc-900 dark:text-zinc-100"
+            />
           </dd>
         </div>
         <div>

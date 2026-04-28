@@ -23,6 +23,7 @@ import {
   weekColumnDays,
 } from "@/components/InterviewCalendarTimeline";
 import { JobTitleLink } from "@/components/JobTitleLink";
+import { ProfileNameLink } from "@/components/ProfileNameLink";
 import {
   INTERVIEW_WORKFLOW_LABELS,
   type InterviewDetails,
@@ -270,7 +271,9 @@ function InterviewMonthCalendar({
 export default function InterviewsPage() {
   const router = useRouter();
   const [interviews, setInterviews] = useState<InterviewRow[]>([]);
-  const [profiles, setProfiles] = useState<{ _id: string; profile: { info: { name: string } } }[]>([]);
+  const [profiles, setProfiles] = useState<
+    { _id: string; detailLink?: string; profile: { info: { name: string } } }[]
+  >([]);
   const [interviewers, setInterviewers] = useState<{ _id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -335,6 +338,10 @@ export default function InterviewsPage() {
   }, []);
 
   const profileMap = Object.fromEntries(profiles.map((p) => [p._id, p.profile?.info?.name ?? p._id]));
+  const profileDetailLinks = useMemo(
+    () => Object.fromEntries(profiles.map((p) => [p._id, p.detailLink ?? ""])),
+    [profiles]
+  );
   const interviewerMap = Object.fromEntries(interviewers.map((p) => [p._id, p.name || p._id]));
 
   const whoLabel = useCallback((iv: InterviewDetails | null | undefined): string => {
@@ -496,6 +503,7 @@ export default function InterviewsPage() {
                 onSelectDay={setSelectedDay}
                 interviews={interviews}
                 profileMap={profileMap}
+                profileDetailLinks={profileDetailLinks}
                 whoLabel={whoLabel}
                 onOpenInterview={openInterviewFromTimeline}
               />
@@ -510,6 +518,7 @@ export default function InterviewsPage() {
                 onSelectDay={setSelectedDay}
                 interviews={interviews}
                 profileMap={profileMap}
+                profileDetailLinks={profileDetailLinks}
                 whoLabel={whoLabel}
                 onOpenInterview={openInterviewFromTimeline}
               />
@@ -578,7 +587,13 @@ export default function InterviewsPage() {
                         />
                       </td>
                       <td className="px-3 py-3 text-zinc-700 dark:text-zinc-300">
-                        {profileMap[row.associatedProfile] ?? row.associatedProfile}
+                        <ProfileNameLink
+                          profileId={row.associatedProfile}
+                          label={profileMap[row.associatedProfile] ?? row.associatedProfile}
+                          detailLink={profileDetailLinks[row.associatedProfile]}
+                          className="text-zinc-700 dark:text-zinc-300"
+                          onLinkClick={(e) => e.stopPropagation()}
+                        />
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 text-zinc-600 dark:text-zinc-400">
                         {row.applicationCreatedAt

@@ -42,6 +42,7 @@ interface InterviewerOption {
 
 interface Profile {
   _id: string;
+  detailLink?: string;
   profile: { info: { name: string } };
 }
 
@@ -261,6 +262,9 @@ export default function InterviewDetailPage() {
   const profileMap = Object.fromEntries(
     profiles.map((p) => [p._id, p.profile?.info?.name ?? p._id])
   );
+  const profileDetailLinks = Object.fromEntries(
+    profiles.map((p) => [p._id, p.detailLink ?? ""])
+  );
 
   return (
     <div className="mx-auto max-w-[1600px] px-4 py-8">
@@ -299,6 +303,7 @@ export default function InterviewDetailPage() {
             application={application}
             applicationId={application._id}
             profileMap={profileMap}
+            profileDetailLinks={profileDetailLinks}
             interviews={interviews}
             onStartNewInterview={startNewInterview}
             onDeleteApplication={handleDeleteApplication}

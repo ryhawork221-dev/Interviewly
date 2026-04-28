@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import Link from "next/link";
 import { JobTitleLink } from "@/components/JobTitleLink";
+import { ProfileNameLink } from "@/components/ProfileNameLink";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
@@ -23,7 +24,9 @@ export default function ApplicationsPage() {
   const router = useRouter();
   const [applications, setApplications] = useState<Application[]>([]);
   const [total, setTotal] = useState(0);
-  const [profiles, setProfiles] = useState<{ _id: string; profile: { info: { name: string } } }[]>([]);
+  const [profiles, setProfiles] = useState<
+    { _id: string; detailLink?: string; profile: { info: { name: string } } }[]
+  >([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -81,6 +84,10 @@ export default function ApplicationsPage() {
   }, [page, pageSize, searchParam, profileFilter]);
 
   const profileMap = Object.fromEntries(profiles.map((p) => [p._id, p.profile?.info?.name ?? p._id]));
+  const profileDetailLinks = useMemo(
+    () => Object.fromEntries(profiles.map((p) => [p._id, p.detailLink ?? ""])),
+    [profiles]
+  );
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   const toggleSelect = (id: string, e: React.MouseEvent) => {
@@ -337,7 +344,13 @@ export default function ApplicationsPage() {
                   />
                 </td>
                 <td className="px-4 py-3 text-zinc-700 dark:text-zinc-300">
-                  {profileMap[app.associatedProfile] ?? app.associatedProfile}
+                  <ProfileNameLink
+                    profileId={app.associatedProfile}
+                    label={profileMap[app.associatedProfile] ?? app.associatedProfile}
+                    detailLink={profileDetailLinks[app.associatedProfile]}
+                    className="text-zinc-700 dark:text-zinc-300"
+                    onLinkClick={(e) => e.stopPropagation()}
+                  />
                 </td>
                 <td className="px-4 py-3 text-zinc-600 dark:text-zinc-400">
                   {app.createdAt ? format(new Date(app.createdAt), "MMM d, yyyy") : "—"}

@@ -16,6 +16,7 @@ import type {
 
 interface Profile {
   _id: string;
+  detailLink?: string;
   profile: { info: { name: string } };
 }
 
@@ -73,6 +74,9 @@ export default function ApplicationDetailPage() {
   const profileMap = Object.fromEntries(
     profiles.map((p) => [p._id, p.profile?.info?.name ?? p._id])
   );
+  const profileDetailLinks = Object.fromEntries(
+    profiles.map((p) => [p._id, p.detailLink ?? ""])
+  );
 
   const handleDelete = async () => {
     if (!confirm("Delete this application?")) return;
@@ -100,6 +104,7 @@ export default function ApplicationDetailPage() {
           application={application}
           applicationId={id}
           profileMap={profileMap}
+          profileDetailLinks={profileDetailLinks}
           interviews={interviews}
           onStartNewInterview={startNewInterview}
           onDeleteApplication={handleDelete}

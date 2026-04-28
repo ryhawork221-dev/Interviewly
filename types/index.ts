@@ -51,6 +51,8 @@ export interface ProfileData {
 export interface Profile {
   _id: ObjectId;
   profile: ProfileData;
+  /** Optional URL (e.g. portfolio) shown as the profile name link in tables. */
+  detailLink?: string;
   createdAt: Date;
   updatedAt: Date;
 }

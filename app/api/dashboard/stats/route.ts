@@ -178,7 +178,7 @@ export async function GET(request: Request) {
       db
         .collection(collections.profiles)
         .find(profileQuery)
-        .project({ _id: 1, "profile.info.name": 1 })
+        .project({ _id: 1, "profile.info.name": 1, detailLink: 1 })
         .toArray(),
     ]);
 
@@ -219,9 +219,11 @@ export async function GET(request: Request) {
         const total = APPLICATION_STATUSES.reduce((acc, s) => acc + counts[s], 0) + other;
         const name =
           (doc as { profile?: { info?: { name?: string } } }).profile?.info?.name?.trim() || id;
+        const detailLink = (doc as { detailLink?: string }).detailLink;
         return {
           profileId: id,
           name,
+          detailLink: typeof detailLink === "string" ? detailLink : "",
           counts,
           other,
           total,

@@ -59,10 +59,15 @@ export async function PUT(
     const body = await request.json();
     const db = await getDb();
     const now = new Date();
-    const result = await db.collection(collections.profiles).updateOne(
-      { _id: oid },
-      { $set: { profile: body.profile, updatedAt: now } }
-    );
+    const hasProfile = body.profile !== undefined;
+    const hasDetailLink = "detailLink" in body && typeof body.detailLink === "string";
+    if (!hasProfile && !hasDetailLink) {
+      return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
+    }
+    const $set: Record<string, unknown> = { updatedAt: now };
+    if (hasProfile) $set.profile = body.profile;
+    if (hasDetailLink) $set.detailLink = body.detailLink.trim();
+    const result = await db.collection(collections.profiles).updateOne({ _id: oid }, { $set });
     if (result.matchedCount === 0) {
       return NextResponse.json({ error: "Profile not found" }, { status: 404 });
     }

@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { JobTitleLink } from "@/components/JobTitleLink";
+import { ProfileNameLink } from "@/components/ProfileNameLink";
 import { format } from "date-fns";
 import { SCHEDULE_QUEUE_LABELS, type ScheduleQueueMode } from "@/types";
 import { applicationStageLabel } from "@/types";
@@ -22,7 +23,9 @@ interface ScheduleRow {
 export default function SchedulePage() {
   const router = useRouter();
   const [rows, setRows] = useState<ScheduleRow[]>([]);
-  const [profiles, setProfiles] = useState<{ _id: string; profile: { info: { name: string } } }[]>([]);
+  const [profiles, setProfiles] = useState<
+    { _id: string; detailLink?: string; profile: { info: { name: string } } }[]
+  >([]);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback((opts?: { silent?: boolean }) => {
@@ -50,6 +53,10 @@ export default function SchedulePage() {
   }, []);
 
   const profileMap = Object.fromEntries(profiles.map((p) => [p._id, p.profile?.info?.name ?? p._id]));
+  const profileDetailLinks = useMemo(
+    () => Object.fromEntries(profiles.map((p) => [p._id, p.detailLink ?? ""])),
+    [profiles]
+  );
 
   const setQueueMode = async (row: ScheduleRow, mode: ScheduleQueueMode) => {
     const slug = interviewDetailSlug(row.associatedApplication, row._id);
@@ -118,7 +125,12 @@ export default function SchedulePage() {
                     <JobTitleLink title={row.associatedJob?.title} link={row.associatedJob?.link} />
                   </td>
                   <td className="px-4 py-3 text-zinc-700 dark:text-zinc-300">
-                    {profileMap[row.associatedProfile] ?? row.associatedProfile}
+                    <ProfileNameLink
+                      profileId={row.associatedProfile}
+                      label={profileMap[row.associatedProfile] ?? row.associatedProfile}
+                      detailLink={profileDetailLinks[row.associatedProfile]}
+                      className="text-zinc-700 dark:text-zinc-300"
+                    />
                   </td>
                   <td className="px-4 py-3">
                     <span className="rounded bg-zinc-200 px-2 py-0.5 text-xs dark:bg-zinc-700">

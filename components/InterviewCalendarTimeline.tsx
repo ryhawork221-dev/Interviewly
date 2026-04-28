@@ -26,6 +26,7 @@ import {
   TIMELINE_START_HOUR,
 } from "@/lib/interviewTimeline";
 import { profileRescheduledBorderClass, profileSlotClassNames } from "@/lib/profileTimelineColor";
+import { ProfileNameLink } from "@/components/ProfileNameLink";
 
 /** Pixels per hour row; slot heights scale with this (e.g. 30 min = HOUR_PX / 2). */
 const HOUR_PX = 48;
@@ -149,6 +150,7 @@ function useMounted() {
 function InterviewSlotDetailPopover({
   row,
   profileMap,
+  profileDetailLinks,
   whoLabel,
   onClose,
   onOpenInterview,
@@ -156,6 +158,7 @@ function InterviewSlotDetailPopover({
 }: {
   row: TimelineInterviewRow;
   profileMap: Record<string, string>;
+  profileDetailLinks?: Record<string, string>;
   whoLabel: (iv: InterviewDetails | null | undefined) => string;
   onClose: () => void;
   onOpenInterview: (row: TimelineInterviewRow) => void;
@@ -182,8 +185,17 @@ function InterviewSlotDetailPopover({
       }}
     >
       <div className="flex items-start justify-between gap-2">
-        <h2 id="interview-slot-popover-title" className="font-semibold leading-snug text-zinc-900 dark:text-zinc-100">
-          {name}
+        <h2
+          id="interview-slot-popover-title"
+          className="font-semibold leading-snug text-zinc-900 dark:text-zinc-100"
+        >
+          <ProfileNameLink
+            profileId={row.associatedProfile}
+            label={name}
+            detailLink={profileDetailLinks?.[row.associatedProfile]}
+            className="font-semibold leading-snug text-zinc-900 dark:text-zinc-100"
+            linkClassName="text-sm font-semibold"
+          />
         </h2>
         <button
           type="button"
@@ -292,6 +304,7 @@ export function InterviewCalendarTimeline({
   onSelectDay,
   interviews,
   profileMap,
+  profileDetailLinks,
   whoLabel,
   onOpenInterview,
 }: {
@@ -303,6 +316,7 @@ export function InterviewCalendarTimeline({
   onSelectDay: (d: Date) => void;
   interviews: TimelineInterviewRow[];
   profileMap: Record<string, string>;
+  profileDetailLinks?: Record<string, string>;
   whoLabel: (iv: InterviewDetails | null | undefined) => string;
   onOpenInterview: (row: TimelineInterviewRow) => void;
 }) {
@@ -646,6 +660,7 @@ export function InterviewCalendarTimeline({
             <InterviewSlotDetailPopover
               row={detail.row}
               profileMap={profileMap}
+              profileDetailLinks={profileDetailLinks}
               whoLabel={whoLabel}
               onClose={() => setDetail(null)}
               onOpenInterview={onOpenInterview}

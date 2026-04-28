@@ -19,10 +19,12 @@ import {
   APPLICATION_STATUS_LABELS,
   type ApplicationStatus,
 } from "@/types";
+import { ProfileNameLink } from "@/components/ProfileNameLink";
 
 interface ProfileBreakdown {
   profileId: string;
   name: string;
+  detailLink?: string;
   counts: Record<ApplicationStatus, number>;
   other: number;
   total: number;
@@ -226,7 +228,12 @@ export default function DashboardPage() {
                     className="border-b border-zinc-100 dark:border-zinc-800"
                   >
                     <td className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">
-                      {row.name}
+                      <ProfileNameLink
+                        profileId={row.profileId}
+                        label={row.name}
+                        detailLink={row.detailLink}
+                        className="font-medium text-zinc-900 dark:text-zinc-100"
+                      />
                     </td>
                     {APPLICATION_STATUSES.map((s) => (
                       <td
@@ -303,7 +310,12 @@ export default function DashboardPage() {
                 className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900"
               >
                 <h3 className="mb-2 text-center text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                  {row.name}
+                  <ProfileNameLink
+                    profileId={row.profileId}
+                    label={row.name}
+                    detailLink={row.detailLink}
+                    className="text-sm font-semibold text-zinc-900 dark:text-zinc-100"
+                  />
                 </h3>
                 {slices.length === 0 ? (
                   <p className="py-12 text-center text-xs text-zinc-500">No interviews</p>

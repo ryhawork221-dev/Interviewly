@@ -25,6 +25,9 @@ export async function POST(request: Request) {
         experience: [],
         certifications: [],
       },
+      ...(typeof body.detailLink === "string" && body.detailLink.trim()
+        ? { detailLink: body.detailLink.trim() }
+        : {}),
       createdAt: now,
       updatedAt: now,
     };
