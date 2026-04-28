@@ -3,8 +3,9 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { collections } from "@/lib/db";
-import { ObjectId } from "mongodb";
+import { ObjectId, type Document, type WithId } from "mongodb";
 import type { AssociatedJob, ResumeData } from "@/types";
+import { serializeApplication } from "@/lib/applicationJson";
 
 export async function GET(request: Request) {
   try {
@@ -16,6 +17,7 @@ export async function GET(request: Request) {
     const page = Math.max(1, parseInt(searchParams.get("page") ?? "1", 10) || 1);
     const pageSize = Math.min(100, Math.max(1, parseInt(searchParams.get("pageSize") ?? "10", 10) || 10));
     const searchQuery = (searchParams.get("search") ?? "").trim();
+    const profileIdParam = (searchParams.get("profileId") ?? "").trim();
 
     const db = await getDb();
     const user = await db.collection(collections.users).findOne({
@@ -24,28 +26,92 @@ export async function GET(request: Request) {
     if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
     const isAdmin = (session.user as { isAdmin?: boolean }).isAdmin;
     const profileIds = (user.accessibleProfiles || []) as ObjectId[];
-    const filter: { associatedProfile?: { $in: ObjectId[] }; $or?: { [k: string]: unknown }[] } = {};
+    const parts: Record<string, unknown>[] = [];
+
     if (!isAdmin) {
       if (!profileIds.length) {
         return NextResponse.json({ applications: [], total: 0 });
       }
-      filter.associatedProfile = { $in: profileIds };
-    }
-    if (searchQuery) {
-      const re = new RegExp(searchQuery.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-      filter.$or = [
-        { "associatedJob.company": re },
-        { "associatedJob.title": re },
-        { "associatedJob.link": re },
-      ];
+      if (profileIdParam && ObjectId.isValid(profileIdParam)) {
+        const pid = new ObjectId(profileIdParam);
+        const allowed = profileIds.some((id) => id.equals(pid));
+        if (!allowed) {
+          return NextResponse.json({ applications: [], total: 0 });
+        }
+        parts.push({ associatedProfile: pid });
+      } else {
+        parts.push({ associatedProfile: { $in: profileIds } });
+      }
+    } else if (profileIdParam && ObjectId.isValid(profileIdParam)) {
+      parts.push({ associatedProfile: new ObjectId(profileIdParam) });
     }
 
+    if (searchQuery) {
+      const re = new RegExp(searchQuery.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+      parts.push({
+        $or: [
+          { "associatedJob.company": re },
+          { "associatedJob.title": re },
+          { "associatedJob.link": re },
+        ],
+      });
+    }
+
+    const filter: Record<string, unknown> =
+      parts.length === 0 ? {} : parts.length === 1 ? parts[0]! : { $and: parts };
+
     const coll = db.collection(collections.applications);
-    const [applications, total] = await Promise.all([
-      coll.find(filter).sort({ updatedAt: -1 }).skip((page - 1) * pageSize).limit(pageSize).toArray(),
+    const skip = (page - 1) * pageSize;
+
+    const pipeline: Document[] = [
+      { $match: filter },
+      {
+        $lookup: {
+          from: collections.interviews,
+          let: { aid: "$_id" },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $and: [
+                    { $eq: ["$associatedApplication", "$$aid"] },
+                    { $eq: ["$status", "scheduling"] },
+                  ],
+                },
+              },
+            },
+            { $limit: 1 },
+            { $project: { _id: 1 } },
+          ],
+          as: "_schedIv",
+        },
+      },
+      {
+        $addFields: {
+          schedulingInterviewId: {
+            $cond: [
+              { $gt: [{ $size: "$_schedIv" }, 0] },
+              { $toString: { $arrayElemAt: ["$_schedIv._id", 0] } },
+              null,
+            ],
+          },
+        },
+      },
+      { $project: { _schedIv: 0 } },
+      { $sort: { updatedAt: -1 } },
+      { $skip: skip },
+      { $limit: pageSize },
+    ];
+
+    const [rows, total] = await Promise.all([
+      coll.aggregate(pipeline).toArray(),
       coll.countDocuments(filter),
     ]);
-    return NextResponse.json({ applications, total });
+
+    return NextResponse.json({
+      applications: rows.map((doc) => serializeApplication(doc as WithId<Document>)),
+      total,
+    });
   } catch (e) {
     console.error(e);
     return NextResponse.json({ error: "Failed to fetch applications" }, { status: 500 });
@@ -119,7 +185,6 @@ export async function POST(request: Request) {
       interestStatement: "",
       createdAt: now,
       updatedAt: now,
-      status: "applied" as const,
     };
     const result = await db.collection(collections.applications).insertOne(applicationDoc);
     return NextResponse.json({ id: result.insertedId.toString() });

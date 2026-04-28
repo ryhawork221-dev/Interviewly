@@ -2,9 +2,10 @@
 
 import { useEffect, useState, useRef } from "react";
 import Link from "next/link";
+import { JobTitleLink } from "@/components/JobTitleLink";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
-import type { ApplicationStatus } from "@/types";
+import { interviewDetailSlug } from "@/lib/interviewSlug";
 
 const PAGE_SIZES = [10, 25, 50, 100];
 
@@ -12,7 +13,7 @@ interface Application {
   _id: string;
   associatedProfile: string;
   associatedJob: { company: string; title: string; link: string };
-  status: ApplicationStatus;
+  schedulingInterviewId?: string | null;
   createdAt: string;
   updatedAt: string;
   profileName?: string;
@@ -31,6 +32,7 @@ export default function ApplicationsPage() {
   const [batchDeleting, setBatchDeleting] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchParam, setSearchParam] = useState("");
+  const [profileFilter, setProfileFilter] = useState("");
   const [initialFetchDone, setInitialFetchDone] = useState(false);
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
@@ -59,6 +61,7 @@ export default function ApplicationsPage() {
       page: String(page),
       pageSize: String(pageSize),
       ...(searchParam.trim() && { search: searchParam.trim() }),
+      ...(profileFilter.trim() && { profileId: profileFilter.trim() }),
     });
     fetch(`/api/applications?${params}`)
       .then((r) => r.json())
@@ -75,7 +78,7 @@ export default function ApplicationsPage() {
         setLoading(false);
         setInitialFetchDone(true);
       });
-  }, [page, pageSize, searchParam]);
+  }, [page, pageSize, searchParam, profileFilter]);
 
   const profileMap = Object.fromEntries(profiles.map((p) => [p._id, p.profile?.info?.name ?? p._id]));
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -120,6 +123,7 @@ export default function ApplicationsPage() {
       page: String(page),
       pageSize: String(pageSize),
       ...(searchParam.trim() && { search: searchParam.trim() }),
+      ...(profileFilter.trim() && { profileId: profileFilter.trim() }),
     });
     fetch(`/api/applications?${params}`)
       .then((r) => r.json())
@@ -127,6 +131,21 @@ export default function ApplicationsPage() {
         setApplications(data.applications ?? []);
         setTotal(data.total ?? 0);
       });
+  };
+
+  const handleScheduleInterview = async (appId: string, e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const res = await fetch("/api/interviews", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ applicationId: appId }),
+    });
+    const data = (await res.json()) as { slug?: string; error?: string };
+    if (res.ok && data.slug) {
+      router.push(`/interviews/${data.slug}`);
+      refetch();
+    }
   };
 
   const handleDelete = async (id: string, e: React.MouseEvent) => {
@@ -162,6 +181,8 @@ export default function ApplicationsPage() {
     setSelectedIds(new Set());
     setBatchMode(false);
   };
+
+  const hasListFilters = Boolean(searchParam.trim()) || Boolean(profileFilter.trim());
 
   if (!initialFetchDone) {
     return (
@@ -201,17 +222,42 @@ export default function ApplicationsPage() {
         </div>
       </div>
 
-      <div className="mb-4">
-        <input
-          type="search"
-          placeholder="Search by company, title, or link…"
-          value={searchQuery}
-          onChange={(e) => {
-            setSearchQuery(e.target.value);
-            setPage(1);
-          }}
-          className="w-full max-w-md rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm placeholder:text-zinc-400 focus:border-zinc-500 focus:outline-none focus:ring-1 focus:ring-zinc-500 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100 dark:placeholder:text-zinc-500"
-        />
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <div className="min-w-[200px] flex-1 max-w-md">
+          <label className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400">
+            Search
+          </label>
+          <input
+            type="search"
+            placeholder="Company, title, or link…"
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setPage(1);
+            }}
+            className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm placeholder:text-zinc-400 focus:border-zinc-500 focus:outline-none focus:ring-1 focus:ring-zinc-500 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+          />
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400">
+            Profile
+          </label>
+          <select
+            value={profileFilter}
+            onChange={(e) => {
+              setProfileFilter(e.target.value);
+              setPage(1);
+            }}
+            className="min-w-[180px] rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
+          >
+            <option value="">All profiles</option>
+            {profiles.map((p) => (
+              <option key={p._id} value={p._id}>
+                {p.profile?.info?.name ?? p._id}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {batchMode && selectedIds.size > 0 && (
@@ -255,10 +301,8 @@ export default function ApplicationsPage() {
                 </th>
               )}
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Company</th>
-              <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Job Title</th>
-              <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Link</th>
+              <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Job title</th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Profile</th>
-              <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Status</th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Created</th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Updated</th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Actions</th>
@@ -285,31 +329,15 @@ export default function ApplicationsPage() {
                 <td className="px-4 py-3 text-zinc-900 dark:text-zinc-100">
                   {app.associatedJob?.company ?? "—"}
                 </td>
-                <td className="px-4 py-3 text-zinc-900 dark:text-zinc-100">
-                  {app.associatedJob?.title ?? "—"}
-                </td>
                 <td className="px-4 py-3">
-                  {app.associatedJob?.link ? (
-                    <a
-                      href={app.associatedJob.link}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-blue-600 hover:underline"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      Link
-                    </a>
-                  ) : (
-                    "—"
-                  )}
+                  <JobTitleLink
+                    title={app.associatedJob?.title}
+                    link={app.associatedJob?.link}
+                    onLinkClick={(e) => e.stopPropagation()}
+                  />
                 </td>
                 <td className="px-4 py-3 text-zinc-700 dark:text-zinc-300">
                   {profileMap[app.associatedProfile] ?? app.associatedProfile}
-                </td>
-                <td className="px-4 py-3">
-                  <span className="rounded bg-zinc-200 px-2 py-0.5 text-xs dark:bg-zinc-700">
-                    {app.status}
-                  </span>
                 </td>
                 <td className="px-4 py-3 text-zinc-600 dark:text-zinc-400">
                   {app.createdAt ? format(new Date(app.createdAt), "MMM d, yyyy") : "—"}
@@ -318,23 +346,42 @@ export default function ApplicationsPage() {
                   {app.updatedAt ? format(new Date(app.updatedAt), "MMM d, yyyy") : "—"}
                 </td>
                 <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                  <button
-                    type="button"
-                    onClick={(e) => handleDelete(app._id, e)}
-                    className="rounded bg-red-100 px-2 py-1 text-sm text-red-700 hover:bg-red-200 dark:bg-red-900/30 dark:text-red-400 dark:hover:bg-red-900/50"
-                  >
-                    Delete
-                  </button>
+                  <div className="flex flex-wrap gap-1">
+                    <button
+                      type="button"
+                      onClick={(e) => handleScheduleInterview(app._id, e)}
+                      disabled={Boolean(app.schedulingInterviewId)}
+                      className="rounded bg-amber-100 px-2 py-1 text-sm text-amber-900 hover:bg-amber-200 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-amber-900/30 dark:text-amber-200 dark:hover:bg-amber-900/50"
+                    >
+                      Schedule
+                    </button>
+                    {app.schedulingInterviewId ? (
+                      <Link
+                        href={`/interviews/${interviewDetailSlug(app._id, app.schedulingInterviewId)}`}
+                        className="rounded border border-zinc-300 px-2 py-1 text-sm text-zinc-700 hover:bg-zinc-50 dark:border-zinc-600 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        Queue
+                      </Link>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={(e) => handleDelete(app._id, e)}
+                      className="rounded bg-red-100 px-2 py-1 text-sm text-red-700 hover:bg-red-200 dark:bg-red-900/30 dark:text-red-400 dark:hover:bg-red-900/50"
+                    >
+                      Delete
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-        {!loading && total === 0 && !searchParam.trim() && (
+        {!loading && total === 0 && !hasListFilters && (
           <p className="p-8 text-center text-zinc-500">No applications yet.</p>
         )}
-        {!loading && total === 0 && searchParam.trim() && (
-          <p className="p-8 text-center text-zinc-500">No applications match your search.</p>
+        {!loading && total === 0 && hasListFilters && (
+          <p className="p-8 text-center text-zinc-500">No applications match your filters.</p>
         )}
       </div>
 

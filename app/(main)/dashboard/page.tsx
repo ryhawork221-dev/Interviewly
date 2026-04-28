@@ -9,14 +9,86 @@ import {
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
+  Legend,
 } from "recharts";
-import { format, subDays, startOfDay } from "date-fns";
+import {
+  APPLICATION_STATUSES,
+  APPLICATION_STATUS_LABELS,
+  type ApplicationStatus,
+} from "@/types";
+
+interface ProfileBreakdown {
+  profileId: string;
+  name: string;
+  counts: Record<ApplicationStatus, number>;
+  other: number;
+  total: number;
+}
+
+interface StatusTotalSlice {
+  status: string;
+  label: string;
+  count: number;
+}
 
 interface Stats {
   applicationsCount: number;
   profilesCount: number;
   applicationsInRange: number;
-  chart: { _id: string; count: number }[];
+  chart: { _id: string; count: number; early?: number; advanced?: number }[];
+  profileStatusBreakdown?: ProfileBreakdown[];
+  statusTotalsForPie?: StatusTotalSlice[];
+}
+
+function TimelineTooltip({
+  active,
+  payload,
+  label,
+}: {
+  active?: boolean;
+  payload?: Array<{ name?: string; value?: number; dataKey?: string }>;
+  label?: string;
+}) {
+  if (!active || !payload?.length) return null;
+  const early = Number(payload.find((p) => p.dataKey === "early")?.value ?? 0);
+  const advanced = Number(payload.find((p) => p.dataKey === "advanced")?.value ?? 0);
+  const total = early + advanced;
+  const pct = total ? Math.round((advanced / total) * 100) : 0;
+  return (
+    <div className="rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm shadow dark:border-zinc-600 dark:bg-zinc-900">
+      <p className="font-medium text-zinc-900 dark:text-zinc-100">{label}</p>
+      <p className="text-zinc-700 dark:text-zinc-300">Applying / applied: {early}</p>
+      <p className="text-zinc-700 dark:text-zinc-300">Intro interview onward: {advanced}</p>
+      <p className="mt-1 text-xs text-zinc-500">
+        Green share of bar: {pct}% (furthest interview hiring stage when the application was submitted on this date)
+      </p>
+    </div>
+  );
+}
+
+const STATUS_PIE_COLORS: Record<string, string> = {
+  applying: "#6366f1",
+  applied: "#3b82f6",
+  intro_interview: "#0ea5e9",
+  tech_interview: "#06b6d4",
+  background_check: "#14b8a6",
+  offer: "#22c55e",
+  other: "#a1a1aa",
+};
+
+function pieSlicesFromProfile(row: ProfileBreakdown): { name: string; value: number; status: string }[] {
+  const slices: { name: string; value: number; status: string }[] = APPLICATION_STATUSES.map((s) => ({
+    name: APPLICATION_STATUS_LABELS[s],
+    value: row.counts[s] ?? 0,
+    status: s,
+  })).filter((d) => d.value > 0);
+  if (row.other > 0) {
+    slices.push({ name: "Other", value: row.other, status: "other" });
+  }
+  return slices;
 }
 
 export default function DashboardPage() {
@@ -51,10 +123,26 @@ export default function DashboardPage() {
     );
   }
 
-  const chartData = stats.chart.map((d) => ({
-    date: d._id,
-    count: d.count,
-  }));
+  const chartData = stats.chart.map((d) => {
+    const advanced = d.advanced ?? 0;
+    const early = d.early ?? Math.max(0, d.count - advanced);
+    return {
+      date: d._id,
+      count: d.count,
+      early,
+      advanced,
+    };
+  });
+
+  const breakdown = stats.profileStatusBreakdown ?? [];
+  const showOtherColumn = breakdown.some((r) => r.other > 0);
+  const globalPieData = (stats.statusTotalsForPie ?? [])
+    .filter((d) => d.count > 0)
+    .map((d) => ({
+      name: d.label,
+      value: d.count,
+      status: d.status,
+    }));
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8">
@@ -87,6 +175,173 @@ export default function DashboardPage() {
           </p>
         </div>
       </div>
+
+      <section className="mb-10">
+        <h2 className="mb-1 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+          Interviews by hiring stage and profile
+        </h2>
+        <p className="mb-4 text-sm text-zinc-500 dark:text-zinc-400">
+          Each row is an interview linked to an application. Stage is stored on the interview, not the application
+          (not limited to the date range below).
+        </p>
+        <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+          <table className="w-full min-w-[640px] text-left text-sm">
+            <thead className="border-b border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800">
+              <tr>
+                <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">
+                  Profile
+                </th>
+                {APPLICATION_STATUSES.map((s) => (
+                  <th
+                    key={s}
+                    className="px-3 py-3 text-center font-medium text-zinc-900 dark:text-zinc-100"
+                  >
+                    {APPLICATION_STATUS_LABELS[s]}
+                  </th>
+                ))}
+                {showOtherColumn ? (
+                  <th className="px-3 py-3 text-center font-medium text-zinc-900 dark:text-zinc-100">
+                    Other
+                  </th>
+                ) : null}
+                <th className="px-4 py-3 text-right font-medium text-zinc-900 dark:text-zinc-100">
+                  Total
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {breakdown.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={APPLICATION_STATUSES.length + 2 + (showOtherColumn ? 1 : 0)}
+                    className="px-4 py-8 text-center text-zinc-500"
+                  >
+                    No profiles to show.
+                  </td>
+                </tr>
+              ) : (
+                breakdown.map((row) => (
+                  <tr
+                    key={row.profileId}
+                    className="border-b border-zinc-100 dark:border-zinc-800"
+                  >
+                    <td className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">
+                      {row.name}
+                    </td>
+                    {APPLICATION_STATUSES.map((s) => (
+                      <td
+                        key={s}
+                        className="px-3 py-3 text-center tabular-nums text-zinc-700 dark:text-zinc-300"
+                      >
+                        {row.counts[s] ?? 0}
+                      </td>
+                    ))}
+                    {showOtherColumn ? (
+                      <td className="px-3 py-3 text-center tabular-nums text-zinc-700 dark:text-zinc-300">
+                        {row.other}
+                      </td>
+                    ) : null}
+                    <td className="px-4 py-3 text-right tabular-nums font-medium text-zinc-900 dark:text-zinc-100">
+                      {row.total}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="mb-10">
+        <h2 className="mb-4 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+          Hiring stage distribution (all profiles)
+        </h2>
+        <div className="h-80 rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
+          {globalPieData.length === 0 ? (
+            <p className="flex h-full items-center justify-center text-sm text-zinc-500">
+              No interviews yet.
+            </p>
+          ) : (
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={globalPieData}
+                  dataKey="value"
+                  nameKey="name"
+                  cx="50%"
+                  cy="50%"
+                  outerRadius={110}
+                  label={({ name, percent }) =>
+                    `${name} ${((percent ?? 0) * 100).toFixed(0)}%`
+                  }
+                >
+                  {globalPieData.map((entry) => (
+                    <Cell
+                      key={entry.status}
+                      fill={STATUS_PIE_COLORS[entry.status] ?? "#71717a"}
+                    />
+                  ))}
+                </Pie>
+                <Tooltip />
+                <Legend />
+              </PieChart>
+            </ResponsiveContainer>
+          )}
+        </div>
+      </section>
+
+      <section className="mb-10">
+        <h2 className="mb-4 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+          Hiring stage by profile
+        </h2>
+        <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
+          {breakdown.map((row) => {
+            const slices = pieSlicesFromProfile(row);
+            return (
+              <div
+                key={row.profileId}
+                className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900"
+              >
+                <h3 className="mb-2 text-center text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                  {row.name}
+                </h3>
+                {slices.length === 0 ? (
+                  <p className="py-12 text-center text-xs text-zinc-500">No interviews</p>
+                ) : (
+                  <div className="h-64">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={slices}
+                          dataKey="value"
+                          nameKey="name"
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={28}
+                          outerRadius={72}
+                          label={({ name, percent }) =>
+                            `${name} ${((percent ?? 0) * 100).toFixed(0)}%`
+                          }
+                        >
+                          {slices.map((entry) => (
+                            <Cell
+                              key={entry.status}
+                              fill={STATUS_PIE_COLORS[entry.status] ?? "#71717a"}
+                            />
+                          ))}
+                        </Pie>
+                        <Tooltip />
+                        <Legend wrapperStyle={{ fontSize: "11px" }} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
       <div className="mb-4 flex flex-wrap items-center gap-4">
         <span className="text-sm text-zinc-600 dark:text-zinc-400">Period:</span>
         {(["day", "week", "month", "year"] as const).map((p) => (
@@ -120,20 +375,36 @@ export default function DashboardPage() {
           />
         </div>
       </div>
+      <h2 className="mb-2 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+        New applications over time
+      </h2>
+      <p className="mb-3 text-sm text-zinc-500 dark:text-zinc-400">
+        Uses the selected period or custom date range. Each bar stacks blue (applying or applied) then
+        green (intro interview through offer), by each application&apos;s{" "}
+        <span className="font-medium text-zinc-600 dark:text-zinc-300">current</span> status.
+      </p>
       <div className="h-80 rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={chartData}>
+          <BarChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" className="stroke-zinc-200 dark:stroke-zinc-700" />
             <XAxis dataKey="date" className="text-xs" />
-            <YAxis className="text-xs" />
-            <Tooltip
-              contentStyle={{
-                backgroundColor: "var(--background)",
-                border: "1px solid var(--foreground)",
-                borderRadius: "6px",
-              }}
+            <YAxis className="text-xs" allowDecimals={false} />
+            <Tooltip content={<TimelineTooltip />} />
+            <Legend wrapperStyle={{ fontSize: "12px" }} />
+            <Bar
+              dataKey="early"
+              stackId="pipeline"
+              fill="#3b82f6"
+              name="Applying / applied"
+              radius={[0, 0, 0, 0]}
             />
-            <Bar dataKey="count" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+            <Bar
+              dataKey="advanced"
+              stackId="pipeline"
+              fill="#22c55e"
+              name="Intro interview onward"
+              radius={[4, 4, 0, 0]}
+            />
           </BarChart>
         </ResponsiveContainer>
       </div>

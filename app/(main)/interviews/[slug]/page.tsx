@@ -1,0 +1,346 @@
+"use client";
+
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import { ApplicationDetailsSidebar } from "@/components/ApplicationDetailsSidebar";
+import {
+  ApplicationTabbedPanels,
+  type ApplicationContentTab,
+} from "@/components/ApplicationTabbedPanels";
+import { InterviewSchedulingPanel } from "@/components/InterviewSchedulingPanel";
+import { normalizeStoredInterviewTime } from "@/components/InterviewSlotPicker";
+import { interviewDetailSlug } from "@/lib/interviewSlug";
+import type {
+  ApplicationDetailModel,
+  ApplicationInterviewListRow,
+  ResumeTemplateOption,
+} from "@/components/applicationDetailTypes";
+import type { AssociatedJob, InterviewDetails, InterviewWorkflowStatus, ScheduleQueueMode } from "@/types";
+
+interface InterviewPayload {
+  _id: string;
+  applicationId: string;
+  associatedApplication: string;
+  associatedProfile: string;
+  associatedJob: AssociatedJob | null;
+  applicationCreatedAt?: string;
+  stage: string;
+  status: InterviewWorkflowStatus;
+  scheduleQueueMode?: ScheduleQueueMode | null;
+  interview: InterviewDetails | null;
+  createdAt: string;
+  updatedAt: string;
+  /** Present when this row was superseded by a new scheduling interview. */
+  rescheduledToInterviewId?: string | null;
+}
+
+interface InterviewerOption {
+  _id: string;
+  name: string;
+}
+
+interface Profile {
+  _id: string;
+  profile: { info: { name: string } };
+}
+
+export default function InterviewDetailPage() {
+  const params = useParams();
+  const router = useRouter();
+  const slug = typeof params.slug === "string" ? params.slug : "";
+  const [data, setData] = useState<InterviewPayload | null>(null);
+  const [application, setApplication] = useState<ApplicationDetailModel | null>(null);
+  const [templates, setTemplates] = useState<ResumeTemplateOption[]>([]);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [interviews, setInterviews] = useState<ApplicationInterviewListRow[]>([]);
+  const [interviewers, setInterviewers] = useState<InterviewerOption[]>([]);
+  const [selectedTemplateId, setSelectedTemplateId] = useState("");
+  const [activeTab, setActiveTab] = useState<ApplicationContentTab>("resume");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [rescheduling, setRescheduling] = useState(false);
+  const [error, setError] = useState("");
+  const [saveOk, setSaveOk] = useState(false);
+
+  const loadApplicationContext = useCallback(async (appId: string) => {
+    const [appRes, tmpls, profs, ivListRes] = await Promise.all([
+      fetch(`/api/applications/${appId}`),
+      fetch("/api/templates").then((r) => r.json()),
+      fetch("/api/profiles").then((r) => r.json()),
+      fetch(`/api/interviews?applicationId=${encodeURIComponent(appId)}&pageSize=50&page=1`).then((r) =>
+        r.json()
+      ),
+    ]);
+    const app = await appRes.json();
+    if (!appRes.ok) throw new Error((app as { error?: string }).error || "Failed to load application");
+    setApplication(app as ApplicationDetailModel);
+    setTemplates(tmpls as ResumeTemplateOption[]);
+    setProfiles(profs as Profile[]);
+    setInterviews((ivListRes as { interviews?: ApplicationInterviewListRow[] }).interviews ?? []);
+    setSelectedTemplateId((prev) => (tmpls.length && !prev ? (tmpls as ResumeTemplateOption[])[0]!._id : prev));
+  }, []);
+
+  const load = useCallback(async () => {
+    if (!slug) return;
+    setLoading(true);
+    setError("");
+    try {
+      const ivRes = await fetch(`/api/interviews/${encodeURIComponent(slug)}`);
+      const iv = await ivRes.json();
+      if (!ivRes.ok) throw new Error((iv as { error?: string }).error || "Failed to load interview");
+      const payload = iv as InterviewPayload;
+      setData(payload);
+      await loadApplicationContext(payload.applicationId);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load");
+      setData(null);
+      setApplication(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [slug, loadApplicationContext]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    fetch("/api/interviewers")
+      .then((r) => r.json())
+      .then((arr: unknown) => {
+        if (Array.isArray(arr)) setInterviewers(arr as InterviewerOption[]);
+      })
+      .catch(() => {});
+  }, []);
+
+  const patchField = <K extends keyof InterviewPayload>(key: K, value: InterviewPayload[K]) => {
+    setData((prev) => (prev ? { ...prev, [key]: value } : prev));
+    setSaveOk(false);
+  };
+
+  const patchInterview = (partial: Partial<InterviewDetails>) => {
+    setData((prev) => {
+      if (!prev) return prev;
+      const cur = (prev.interview && typeof prev.interview === "object" ? prev.interview : {}) as InterviewDetails;
+      return {
+        ...prev,
+        interview: { ...cur, ...partial },
+      };
+    });
+    setSaveOk(false);
+  };
+
+  const handleSave = async () => {
+    if (!slug || !data) return;
+    setSaving(true);
+    setError("");
+    setSaveOk(false);
+    try {
+      const rawIv = { ...(data.interview ?? {}) } as InterviewDetails;
+      const interview = {
+        ...rawIv,
+        time: normalizeStoredInterviewTime(rawIv.time as string | undefined),
+        platform: rawIv.platform === "phone" ? ("phone" as const) : ("video" as const),
+      };
+      const res = await fetch(`/api/interviews/${encodeURIComponent(slug)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          stage: data.stage,
+          status: data.status,
+          scheduleQueueMode: data.status === "scheduling" ? data.scheduleQueueMode ?? "todo" : null,
+          interview,
+        }),
+      });
+      const j = await res.json();
+      if (!res.ok) throw new Error((j as { error?: string }).error || "Save failed");
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              ...j,
+              applicationId: prev.applicationId,
+            }
+          : (j as InterviewPayload)
+      );
+      setSaveOk(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Save failed");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleReschedule = async () => {
+    if (!slug || !data) return;
+    if (
+      !confirm(
+        "Reschedule? This interview will stay on file as “Rescheduled” with the same details, and a new scheduling row will appear on the Schedule tab for a new slot."
+      )
+    ) {
+      return;
+    }
+    setRescheduling(true);
+    setError("");
+    setSaveOk(false);
+    try {
+      const res = await fetch(`/api/interviews/${encodeURIComponent(slug)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reschedule: true }),
+      });
+      const j = await res.json();
+      if (!res.ok) throw new Error((j as { error?: string }).error || "Reschedule failed");
+      const next = j as InterviewPayload;
+      const appId = data.applicationId;
+      const newSlug = interviewDetailSlug(appId, next._id);
+      setData({ ...next, applicationId: appId });
+      router.replace(`/interviews/${encodeURIComponent(newSlug)}`);
+      await loadApplicationContext(appId);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Reschedule failed");
+    } finally {
+      setRescheduling(false);
+    }
+  };
+
+  const startNewInterview = async () => {
+    if (!application) return;
+    const res = await fetch("/api/interviews", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ applicationId: application._id }),
+    });
+    const body = (await res.json()) as { slug?: string };
+    if (res.ok && body.slug) {
+      router.push(`/interviews/${body.slug}`);
+    }
+  };
+
+  const handleDeleteApplication = async () => {
+    if (!application) return;
+    if (!confirm("Delete this application? All interviews for it will be removed.")) return;
+    const res = await fetch(`/api/applications/${application._id}`, { method: "DELETE" });
+    if (res.ok) router.push("/applications");
+  };
+
+  if (!slug) {
+    return (
+      <div className="mx-auto max-w-6xl px-4 py-8">
+        <p className="text-zinc-500">Invalid link.</p>
+      </div>
+    );
+  }
+
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-6xl px-4 py-8">
+        <p className="text-zinc-500">Loading…</p>
+      </div>
+    );
+  }
+
+  if (error && (!data || !application)) {
+    return (
+      <div className="mx-auto max-w-6xl px-4 py-8">
+        <p className="text-red-600 dark:text-red-400">{error}</p>
+        <button
+          type="button"
+          onClick={() => router.push("/interviews")}
+          className="mt-4 text-sm text-blue-600 hover:underline"
+        >
+          Back to Interviews
+        </button>
+      </div>
+    );
+  }
+
+  if (!data || !application) return null;
+
+  const profileMap = Object.fromEntries(
+    profiles.map((p) => [p._id, p.profile?.info?.name ?? p._id])
+  );
+
+  return (
+    <div className="mx-auto max-w-[1600px] px-4 py-8">
+      {data.status === "rescheduled" && data.rescheduledToInterviewId ? (
+        <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100">
+          This interview was rescheduled. The details below are the record from before the change.{" "}
+          <Link
+            href={`/interviews/${interviewDetailSlug(data.applicationId, data.rescheduledToInterviewId)}`}
+            className="font-medium text-blue-700 underline hover:text-blue-800 dark:text-blue-300 dark:hover:text-blue-200"
+          >
+            Open the new scheduling row
+          </Link>
+          .
+        </div>
+      ) : null}
+      <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+        <Link href="/interviews" className="text-zinc-600 hover:underline dark:text-zinc-400">
+          ← Interviews
+        </Link>
+        <span className="text-zinc-300 dark:text-zinc-600">·</span>
+        <Link href="/applications" className="text-zinc-600 hover:underline dark:text-zinc-400">
+          Applications
+        </Link>
+        <span className="text-zinc-300 dark:text-zinc-600">·</span>
+        <Link
+          href={`/applications/${application._id}`}
+          className="text-zinc-600 hover:underline dark:text-zinc-400"
+        >
+          Application only view
+        </Link>
+      </div>
+
+      <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(240px,280px)_1fr_minmax(260px,300px)] lg:items-start">
+        <div className="order-1 lg:order-none">
+          <ApplicationDetailsSidebar
+            application={application}
+            applicationId={application._id}
+            profileMap={profileMap}
+            interviews={interviews}
+            onStartNewInterview={startNewInterview}
+            onDeleteApplication={handleDeleteApplication}
+            highlightInterviewId={data._id}
+          />
+        </div>
+
+        <div className="order-3 min-w-0 lg:order-none">
+          <ApplicationTabbedPanels
+            application={application}
+            applicationId={application._id}
+            templates={templates}
+            selectedTemplateId={selectedTemplateId}
+            onTemplateIdChange={setSelectedTemplateId}
+            activeTab={activeTab}
+            onActiveTabChange={setActiveTab}
+          />
+        </div>
+
+        <div className="order-2 lg:order-none">
+          <InterviewSchedulingPanel
+            data={{
+              _id: data._id,
+              stage: data.stage,
+              status: data.status,
+              scheduleQueueMode: data.scheduleQueueMode,
+              interview: data.interview,
+            }}
+            interviewers={interviewers}
+            error={error}
+            saveOk={saveOk}
+            saving={saving}
+            rescheduling={rescheduling}
+            patchField={(key, value) =>
+              patchField(key as keyof InterviewPayload, value as InterviewPayload[keyof InterviewPayload])
+            }
+            patchInterview={patchInterview}
+            onSave={handleSave}
+            onReschedule={handleReschedule}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}

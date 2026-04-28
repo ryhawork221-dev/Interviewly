@@ -248,7 +248,6 @@ async function main() {
       resume,
       coverLetter: "",
       interestStatement: "",
-      status: "applied" as const,
       createdAt: now,
       updatedAt: now,
     };

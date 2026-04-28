@@ -24,6 +24,7 @@ interface CheckResult {
   profileUsedForCompany: boolean;
   companyExistsInStore?: boolean;
   profileUsedForCompanyInStore?: boolean;
+  companyBanned?: boolean;
 }
 
 interface AutoNextResponse {
@@ -58,6 +59,7 @@ export default function App() {
   const [linkExists, setLinkExists] = useState(false);
   const [profileUsedForCompany, setProfileUsedForCompany] = useState(false);
   const [profileUsedForCompanyInStore, setProfileUsedForCompanyInStore] = useState(false);
+  const [companyBanned, setCompanyBanned] = useState(false);
   // const [chatQuestions, setChatQuestions] = useState("");
   // const [chatQAList, setChatQAList] = useState<{ q: string; a: string }[]>([]);
   // const [chatLoading, setChatLoading] = useState(false);
@@ -85,6 +87,7 @@ export default function App() {
   const [pagePositiveCount, setPagePositiveCount] = useState<number | null>(null);
   const [autoFillStatus, setAutoFillStatus] = useState("");
   const autoRunningRef = useRef(false);
+  const handleStoreRef = useRef<(() => Promise<void>) | undefined>(undefined);
 
   const clearForm = useCallback(() => {
     setCompany("");
@@ -337,6 +340,7 @@ export default function App() {
       setLinkExists(false);
       setProfileUsedForCompany(false);
       setProfileUsedForCompanyInStore(false);
+      setCompanyBanned(false);
       return;
     }
     try {
@@ -352,12 +356,14 @@ export default function App() {
         setLinkExists(data.linkExists ?? false);
         setProfileUsedForCompany(data.profileUsedForCompany ?? false);
         setProfileUsedForCompanyInStore(data.profileUsedForCompanyInStore ?? false);
+        setCompanyBanned(data.companyBanned ?? false);
       } else {
         setCompanyExists(false);
         setCompanyExistsInStore(false);
         setLinkExists(false);
         setProfileUsedForCompany(false);
         setProfileUsedForCompanyInStore(false);
+        setCompanyBanned(false);
       }
     } catch {
       setCompanyExists(false);
@@ -365,6 +371,7 @@ export default function App() {
       setLinkExists(false);
       setProfileUsedForCompany(false);
       setProfileUsedForCompanyInStore(false);
+      setCompanyBanned(false);
     } finally {
     }
   }, [company, link, profileId]);
@@ -529,6 +536,47 @@ export default function App() {
       setStoreLoading(false);
     }
   };
+
+  handleStoreRef.current = handleStore;
+
+  useEffect(() => {
+    const runPending = (value: string | undefined | null) => {
+      if (value === "autofill") {
+        void autoFillFromActiveTab();
+        return true;
+      }
+      if (value === "store") {
+        void handleStoreRef.current?.();
+        return true;
+      }
+      if (value === "check-webpage") {
+        void highlightKeywordsOnActiveTab();
+        return true;
+      }
+      return false;
+    };
+
+    const onStorage = (
+      changes: { [key: string]: chrome.storage.StorageChange },
+      areaName: string
+    ) => {
+      if (areaName !== "local" || changes.pendingHotkey === undefined) return;
+      const next = changes.pendingHotkey.newValue;
+      if (typeof next === "string" && runPending(next)) {
+        chrome.storage.local.remove("pendingHotkey");
+      }
+    };
+
+    chrome.storage.onChanged.addListener(onStorage);
+    chrome.storage.local.get("pendingHotkey", (data) => {
+      const p = data.pendingHotkey;
+      if (typeof p === "string" && runPending(p)) {
+        chrome.storage.local.remove("pendingHotkey");
+      }
+    });
+
+    return () => chrome.storage.onChanged.removeListener(onStorage);
+  }, [autoFillFromActiveTab, highlightKeywordsOnActiveTab]);
 
   const sendMessageToTab = useCallback(async (tabId: number, message: unknown) => {
     const response = await chrome.tabs.sendMessage(tabId, message);
@@ -806,6 +854,11 @@ export default function App() {
               borderWidth: companyExists || companyExistsInStore ? 2 : undefined,
             }}
           />
+          {companyBanned && (
+            <p style={{ margin: "4px 0 0", fontSize: "11px", color: "#71717a" }}>
+              Banned company — duplicate check skipped for this name.
+            </p>
+          )}
         </div>
         <div style={{ marginBottom: "6px", display: "none" }}>
           <label>about</label>
@@ -880,7 +933,7 @@ export default function App() {
             type="button"
             className="link-style"
             onClick={autoFillFromActiveTab}
-            title="Clears the form, then fills from the active tab (JobRight, Indeed, …)"
+            title="Clears the form, then fills from the active tab (JobRight, Indeed, dice.com/job-detail/…, …)"
           >
             Auto-fill
           </button>
@@ -914,7 +967,7 @@ export default function App() {
       {/* Chat module hidden for now */}
       {/* <div className="chat-section">...</div> */}
       <p style={{ marginTop: "6px", fontSize: "10px", color: "#71717a" }}>
-        Alt+Z Com · Alt+X Title · Alt+C JD · Alt+V Link
+        Ctrl+Delete Auto-fill · Ctrl+Insert Store · Ctrl+Q Check webpage
       </p>
       <details style={{ marginTop: "8px", borderTop: "1px solid #e4e4e7", paddingTop: "8px" }}>
         <summary style={{ margin: "0 0 6px", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}>

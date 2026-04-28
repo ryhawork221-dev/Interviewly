@@ -78,7 +78,6 @@ export async function POST(request: Request) {
       generationResponse: rawResponse,
       createdAt: now,
       updatedAt: now,
-      status: "applied" as const,
     };
     const result = await db.collection(collections.applications).insertOne(applicationDoc);
     return NextResponse.json({ id: result.insertedId.toString() });

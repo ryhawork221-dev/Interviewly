@@ -24,21 +24,17 @@
     }
   ],
   "commands": {
-    "set-company": {
-      "suggested_key": { "default": "Alt+Z" },
-      "description": "Set selected text as company"
+    "autofill": {
+      "suggested_key": { "default": "Ctrl+Delete" },
+      "description": "Auto-fill job fields from the active tab"
     },
-    "set-title": {
-      "suggested_key": { "default": "Alt+X" },
-      "description": "Set selected text as title"
+    "store-to-app": {
+      "suggested_key": { "default": "Ctrl+Insert" },
+      "description": "Store current form to app"
     },
-    "set-description": {
-      "suggested_key": { "default": "Alt+C" },
-      "description": "Set selected text as description"
-    },
-    "set-link": {
-      "suggested_key": { "default": "Alt+V" },
-      "description": "Set current tab URL as link"
+    "check-webpage": {
+      "suggested_key": { "default": "Ctrl+Q" },
+      "description": "Check active webpage (highlight keywords)"
     }
   }
 }

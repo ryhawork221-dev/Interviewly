@@ -38,4 +38,8 @@ export const collections = {
   templates: "templates",
   users: "users",
   applications: "applications",
+  interviews: "interviews",
+  interviewers: "interviewers",
+  /** Singleton-style docs; banned list uses `_id: "global"`. */
+  bannedCompaniesGlobal: "banned_companies_global",
 } as const;

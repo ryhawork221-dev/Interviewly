@@ -202,6 +202,11 @@ function isIndeedPage(): boolean {
   return /(^|\.)indeed\.com$/i.test(location.hostname);
 }
 
+function isDiceJobDetailPage(): boolean {
+  if (!/(^|\.)dice\.com$/i.test(location.hostname)) return false;
+  return location.pathname.startsWith("/job-detail/");
+}
+
 function innerTextTrim(el: Element | null | undefined): string {
   if (!el) return "";
   return (el as HTMLElement).innerText?.trim() ?? "";
@@ -260,6 +265,19 @@ function extractIndeedJobFromDom(): { company: string; title: string; descriptio
   return { company, title, description, link };
 }
 
+/** DOM scrape for dice.com job detail pages. */
+function extractDiceJobFromDom(): { company: string; title: string; description: string; link: string } {
+  const company = innerTextTrim(
+    document.querySelector('a[data-wa-click="djv-job-company-profile-click"]')
+  );
+  const title = innerTextTrim(document.querySelector("h1"));
+  const description = innerTextTrim(
+    document.querySelector('div[class^="job-detail-description-module"]')
+  );
+  const link = location.href?.trim() ?? "";
+  return { company, title, description, link };
+}
+
 type ExtractedJob = { company: string; title: string; description: string; link: string };
 
 function extractJobForAutoFill():
@@ -273,9 +291,14 @@ function extractJobForAutoFill():
     const data = extractIndeedJobFromDom();
     return { ok: true, data, linkForForm: data.link };
   }
+  if (isDiceJobDetailPage()) {
+    const data = extractDiceJobFromDom();
+    return { ok: true, data, linkForForm: data.link };
+  }
   return {
     ok: false,
-    error: "Auto-fill works on JobRight or Indeed job pages. Open one of those tabs.",
+    error:
+      "Auto-fill works on JobRight, Indeed, or a Dice job-detail page (dice.com/job-detail/…). Open one of those tabs.",
   };
 }
 

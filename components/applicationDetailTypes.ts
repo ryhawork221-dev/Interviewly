@@ -1,0 +1,34 @@
+import type { InterviewWorkflowStatus, ResumeData } from "@/types";
+
+export interface ApplicationDetailModel {
+  _id: string;
+  associatedProfile: string;
+  associatedJob: {
+    company: string;
+    aboutCompany: string;
+    title: string;
+    description: string;
+    link: string;
+  };
+  resume: ResumeData;
+  coverLetter: string;
+  interestStatement: string;
+  createdAt: string;
+  updatedAt: string;
+  generationPrompt?: string;
+  generationResponse?: string;
+}
+
+export interface ApplicationInterviewListRow {
+  _id: string;
+  associatedApplication: string;
+  stage: string;
+  status: InterviewWorkflowStatus;
+  interview?: { date?: string; time?: string } | null;
+}
+
+export interface ResumeTemplateOption {
+  _id: string;
+  name: string;
+  template: string;
+}

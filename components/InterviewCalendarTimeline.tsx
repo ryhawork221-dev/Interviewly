@@ -1,0 +1,653 @@
+"use client";
+
+import {
+  addDays,
+  addWeeks,
+  eachDayOfInterval,
+  endOfWeek,
+  format,
+  isSameDay,
+  isValid,
+  parseISO,
+  startOfDay,
+} from "date-fns";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
+import {
+  applicationStageLabel,
+  INTERVIEW_WORKFLOW_LABELS,
+  type InterviewDetails,
+  type InterviewWorkflowStatus,
+} from "@/types";
+import {
+  defaultInterviewDurationMinutes,
+  interviewStartMinutesFromMidnight,
+  TIMELINE_END_HOUR,
+  TIMELINE_START_HOUR,
+} from "@/lib/interviewTimeline";
+import { profileRescheduledBorderClass, profileSlotClassNames } from "@/lib/profileTimelineColor";
+
+/** Pixels per hour row; slot heights scale with this (e.g. 30 min = HOUR_PX / 2). */
+const HOUR_PX = 48;
+const MIN_TOTAL_MIN = (TIMELINE_END_HOUR - TIMELINE_START_HOUR) * 60;
+const GRID_HEIGHT_PX = MIN_TOTAL_MIN * (HOUR_PX / 60);
+const POPOVER_W = 288;
+const POPOVER_MAX_H = 340;
+
+const SCROLL_INVISIBLE =
+  "[scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden";
+
+function formatHourLabel(h: number): string {
+  const d = new Date();
+  d.setHours(h, 0, 0, 0);
+  return format(d, "h a");
+}
+
+function localTzAbbrev(): string {
+  try {
+    const parts = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" }).formatToParts(new Date());
+    return parts.find((p) => p.type === "timeZoneName")?.value ?? "Local";
+  } catch {
+    return "Local";
+  }
+}
+
+export interface TimelineInterviewRow {
+  _id: string;
+  associatedApplication: string;
+  associatedProfile: string;
+  associatedJob: { company: string; title: string; link: string } | null;
+  interview?: InterviewDetails | null;
+  stage?: string;
+  status?: InterviewWorkflowStatus;
+}
+
+type PlacedEvent = {
+  row: TimelineInterviewRow;
+  startMin: number;
+  endMin: number;
+  lane: number;
+  laneCount: number;
+};
+
+function assignLanes(events: { row: TimelineInterviewRow; startMin: number; endMin: number }[]): PlacedEvent[] {
+  const sorted = [...events].sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
+  const laneEnds: number[] = [];
+  const placed: PlacedEvent[] = [];
+  for (const e of sorted) {
+    let lane = 0;
+    while (lane < laneEnds.length && laneEnds[lane]! > e.startMin) lane++;
+    if (lane === laneEnds.length) laneEnds.push(e.endMin);
+    else laneEnds[lane] = e.endMin;
+    placed.push({ ...e, lane, laneCount: 1 });
+  }
+  const n = Math.max(1, laneEnds.length);
+  return placed.map((p) => ({ ...p, laneCount: n }));
+}
+
+function parseInterviewDate(raw?: string | null): Date | null {
+  if (!raw?.trim()) return null;
+  const s = raw.trim();
+  const iso = parseISO(s);
+  if (isValid(iso)) return iso;
+  const fallback = new Date(s);
+  return isValid(fallback) ? fallback : null;
+}
+
+function eventsForColumns(columns: Date[], interviews: TimelineInterviewRow[]): Map<number, PlacedEvent[]> {
+  const startAbs = TIMELINE_START_HOUR * 60;
+  const endAbs = TIMELINE_END_HOUR * 60;
+
+  const byCol = new Map<number, { row: TimelineInterviewRow; startMin: number; endMin: number }[]>();
+  for (let i = 0; i < columns.length; i++) {
+    byCol.set(i, []);
+  }
+
+  for (const row of interviews) {
+    const iv = row.interview;
+    const d0 = parseInterviewDate(iv?.date);
+    if (!d0) continue;
+    const colIdx = columns.findIndex((c) => isSameDay(c, d0));
+    if (colIdx < 0) continue;
+
+    const absStart = interviewStartMinutesFromMidnight(iv?.time);
+    const dur = defaultInterviewDurationMinutes(iv?.durationMinutes);
+    let absEnd = absStart + dur;
+    if (absEnd <= absStart) absEnd = absStart + 15;
+
+    const clipStart = Math.max(absStart, startAbs);
+    const clipEnd = Math.min(absEnd, endAbs);
+    if (clipEnd <= clipStart) continue;
+
+    const startMin = clipStart - startAbs;
+    const endMin = clipEnd - startAbs;
+    byCol.get(colIdx)!.push({ row, startMin, endMin });
+  }
+
+  const out = new Map<number, PlacedEvent[]>();
+  for (let i = 0; i < columns.length; i++) {
+    out.set(i, assignLanes(byCol.get(i) ?? []));
+  }
+  return out;
+}
+
+function useNowTick(ms: number) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), ms);
+    return () => clearInterval(t);
+  }, [ms]);
+  return now;
+}
+
+function useMounted() {
+  const [m, setM] = useState(false);
+  useEffect(() => setM(true), []);
+  return m;
+}
+
+function InterviewSlotDetailPopover({
+  row,
+  profileMap,
+  whoLabel,
+  onClose,
+  onOpenInterview,
+  position,
+}: {
+  row: TimelineInterviewRow;
+  profileMap: Record<string, string>;
+  whoLabel: (iv: InterviewDetails | null | undefined) => string;
+  onClose: () => void;
+  onOpenInterview: (row: TimelineInterviewRow) => void;
+  position: { top: number; left: number };
+}) {
+  const iv = row.interview;
+  const name = profileMap[row.associatedProfile] ?? "Interview";
+  const company = row.associatedJob?.company?.trim() || "—";
+  const title = row.associatedJob?.title?.trim() || "—";
+  const dur = defaultInterviewDurationMinutes(iv?.durationMinutes);
+
+  return (
+    <div
+      data-slot-popover
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="interview-slot-popover-title"
+      className={`fixed z-[100] w-[min(calc(100vw-16px),18rem)] rounded-xl border border-zinc-200 bg-white p-3 text-sm shadow-xl dark:border-zinc-600 dark:bg-zinc-900 ${SCROLL_INVISIBLE}`}
+      style={{
+        top: position.top,
+        left: position.left,
+        maxHeight: POPOVER_MAX_H,
+        overflowY: "auto",
+      }}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <h2 id="interview-slot-popover-title" className="font-semibold leading-snug text-zinc-900 dark:text-zinc-100">
+          {name}
+        </h2>
+        <button
+          type="button"
+          onClick={onClose}
+          className="shrink-0 rounded-md p-1 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+          aria-label="Close"
+        >
+          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
+          </svg>
+        </button>
+      </div>
+      <dl className="mt-2 space-y-1.5 text-xs text-zinc-600 dark:text-zinc-300">
+        <div>
+          <dt className="font-medium text-zinc-500 dark:text-zinc-400">Company</dt>
+          <dd>{company}</dd>
+        </div>
+        <div>
+          <dt className="font-medium text-zinc-500 dark:text-zinc-400">Role</dt>
+          <dd className="line-clamp-3">{title}</dd>
+        </div>
+        <div className="flex flex-wrap gap-x-3 gap-y-1">
+          <span>
+            <span className="font-medium text-zinc-500 dark:text-zinc-400">Date </span>
+            {iv?.date ?? "—"}
+          </span>
+          <span>
+            <span className="font-medium text-zinc-500 dark:text-zinc-400">Time </span>
+            {iv?.time ?? "—"}
+          </span>
+          <span>
+            <span className="font-medium text-zinc-500 dark:text-zinc-400">Duration </span>
+            {dur} min
+          </span>
+        </div>
+        <div>
+          <dt className="font-medium text-zinc-500 dark:text-zinc-400">Who</dt>
+          <dd>{whoLabel(iv)}</dd>
+        </div>
+        {row.stage ? (
+          <div>
+            <dt className="font-medium text-zinc-500 dark:text-zinc-400">Stage</dt>
+            <dd>{applicationStageLabel(row.stage)}</dd>
+          </div>
+        ) : null}
+        {row.status != null ? (
+          <div>
+            <dt className="font-medium text-zinc-500 dark:text-zinc-400">Interview status</dt>
+            <dd>{INTERVIEW_WORKFLOW_LABELS[row.status]}</dd>
+          </div>
+        ) : null}
+        {iv?.round !== undefined && iv?.round !== null && iv.round !== "" ? (
+          <div>
+            <dt className="font-medium text-zinc-500 dark:text-zinc-400">Round</dt>
+            <dd>{String(iv.round)}</dd>
+          </div>
+        ) : null}
+        {iv?.platform ? (
+          <div>
+            <dt className="font-medium text-zinc-500 dark:text-zinc-400">Platform</dt>
+            <dd>{String(iv.platform)}</dd>
+          </div>
+        ) : null}
+        {iv?.note?.trim() ? (
+          <div>
+            <dt className="font-medium text-zinc-500 dark:text-zinc-400">Note</dt>
+            <dd className="whitespace-pre-wrap break-words text-zinc-700 dark:text-zinc-200">{iv.note.trim()}</dd>
+          </div>
+        ) : null}
+      </dl>
+      <div className="mt-3 flex gap-2 border-t border-zinc-100 pt-3 dark:border-zinc-800">
+        <button
+          type="button"
+          onClick={() => {
+            onOpenInterview(row);
+            onClose();
+          }}
+          className="flex-1 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600"
+        >
+          Open interview
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function computePopoverPosition(anchor: DOMRect): { top: number; left: number } {
+  const w = Math.min(POPOVER_W, typeof window !== "undefined" ? window.innerWidth - 16 : POPOVER_W);
+  let left = anchor.left + anchor.width / 2 - w / 2;
+  const maxL = (typeof window !== "undefined" ? window.innerWidth : 400) - w - 8;
+  left = Math.max(8, Math.min(left, maxL));
+
+  let top = anchor.bottom + 8;
+  if (typeof window !== "undefined" && top + POPOVER_MAX_H > window.innerHeight - 8) {
+    top = Math.max(8, anchor.top - POPOVER_MAX_H - 8);
+  }
+  return { top, left };
+}
+
+export function InterviewCalendarTimeline({
+  mode,
+  columnDays,
+  viewWeekStart,
+  onViewWeekStartChange,
+  selectedDay,
+  onSelectDay,
+  interviews,
+  profileMap,
+  whoLabel,
+  onOpenInterview,
+}: {
+  mode: "week" | "day";
+  columnDays: Date[];
+  viewWeekStart: Date;
+  onViewWeekStartChange: (d: Date) => void;
+  selectedDay: Date | null;
+  onSelectDay: (d: Date) => void;
+  interviews: TimelineInterviewRow[];
+  profileMap: Record<string, string>;
+  whoLabel: (iv: InterviewDetails | null | undefined) => string;
+  onOpenInterview: (row: TimelineInterviewRow) => void;
+}) {
+  const now = useNowTick(60_000);
+  const mounted = useMounted();
+  const tz = useMemo(() => localTzAbbrev(), []);
+
+  const [detail, setDetail] = useState<{ row: TimelineInterviewRow; position: { top: number; left: number } } | null>(
+    null
+  );
+
+  const dayKey = useCallback((d: Date) => format(startOfDay(d), "yyyy-MM-dd"), []);
+
+  const placedByCol = useMemo(() => eventsForColumns(columnDays, interviews), [columnDays, interviews]);
+
+  const hours = useMemo(() => {
+    const h: number[] = [];
+    for (let x = TIMELINE_START_HOUR; x < TIMELINE_END_HOUR; x++) h.push(x);
+    return h;
+  }, []);
+
+  const nowLine = useMemo(() => {
+    const mins = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+    const startAbs = TIMELINE_START_HOUR * 60;
+    const endAbs = TIMELINE_END_HOUR * 60;
+    if (mins < startAbs || mins >= endAbs) return null;
+    const rel = mins - startAbs;
+    const topPx = (rel / 60) * HOUR_PX;
+    return { topPx };
+  }, [now]);
+
+  const weekEnd = endOfWeek(viewWeekStart, { weekStartsOn: 0 });
+  const anchorDay = columnDays[0] ?? startOfDay(new Date());
+
+  const goPrev = () => {
+    setDetail(null);
+    if (mode === "week") {
+      onViewWeekStartChange(startOfDay(addWeeks(viewWeekStart, -1)));
+    } else {
+      onSelectDay(startOfDay(addDays(anchorDay, -1)));
+    }
+  };
+
+  const goNext = () => {
+    setDetail(null);
+    if (mode === "week") {
+      onViewWeekStartChange(startOfDay(addWeeks(viewWeekStart, 1)));
+    } else {
+      onSelectDay(startOfDay(addDays(anchorDay, 1)));
+    }
+  };
+
+  const toggleSlotDetail = useCallback((row: TimelineInterviewRow, anchorEl: HTMLElement) => {
+    setDetail((prev) => {
+      if (prev?.row._id === row._id) return null;
+      const rect = anchorEl.getBoundingClientRect();
+      return { row, position: computePopoverPosition(rect) };
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!detail) return;
+    const onDocDown = (e: MouseEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (!el) return;
+      if (el.closest("[data-slot-popover]")) return;
+      if (el.closest("[data-interview-slot]")) return;
+      setDetail(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDetail(null);
+    };
+    document.addEventListener("mousedown", onDocDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [detail]);
+
+  return (
+    <div className="w-full rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-700 dark:bg-zinc-950">
+      <div className="flex items-center justify-between border-b border-zinc-100 px-2 py-2 dark:border-zinc-800">
+        <button
+          type="button"
+          aria-label={mode === "week" ? "Previous week" : "Previous day"}
+          onClick={goPrev}
+          className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+        >
+          <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M15 18l-6-6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+        <div className="text-center text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+          {mode === "week" ? (
+            <>
+              <div>{format(viewWeekStart, "MMM d")}</div>
+              <div className="font-normal text-zinc-500 dark:text-zinc-400">– {format(weekEnd, "MMM d, yyyy")}</div>
+            </>
+          ) : (
+            <>
+              <div>{format(anchorDay, "EEEE")}</div>
+              <div className="font-normal text-zinc-500 dark:text-zinc-400">{format(anchorDay, "MMMM d, yyyy")}</div>
+            </>
+          )}
+        </div>
+        <button
+          type="button"
+          aria-label={mode === "week" ? "Next week" : "Next day"}
+          onClick={goNext}
+          className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+        >
+          <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M9 18l6-6-6-6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+      </div>
+
+      <div className="flex border-b border-zinc-200 dark:border-zinc-800">
+        <div className="flex w-11 shrink-0 items-end justify-center border-r border-zinc-200 pb-1 text-[10px] font-medium uppercase text-zinc-500 dark:border-zinc-800 dark:text-zinc-500">
+          {tz}
+        </div>
+        <div className={`grid min-w-0 flex-1 ${mode === "week" ? "grid-cols-7" : "grid-cols-1"}`}>
+          {columnDays.map((day) => {
+            const sel = selectedDay != null && isSameDay(day, selectedDay);
+            const today = isSameDay(day, now);
+            return (
+              <button
+                key={dayKey(day)}
+                type="button"
+                onClick={() => {
+                  setDetail(null);
+                  onSelectDay(startOfDay(day));
+                }}
+                className={[
+                  "border-l border-zinc-100 px-0.5 py-2 text-center transition-colors first:border-l-0 dark:border-zinc-800",
+                  sel
+                    ? "bg-blue-50 dark:bg-blue-950/40"
+                    : "hover:bg-zinc-50 dark:hover:bg-zinc-900/80",
+                ].join(" ")}
+              >
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                  {format(day, "EEE")}
+                </div>
+                <div
+                  className={[
+                    "mx-auto mt-0.5 flex h-7 w-7 items-center justify-center rounded-full text-sm font-semibold tabular-nums",
+                    today
+                      ? "bg-blue-600 text-white dark:bg-blue-500"
+                      : "text-zinc-900 dark:text-zinc-100",
+                  ].join(" ")}
+                >
+                  {format(day, "d")}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className={`max-h-[min(72vh,680px)] overflow-y-auto overflow-x-hidden ${SCROLL_INVISIBLE}`}>
+        <div className="flex">
+          <div
+            className={`sticky left-0 z-20 w-11 shrink-0 border-r border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950 ${SCROLL_INVISIBLE}`}
+          >
+            {hours.map((h) => (
+              <div
+                key={h}
+                className="box-border flex items-start justify-end pr-1 pt-0 text-[10px] tabular-nums text-zinc-500 dark:text-zinc-400"
+                style={{ height: HOUR_PX }}
+              >
+                {formatHourLabel(h)}
+              </div>
+            ))}
+          </div>
+
+          <div className="relative min-w-0 flex-1">
+            <div
+              className={`grid ${mode === "week" ? "grid-cols-7" : "grid-cols-1"}`}
+              style={{ minHeight: GRID_HEIGHT_PX }}
+            >
+              {columnDays.map((day, colIdx) => {
+                const isTodayCol = isSameDay(day, now);
+                const showNowHere = isTodayCol && nowLine != null;
+                return (
+                  <div
+                    key={dayKey(day)}
+                    className="relative border-l border-zinc-100 first:border-l-0 dark:border-zinc-800"
+                    style={{ minHeight: GRID_HEIGHT_PX }}
+                  >
+                    {hours.map((h) => (
+                      <div
+                        key={h}
+                        className="box-border border-b border-zinc-100 dark:border-zinc-800/80"
+                        style={{ height: HOUR_PX }}
+                      />
+                    ))}
+                    {(placedByCol.get(colIdx) ?? []).map((ev) => {
+                      const top = (ev.startMin / 60) * HOUR_PX;
+                      const durationMin = ev.endMin - ev.startMin;
+                      const rawHeight = (durationMin / 60) * HOUR_PX;
+                      const height = Math.max(rawHeight, 3);
+                      const w = 100 / ev.laneCount;
+                      const left = (100 / ev.laneCount) * ev.lane;
+                      const iv = ev.row.interview;
+                      const company = ev.row.associatedJob?.company?.trim() || "";
+                      const who = whoLabel(iv);
+                      const platformSuffix =
+                        iv?.platform === "phone" ? " 📞" : iv?.platform === "video" ? " 💻" : "";
+                      const headlineParts = [company, who]
+                        .map((s) => String(s).trim())
+                        .filter((s) => s.length > 0 && s !== "—");
+                      const headline =
+                        (headlineParts.join(" — ") + platformSuffix).trim() || "—";
+                      const subtitle = ev.row.stage ? applicationStageLabel(ev.row.stage) : "";
+                      const palette = profileSlotClassNames(ev.row.associatedProfile);
+                      const st = ev.row.status;
+                      const isRescheduled = st === "rescheduled";
+                      const isCanceled = st === "canceled";
+                      const rb = profileRescheduledBorderClass(ev.row.associatedProfile);
+
+                      const slotStyle: CSSProperties = {
+                        top,
+                        height,
+                        left: `calc(${left}% + 1px)`,
+                        width: `calc(${w}% - 2px)`,
+                        boxSizing: "border-box",
+                      };
+
+                      if (isRescheduled) {
+                        return (
+                          <button
+                            key={ev.row._id}
+                            type="button"
+                            data-interview-slot={ev.row._id}
+                            aria-expanded={detail?.row._id === ev.row._id}
+                            aria-haspopup="dialog"
+                            aria-label={`Rescheduled: ${headline}`}
+                            title={`Rescheduled · ${headline}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleSlotDetail(ev.row, e.currentTarget);
+                            }}
+                            className={`absolute z-[5] min-h-0 overflow-hidden rounded-md border border-dashed bg-transparent px-0.5 text-left shadow-none hover:z-10 ${rb}`}
+                            style={slotStyle}
+                          >
+                            <span className="line-clamp-2 text-[10px] font-semibold leading-tight text-zinc-800 dark:text-zinc-100">
+                              {headline}
+                            </span>
+                            {subtitle ? (
+                              <span className="block truncate text-[9px] text-zinc-600 dark:text-zinc-400">
+                                {subtitle}
+                              </span> 
+                            ) : null}
+                          </button>
+                        );
+                      }
+
+                      if (isCanceled) {
+                        return (
+                          <button
+                            key={ev.row._id}
+                            type="button"
+                            data-interview-slot={ev.row._id}
+                            aria-expanded={detail?.row._id === ev.row._id}
+                            aria-haspopup="dialog"
+                            aria-label={`Canceled: ${headline}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleSlotDetail(ev.row, e.currentTarget);
+                            }}
+                            className="absolute z-[5] min-h-0 overflow-hidden rounded-md border border-zinc-500 bg-transparent px-0.5 text-left shadow-none hover:z-10 dark:border-zinc-400"
+                            style={slotStyle}
+                          >
+                            <span className="relative z-[1] line-clamp-2 text-[10px] font-semibold leading-tight text-zinc-700 line-through decoration-red-500 decoration dark:text-zinc-200 dark:decoration-red-400">
+                              {headline}
+                            </span>
+                            {subtitle ? (
+                              <span className="relative z-[1] mt-0.5 block truncate text-[9px] text-zinc-600 line-through decoration-zinc-500 dark:text-zinc-400 dark:decoration-zinc-500">
+                                {subtitle}
+                              </span>
+                            ) : null}
+                          </button>
+                        );
+                      }
+
+                      return (
+                        <button
+                          key={ev.row._id}
+                          type="button"
+                          data-interview-slot={ev.row._id}
+                          aria-expanded={detail?.row._id === ev.row._id}
+                          aria-haspopup="dialog"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleSlotDetail(ev.row, e.currentTarget);
+                          }}
+                          className={`absolute z-[5] min-h-0 overflow-hidden rounded-md border px-0.5 text-left text-[10px] leading-tight text-white shadow-sm hover:z-10 ${palette}`}
+                          style={slotStyle}
+                        >
+                          <span className="line-clamp-2 font-semibold text-white">{headline}</span>
+                          {subtitle ? (
+                            <span className="block truncate text-white/85">{subtitle}</span>
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                    {showNowHere ? (
+                      <div
+                        className="pointer-events-none absolute left-0 right-0 z-[15]"
+                        style={{ top: nowLine.topPx }}
+                      >
+                        <div className="flex items-center">
+                          <div className="h-2 w-2 shrink-0 rounded-full bg-red-500 shadow-sm" style={{ marginLeft: -4 }} />
+                          <div className="h-0.5 flex-1 bg-red-500" />
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {mounted && detail
+        ? createPortal(
+            <InterviewSlotDetailPopover
+              row={detail.row}
+              profileMap={profileMap}
+              whoLabel={whoLabel}
+              onClose={() => setDetail(null)}
+              onOpenInterview={onOpenInterview}
+              position={detail.position}
+            />,
+            document.body
+          )
+        : null}
+    </div>
+  );
+}
+
+export function weekColumnDays(viewWeekStart: Date): Date[] {
+  const start = startOfDay(viewWeekStart);
+  const end = endOfWeek(start, { weekStartsOn: 0 });
+  return eachDayOfInterval({ start, end });
+}

@@ -1,0 +1,602 @@
+"use client";
+
+import {
+  addMonths,
+  eachDayOfInterval,
+  endOfMonth,
+  endOfWeek,
+  format,
+  isSameDay,
+  isSameMonth,
+  isValid,
+  parseISO,
+  startOfDay,
+  startOfMonth,
+  startOfWeek,
+  subMonths,
+} from "date-fns";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  InterviewCalendarTimeline,
+  type TimelineInterviewRow,
+  weekColumnDays,
+} from "@/components/InterviewCalendarTimeline";
+import { JobTitleLink } from "@/components/JobTitleLink";
+import {
+  INTERVIEW_WORKFLOW_LABELS,
+  type InterviewDetails,
+  type InterviewWorkflowStatus,
+} from "@/types";
+import { applicationStageLabel } from "@/types";
+import { interviewDetailSlug } from "@/lib/interviewSlug";
+
+interface InterviewRow {
+  _id: string;
+  associatedApplication: string;
+  associatedProfile: string;
+  associatedJob: { company: string; title: string; link: string } | null;
+  stage: string;
+  status: InterviewWorkflowStatus;
+  interview?: InterviewDetails | null;
+  applicationCreatedAt?: string;
+  updatedAt: string;
+}
+
+function interviewStatusBadgeClass(status: InterviewWorkflowStatus): string {
+  switch (status) {
+    case "canceled":
+      return "bg-zinc-300 text-zinc-900 dark:bg-zinc-600 dark:text-zinc-100";
+    case "rescheduled":
+      return "bg-amber-100 text-amber-950 dark:bg-amber-900/45 dark:text-amber-100";
+    case "failed":
+      return "bg-red-100 text-red-900 dark:bg-red-950/50 dark:text-red-200";
+    case "pass":
+      return "bg-sky-100 text-sky-900 dark:bg-sky-900/40 dark:text-sky-100";
+    case "waiting_feedback":
+      return "bg-violet-100 text-violet-900 dark:bg-violet-900/40 dark:text-violet-100";
+    case "scheduling":
+      return "bg-orange-100 text-orange-900 dark:bg-orange-900/40 dark:text-orange-100";
+    default:
+      return "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-200";
+  }
+}
+
+function parseInterviewDate(raw?: string | null): Date | null {
+  if (!raw?.trim()) return null;
+  const s = raw.trim();
+  const iso = parseISO(s);
+  if (isValid(iso)) return iso;
+  const fallback = new Date(s);
+  return isValid(fallback) ? fallback : null;
+}
+
+function MonitorIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden
+    >
+      <rect width="20" height="14" x="2" y="3" rx="2" />
+      <path d="M8 21h8M12 17v4" />
+    </svg>
+  );
+}
+
+function PhoneHandsetIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden
+    >
+      <rect width="14" height="20" x="5" y="2" rx="2" ry="2" />
+      <path d="M12 18h.01" />
+    </svg>
+  );
+}
+
+function PlatformCell({ iv }: { iv: InterviewDetails | null | undefined }) {
+  const p = iv?.platform;
+  const iconClass = "h-4 w-4 text-zinc-600 dark:text-zinc-400";
+  if (p === "video") {
+    return (
+      <span className="inline-flex items-center justify-center" title="Video (PC)">
+        💻
+        <span className="sr-only">Video</span>
+      </span>
+    );
+  }
+  if (p === "phone") {
+    return (
+      <span className="inline-flex items-center justify-center" title="Phone">
+        📞
+        <span className="sr-only">Phone</span>
+      </span>
+    );
+  }
+  if (typeof p === "string" && p.trim()) {
+    return (
+      <span className="text-xs text-zinc-600 dark:text-zinc-400" title={p}>
+        {p}
+      </span>
+    );
+  }
+  return <span className="text-zinc-400">—</span>;
+}
+
+const WEEKDAY_LABELS = ["S", "M", "T", "W", "T", "F", "S"] as const;
+
+type CalendarPanelView = "month" | "week" | "day";
+
+function InterviewMonthCalendar({
+  selectedDay,
+  onSelectDay,
+  countsByDayKey,
+}: {
+  selectedDay: Date | null;
+  onSelectDay: (day: Date) => void;
+  countsByDayKey: Map<string, number>;
+}) {
+  const [visibleMonth, setVisibleMonth] = useState(() => startOfMonth(new Date()));
+
+  const monthStart = startOfMonth(visibleMonth);
+  const monthEnd = endOfMonth(visibleMonth);
+  const gridStart = startOfWeek(monthStart, { weekStartsOn: 0 });
+  const gridEnd = endOfWeek(monthEnd, { weekStartsOn: 0 });
+  const days = eachDayOfInterval({ start: gridStart, end: gridEnd });
+
+  return (
+    <div className="rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-700 dark:bg-zinc-900">
+      <div className="flex items-center justify-between border-b border-zinc-100 px-2 py-2 dark:border-zinc-800">
+        <button
+          type="button"
+          aria-label="Previous month"
+          onClick={() => setVisibleMonth((m) => subMonths(m, 1))}
+          className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+        >
+          <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M15 18l-6-6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+        <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+          {format(visibleMonth, "MMMM yyyy")}
+        </div>
+        <button
+          type="button"
+          aria-label="Next month"
+          onClick={() => setVisibleMonth((m) => addMonths(m, 1))}
+          className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+        >
+          <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M9 18l6-6-6-6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+      </div>
+      <div className="px-2 pb-1 pt-2">
+        <div className="mb-1 grid grid-cols-7 text-center text-[11px] font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+          {WEEKDAY_LABELS.map((d, i) => (
+            <div key={`${d}-${i}`} className="py-1">
+              {d}
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-7 gap-y-0.5 text-center">
+          {days.map((day) => {
+            const inMonth = isSameMonth(day, visibleMonth);
+            const key = format(day, "yyyy-MM-dd");
+            const count = countsByDayKey.get(key) ?? 0;
+            const isSelected = selectedDay != null && isSameDay(day, selectedDay);
+            const isToday = isSameDay(day, new Date());
+
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => {
+                  onSelectDay(day);
+                  if (!isSameMonth(day, visibleMonth)) {
+                    setVisibleMonth(startOfMonth(day));
+                  }
+                }}
+                className={[
+                  "relative flex h-9 w-full flex-col items-center justify-center rounded-full text-[13px] transition-colors",
+                  inMonth
+                    ? "text-zinc-900 dark:text-zinc-100"
+                    : "text-zinc-300 dark:text-zinc-600",
+                  isSelected
+                    ? "bg-blue-600 font-semibold text-white hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600"
+                    : isToday
+                      ? "font-semibold text-blue-700 ring-1 ring-blue-600 ring-inset dark:text-blue-300 dark:ring-blue-400"
+                      : "hover:bg-zinc-100 dark:hover:bg-zinc-800",
+                  !inMonth && !isSelected ? "hover:bg-zinc-50 dark:hover:bg-zinc-800/60" : "",
+                ].join(" ")}
+              >
+                <span>{format(day, "d")}</span>
+                {count > 0 && (
+                  <span
+                    className={[
+                      "absolute bottom-1 h-1 w-1 rounded-full",
+                      isSelected ? "bg-white" : "bg-blue-600 dark:bg-blue-400",
+                    ].join(" ")}
+                    aria-hidden
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function InterviewsPage() {
+  const router = useRouter();
+  const [interviews, setInterviews] = useState<InterviewRow[]>([]);
+  const [profiles, setProfiles] = useState<{ _id: string; profile: { info: { name: string } } }[]>([]);
+  const [interviewers, setInterviewers] = useState<{ _id: string; name: string }[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [reschedulingId, setReschedulingId] = useState<string | null>(null);
+  const [selectedDay, setSelectedDay] = useState<Date | null>(() => startOfDay(new Date()));
+  const [calendarView, setCalendarView] = useState<CalendarPanelView>("day");
+  const [viewWeekStart, setViewWeekStart] = useState(() =>
+    startOfWeek(startOfDay(new Date()), { weekStartsOn: 0 })
+  );
+
+  useEffect(() => {
+    if (selectedDay) {
+      setViewWeekStart(startOfWeek(selectedDay, { weekStartsOn: 0 }));
+    }
+  }, [selectedDay]);
+
+  const loadInterviews = useCallback((opts?: { silent?: boolean }) => {
+    if (!opts?.silent) setLoading(true);
+    return fetch("/api/interviews?interviewsTab=1&pageSize=100&page=1")
+      .then((r) => r.json())
+      .then((data: { interviews?: InterviewRow[] }) => {
+        setInterviews(data.interviews ?? []);
+      })
+      .catch(() => setInterviews([]))
+      .finally(() => {
+        if (!opts?.silent) setLoading(false);
+      });
+  }, []);
+
+  useEffect(() => {
+    void loadInterviews();
+  }, [loadInterviews]);
+
+  const deleteInterview = async (row: InterviewRow, e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!confirm("Delete this interview? The application will stay; only this interview row is removed.")) return;
+    const slug = interviewDetailSlug(row.associatedApplication, row._id);
+    setDeletingId(row._id);
+    try {
+      const res = await fetch(`/api/interviews/${encodeURIComponent(slug)}`, { method: "DELETE" });
+      if (res.ok) await loadInterviews({ silent: true });
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const rescheduleInterview = async (row: InterviewRow, e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (row.status !== "scheduled") return;
+    if (
+      !confirm(
+        "Reschedule? The current row stays as a record (Rescheduled) and a new scheduling row is created on the Schedule tab."
+      )
+    ) {
+      return;
+    }
+    const slug = interviewDetailSlug(row.associatedApplication, row._id);
+    setReschedulingId(row._id);
+    try {
+      const res = await fetch(`/api/interviews/${encodeURIComponent(slug)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reschedule: true }),
+      });
+      if (res.ok) await loadInterviews({ silent: true });
+    } finally {
+      setReschedulingId(null);
+    }
+  };
+
+  useEffect(() => {
+    fetch("/api/profiles")
+      .then((r) => r.json())
+      .then(setProfiles)
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    fetch("/api/interviewers")
+      .then((r) => r.json())
+      .then((data) => {
+        if (Array.isArray(data)) setInterviewers(data);
+      })
+      .catch(() => {});
+  }, []);
+
+  const profileMap = Object.fromEntries(profiles.map((p) => [p._id, p.profile?.info?.name ?? p._id]));
+  const interviewerMap = Object.fromEntries(interviewers.map((p) => [p._id, p.name || p._id]));
+
+  function whoLabel(iv: InterviewDetails | null | undefined): string {
+    if (!iv) return "—";
+    if (iv.interviewerId && interviewerMap[iv.interviewerId]) return interviewerMap[iv.interviewerId];
+    if (iv.who?.trim()) return iv.who.trim();
+    return "—";
+  }
+
+  const countsByDayKey = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const row of interviews) {
+      const d = parseInterviewDate(row.interview?.date);
+      if (!d) continue;
+      const k = format(d, "yyyy-MM-dd");
+      m.set(k, (m.get(k) ?? 0) + 1);
+    }
+    return m;
+  }, [interviews]);
+
+  const filteredInterviews = useMemo(() => {
+    if (!selectedDay) return interviews;
+    return interviews.filter((row) => {
+      const d = parseInterviewDate(row.interview?.date);
+      return d != null && isSameDay(d, selectedDay);
+    });
+  }, [interviews, selectedDay]);
+
+  const weekTimelineDays = useMemo(() => weekColumnDays(viewWeekStart), [viewWeekStart]);
+  const dayTimelineDays = useMemo(
+    () => [startOfDay(selectedDay ?? new Date())],
+    [selectedDay]
+  );
+
+  const openInterviewFromTimeline = useCallback((row: TimelineInterviewRow) => {
+    router.push(`/interviews/${interviewDetailSlug(row.associatedApplication, row._id)}`);
+  }, [router]);
+
+  return (
+    <div className="mx-auto w-full max-w-[min(1920px,100%)] px-4 py-8 lg:px-8">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">Interviews</h1>
+          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+            Scheduled and later interview stages (not in scheduling). Sorted by interview date, then time, ascending.
+            {selectedDay ? (
+              <>
+                {" "}
+                Showing{" "}
+                <span className="font-medium text-zinc-700 dark:text-zinc-300">
+                  {format(selectedDay, "MMMM d, yyyy")}
+                </span>
+                {isSameDay(selectedDay, startOfDay(new Date())) ? " (today)" : ""}.
+              </>
+            ) : (
+              <> Showing all dates.</>
+            )}
+          </p>
+        </div>
+      </div>
+
+      {loading ? (
+        <p className="text-zinc-500">Loading...</p>
+      ) : (
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+          <aside className="w-full shrink-0 space-y-3 lg:w-[28rem] lg:max-w-[28rem]">
+            <div
+              className="flex rounded-lg border border-zinc-200 bg-zinc-50/80 p-0.5 dark:border-zinc-700 dark:bg-zinc-800/60"
+              role="tablist"
+              aria-label="Calendar view"
+            >
+              {(
+                [
+                  { id: "month" as const, label: "Month" },
+                  { id: "week" as const, label: "Week" },
+                  { id: "day" as const, label: "Day" },
+                ] as const
+              ).map(({ id, label }) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={calendarView === id}
+                  onClick={() => setCalendarView(id)}
+                  className={[
+                    "flex-1 rounded-md px-2 py-1.5 text-xs font-semibold transition-colors",
+                    calendarView === id
+                      ? "bg-white text-zinc-900 shadow-sm dark:bg-zinc-900 dark:text-zinc-100"
+                      : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100",
+                  ].join(" ")}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {calendarView === "month" ? (
+              <InterviewMonthCalendar
+                selectedDay={selectedDay}
+                onSelectDay={setSelectedDay}
+                countsByDayKey={countsByDayKey}
+              />
+            ) : null}
+            {calendarView === "week" ? (
+              <InterviewCalendarTimeline
+                mode="week"
+                columnDays={weekTimelineDays}
+                viewWeekStart={viewWeekStart}
+                onViewWeekStartChange={setViewWeekStart}
+                selectedDay={selectedDay}
+                onSelectDay={setSelectedDay}
+                interviews={interviews}
+                profileMap={profileMap}
+                whoLabel={whoLabel}
+                onOpenInterview={openInterviewFromTimeline}
+              />
+            ) : null}
+            {calendarView === "day" ? (
+              <InterviewCalendarTimeline
+                mode="day"
+                columnDays={dayTimelineDays}
+                viewWeekStart={viewWeekStart}
+                onViewWeekStartChange={setViewWeekStart}
+                selectedDay={selectedDay}
+                onSelectDay={setSelectedDay}
+                interviews={interviews}
+                profileMap={profileMap}
+                whoLabel={whoLabel}
+                onOpenInterview={openInterviewFromTimeline}
+              />
+            ) : null}
+            {selectedDay ? (
+              <button
+                type="button"
+                onClick={() => setSelectedDay(null)}
+                className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+              >
+                Show all dates
+              </button>
+            ) : null}
+          </aside>
+
+          <div className="min-w-0 flex-1 overflow-x-auto rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+            <table className="w-full min-w-[1020px] text-left text-sm">
+              <thead className="border-b border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800">
+                <tr>
+                  <th className="px-3 py-3 font-medium text-zinc-900 dark:text-zinc-100">Date</th>
+                  <th className="px-3 py-3 font-medium text-zinc-900 dark:text-zinc-100">Time</th>
+                  <th className="px-3 py-3 font-medium text-zinc-900 dark:text-zinc-100">Company</th>
+                  <th className="px-3 py-3 font-medium text-zinc-900 dark:text-zinc-100">Job</th>
+                  <th className="px-3 py-3 font-medium text-zinc-900 dark:text-zinc-100">Profile</th>
+                  <th className="px-3 py-3 font-medium text-zinc-900 dark:text-zinc-100">Applied at</th>
+                  <th className="px-3 py-3 font-medium text-zinc-900 dark:text-zinc-100">Stage</th>
+                  <th className="px-3 py-3 font-medium text-zinc-900 dark:text-zinc-100">Interview</th>
+                  <th className="px-3 py-3 font-medium text-zinc-900 dark:text-zinc-100">Round</th>
+                  <th className="px-3 py-3 font-medium text-zinc-900 dark:text-zinc-100">Platform</th>
+                  <th className="px-3 py-3 font-medium text-zinc-900 dark:text-zinc-100">Who</th>
+                  <th className="px-3 py-3 font-medium text-zinc-900 dark:text-zinc-100">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredInterviews.map((row) => {
+                  const iv = row.interview;
+                  const href = `/interviews/${interviewDetailSlug(row.associatedApplication, row._id)}`;
+                  return (
+                    <tr
+                      key={row._id}
+                      tabIndex={0}
+                      className="cursor-pointer border-b border-zinc-100 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800/80"
+                      onClick={() => router.push(href)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          router.push(href);
+                        }
+                      }}
+                    >
+                      <td className="px-3 py-3 text-zinc-800 dark:text-zinc-200">{iv?.date ?? "—"}</td>
+                      <td className="px-3 py-3 text-zinc-800 dark:text-zinc-200">{iv?.time ?? "—"}</td>
+                      <td className="px-3 py-3 text-zinc-900 dark:text-zinc-100">
+                        {row.associatedJob?.company ?? "—"}
+                      </td>
+                      <td className="px-3 py-3">
+                        <JobTitleLink
+                          title={row.associatedJob?.title}
+                          link={row.associatedJob?.link}
+                          linkClassName="text-blue-600 hover:underline dark:text-blue-400"
+                          onLinkClick={(e) => e.stopPropagation()}
+                        />
+                      </td>
+                      <td className="px-3 py-3 text-zinc-700 dark:text-zinc-300">
+                        {profileMap[row.associatedProfile] ?? row.associatedProfile}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-3 text-zinc-600 dark:text-zinc-400">
+                        {row.applicationCreatedAt
+                          ? format(new Date(row.applicationCreatedAt), "MMM d, yyyy HH:mm")
+                          : "—"}
+                      </td>
+                      <td className="px-3 py-3">
+                        <span className="rounded bg-zinc-200 px-2 py-0.5 text-xs dark:bg-zinc-700">
+                          {applicationStageLabel(row.stage)}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3">
+                        <span
+                          className={[
+                            "rounded px-2 py-0.5 text-xs",
+                            interviewStatusBadgeClass(row.status),
+                          ].join(" ")}
+                        >
+                          {INTERVIEW_WORKFLOW_LABELS[row.status]}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3 text-zinc-700 dark:text-zinc-300">
+                        {iv?.round !== undefined && iv?.round !== null && iv.round !== ""
+                          ? iv.round
+                          : "—"}
+                      </td>
+                      <td className="px-3 py-3 text-zinc-700 dark:text-zinc-300">
+                        <PlatformCell iv={iv} />
+                      </td>
+                      <td className="px-3 py-3 text-zinc-700 dark:text-zinc-300">{whoLabel(iv)}</td>
+                      <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex flex-wrap gap-1.5">
+                          {row.status === "scheduled" ? (
+                            <button
+                              type="button"
+                              disabled={reschedulingId === row._id || deletingId === row._id}
+                              onClick={(e) => rescheduleInterview(row, e)}
+                              className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100 dark:hover:bg-amber-950/70"
+                            >
+                              {reschedulingId === row._id ? "…" : "Reschedule"}
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            disabled={deletingId === row._id || reschedulingId === row._id}
+                            onClick={(e) => deleteInterview(row, e)}
+                            className="rounded border border-red-200 bg-red-50 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-100 disabled:opacity-50 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-950/70"
+                          >
+                            {deletingId === row._id ? "…" : "Delete"}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {interviews.length === 0 && (
+              <p className="p-8 text-center text-zinc-500">
+                No interviews yet. Confirm an item on Schedule or add one from an application, then set date &amp;
+                time on the interview page.
+              </p>
+            )}
+            {interviews.length > 0 && filteredInterviews.length === 0 && (
+              <p className="p-8 text-center text-zinc-500">No interviews on this date.</p>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

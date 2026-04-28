@@ -6,6 +6,7 @@ import { collections } from "@/lib/db";
 import { ObjectId } from "mongodb";
 import { promises as fs } from "fs";
 import path from "path";
+import { loadGlobalBannedCompanySet, normalizeCompanyName } from "@/lib/bannedCompanies";
 
 const EXTENSION_STORAGE_DIR = process.env.EXTENSION_STORAGE_DIR || "data/job-json";
 
@@ -27,10 +28,6 @@ function corsHeaders(request: Request): Headers {
   return h;
 }
 
-function normalizeCompany(s: string): string {
-  return (s || "").trim().toLowerCase();
-}
-
 function normalizeLink(s: string): string {
   return (s || "").trim().toLowerCase().replace(/\/$/, "");
 }
@@ -45,14 +42,16 @@ export async function GET(request: Request) {
 
     const db = await getDb();
     let filter: { associatedProfile?: { $in: ObjectId[] } } = {};
+    type UserRow = { accessibleProfiles?: ObjectId[] };
+    let sessionUser: UserRow | null = null;
 
     if (session?.user?.email) {
-      const user = await db.collection(collections.users).findOne({
+      sessionUser = (await db.collection(collections.users).findOne({
         email: session.user.email,
-      });
-      if (user) {
+      })) as UserRow | null;
+      if (sessionUser) {
         const isAdmin = (session.user as { isAdmin?: boolean }).isAdmin;
-        const accessibleProfileIds = (user.accessibleProfiles || []) as ObjectId[];
+        const accessibleProfileIds = (sessionUser.accessibleProfiles || []) as ObjectId[];
         if (!isAdmin) {
           if (accessibleProfileIds.length) {
             filter.associatedProfile = { $in: accessibleProfileIds };
@@ -77,7 +76,9 @@ export async function GET(request: Request) {
       })
       .toArray();
 
-    const companyNorm = companyParam ? normalizeCompany(companyParam) : "";
+    const companyNorm = companyParam ? normalizeCompanyName(companyParam) : "";
+    const bannedSet = await loadGlobalBannedCompanySet(db);
+    const companyBanned = Boolean(companyNorm && bannedSet.has(companyNorm));
     const linkNorm = linkParam ? normalizeLink(linkParam) : "";
     const profileId = profileIdParam && ObjectId.isValid(profileIdParam) ? profileIdParam : null;
 
@@ -97,9 +98,9 @@ export async function GET(request: Request) {
         try {
           const raw = await fs.readFile(path.join(storageDir, e.name), "utf8");
           const data = JSON.parse(raw) as { company?: string; profileId?: string };
-          const storedCompany = normalizeCompany(String(data.company ?? ""));
+          const storedCompany = normalizeCompanyName(String(data.company ?? ""));
           const storedProfileId = data.profileId ? String(data.profileId).trim() : "";
-          if (companyNorm && storedCompany === companyNorm) {
+          if (!companyBanned && companyNorm && storedCompany === companyNorm) {
             companyExistsInStore = true;
             if (profileId && storedProfileId && storedProfileId === profileId) {
               profileUsedForCompanyInStore = true;
@@ -115,13 +116,14 @@ export async function GET(request: Request) {
 
     for (const app of applications) {
       const job = app.associatedJob as { company?: string; link?: string } | undefined;
-      const appCompany = job?.company ? normalizeCompany(job.company) : "";
+      const appCompany = job?.company ? normalizeCompanyName(job.company) : "";
       const appLink = job?.link ? normalizeLink(job.link) : "";
       const appProfileId = (app.associatedProfile as ObjectId)?.toString();
 
-      if (companyNorm && appCompany === companyNorm) companyExists = true;
+      if (!companyBanned && companyNorm && appCompany === companyNorm) companyExists = true;
       if (linkNorm && appLink && appLink === linkNorm) linkExists = true;
       if (
+        !companyBanned &&
         companyNorm &&
         profileId &&
         appCompany === companyNorm &&
@@ -139,6 +141,7 @@ export async function GET(request: Request) {
         profileUsedForCompany,
         companyExistsInStore,
         profileUsedForCompanyInStore,
+        companyBanned,
       },
       { headers }
     );

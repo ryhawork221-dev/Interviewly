@@ -7,9 +7,11 @@ import { signOut } from "next-auth/react";
 const adminNavItems = [
   { href: "/admin/user-management", label: "User Management" },
   { href: "/admin/profile-management", label: "Profile Management" },
+  { href: "/admin/interviewer-management", label: "Interviewers" },
+  { href: "/admin/banned-companies", label: "Banned companies" },
   { href: "/admin/prompt-management", label: "Prompt Management" },
   { href: "/admin/resume-template-management", label: "Resume Templates" },
-];
+] as const;
 
 export function AdminNavbar() {
   const pathname = usePathname();
@@ -21,7 +23,11 @@ export function AdminNavbar() {
         </Link>
         <div className="flex items-center gap-1">
           {adminNavItems.map((item) => {
-            const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
+            const isActive =
+              pathname === item.href ||
+              pathname.startsWith(item.href + "/") ||
+              (item.href === "/admin/interviewer-management" &&
+                pathname.startsWith("/admin/interviewer/"));
             return (
               <Link
                 key={item.href}

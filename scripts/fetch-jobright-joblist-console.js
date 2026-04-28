@@ -3,7 +3,7 @@
  *
  * Company-exists check uses the app API: GET /api/applications/check?company=...
  * (see app/api/applications/check/route.ts). Response companyExists or companyExistsInStore
- * means skip that company.
+ * means skip that company. Response companyBanned (global MongoDB list, admin panel) also skips.
  *
  * Filters:
  * - Company not already in DB (via check API above, or optional existingCompanies Set)
@@ -66,7 +66,7 @@
     return jobSkillStrs.some((js) => required.some((r) => js.includes(r) || r.includes(js)));
   }
 
-  /** Calls app/api/applications/check/route.ts — GET ?company=... → companyExists | companyExistsInStore */
+  /** Calls app/api/applications/check/route.ts — duplicate flags or companyBanned → skip job */
   async function checkCompanyExistsApi(baseUrl, companyName) {
     const base = (baseUrl || "").replace(/\/$/, "");
     const url = base
@@ -74,11 +74,14 @@
       : `/api/applications/check?company=${encodeURIComponent(companyName)}`;
     try {
       const res = await fetch(url, { credentials: "include" });
-      if (!res.ok) return false;
+      if (!res.ok) return { duplicate: false, banned: false };
       const data = await res.json();
-      return !!(data.companyExists || data.companyExistsInStore);
+      return {
+        duplicate: !!(data.companyExists || data.companyExistsInStore),
+        banned: !!data.companyBanned,
+      };
     } catch {
-      return false;
+      return { duplicate: false, banned: false };
     }
   }
 
@@ -171,7 +174,15 @@
       checkCompanyApiBase !== undefined && checkCompanyApiBase !== null && String(checkCompanyApiBase).trim() !== "";
 
     const collected = [];
-    const skipped = { company: 0, linkedin: 0, salary: 0, companyApi: 0, securityClearance: 0, skills: 0 };
+    const skipped = {
+      company: 0,
+      linkedin: 0,
+      salary: 0,
+      companyApi: 0,
+      companyBanned: 0,
+      securityClearance: 0,
+      skills: 0,
+    };
     let position = firstPosition;
     const totalToFetch = Math.max(0, totalCount);
     let fetched = 0;
@@ -196,7 +207,16 @@
       const list = await fetchJobList(position, { rateLimitWaitMs, maxRateLimitRetries });
       if (!list.length) break;
 
-      const skippedThisBatch = { company: 0, linkedin: 0, salary: 0, score: 0, companyApi: 0, securityClearance: 0, skills: 0 };
+      const skippedThisBatch = {
+        company: 0,
+        linkedin: 0,
+        salary: 0,
+        score: 0,
+        companyApi: 0,
+        companyBanned: 0,
+        securityClearance: 0,
+        skills: 0,
+      };
       let collectedThisBatch = 0;
 
       for (const item of list) {
@@ -237,8 +257,13 @@
           continue;
         }
         if (useCheckApi && companyNorm) {
-          const exists = await checkCompanyExistsApi(checkCompanyApiBase, companyName);
-          if (exists) {
+          const flags = await checkCompanyExistsApi(checkCompanyApiBase, companyName);
+          if (flags.banned) {
+            skipped.companyBanned++;
+            skippedThisBatch.companyBanned++;
+            continue;
+          }
+          if (flags.duplicate) {
             skipped.companyApi++;
             skippedThisBatch.companyApi++;
             continue;
@@ -256,7 +281,7 @@
         ", jobs in batch=" + list.length +
         ", collected this batch=" + collectedThisBatch +
         ", total collected=" + collected.length +
-        " | skipped: company=" + skippedThisBatch.company + ", companyApi=" + skippedThisBatch.companyApi + ", linkedin=" + skippedThisBatch.linkedin + ", salary=" + skippedThisBatch.salary + ", securityClearance=" + skippedThisBatch.securityClearance + ", skills=" + skippedThisBatch.skills
+        " | skipped: company=" + skippedThisBatch.company + ", companyApi=" + skippedThisBatch.companyApi + ", companyBanned=" + skippedThisBatch.companyBanned + ", linkedin=" + skippedThisBatch.linkedin + ", salary=" + skippedThisBatch.salary + ", securityClearance=" + skippedThisBatch.securityClearance + ", skills=" + skippedThisBatch.skills
       );
       position += list.length;
 
@@ -270,7 +295,24 @@
     }
 
     const links = collected.map((o) => JOB_LINK_PREFIX + o.jobId);
-    console.log("Done. Collected " + collected.length + " jobs. Skipped: company=" + skipped.company + ", companyApi=" + skipped.companyApi + ", linkedin=" + skipped.linkedin + ", salary=" + skipped.salary + ", securityClearance=" + skipped.securityClearance + ", skills=" + skipped.skills);
+    console.log(
+      "Done. Collected " +
+        collected.length +
+        " jobs. Skipped: company=" +
+        skipped.company +
+        ", companyApi=" +
+        skipped.companyApi +
+        ", companyBanned=" +
+        skipped.companyBanned +
+        ", linkedin=" +
+        skipped.linkedin +
+        ", salary=" +
+        skipped.salary +
+        ", securityClearance=" +
+        skipped.securityClearance +
+        ", skills=" +
+        skipped.skills
+    );
     console.log("Job links:", links);
     return { jobs: collected, links };
   }

@@ -109,14 +109,129 @@ export interface UserDoc {
   updatedAt: Date;
 }
 
-// Application status
-export type ApplicationStatus =
-  | "applied"
-  | "not_applied"
-  | "intro_interview"
-  | "tech_interview"
-  | "background_check"
-  | "offer";
+/** Hiring pipeline stage (stored as `status` in Mongo; API also exposes `stage`). */
+export const APPLICATION_STAGES = [
+  "applying",
+  "applied",
+  "intro_interview",
+  "tech_interview",
+  "background_check",
+  "offer",
+] as const;
+
+export type ApplicationStage = (typeof APPLICATION_STAGES)[number];
+
+/** @deprecated Use ApplicationStage — alias for pipeline stage */
+export type ApplicationStatus = ApplicationStage;
+
+/** @deprecated Use APPLICATION_STAGES */
+export const APPLICATION_STATUSES = APPLICATION_STAGES;
+
+export const APPLICATION_STAGE_LABELS: Record<ApplicationStage, string> = {
+  applying: "Applying",
+  applied: "Applied",
+  intro_interview: "Intro interview",
+  tech_interview: "Tech interview",
+  background_check: "Background check",
+  offer: "Offer",
+};
+
+/** @deprecated Use applicationStageLabel */
+export const APPLICATION_STATUS_LABELS = APPLICATION_STAGE_LABELS;
+
+/** Intro interview and later — used to split “early” vs “in process” in charts. */
+export const APPLICATION_ADVANCED_PIPELINE_STATUSES: readonly ApplicationStage[] = [
+  "intro_interview",
+  "tech_interview",
+  "background_check",
+  "offer",
+];
+
+export function applicationStageLabel(stage: string): string {
+  const labels = APPLICATION_STAGE_LABELS as Record<string, string>;
+  return labels[stage] ?? stage;
+}
+
+/** @deprecated Use applicationStageLabel */
+export function applicationStatusLabel(stage: string): string {
+  return applicationStageLabel(stage);
+}
+
+/** Interview workflow (separate from hiring stage). */
+export const INTERVIEW_WORKFLOW_STATUSES = [
+  "scheduling",
+  "scheduled",
+  "waiting_feedback",
+  "failed",
+  "pass",
+  /** Prior row kept with full details; new scheduling row continues the process. */
+  "rescheduled",
+  "canceled",
+] as const;
+
+export type InterviewWorkflowStatus = (typeof INTERVIEW_WORKFLOW_STATUSES)[number];
+
+export const INTERVIEW_WORKFLOW_LABELS: Record<InterviewWorkflowStatus, string> = {
+  scheduling: "Scheduling",
+  scheduled: "Scheduled",
+  waiting_feedback: "Waiting feedback",
+  failed: "Failed",
+  pass: "Pass",
+  rescheduled: "Rescheduled",
+  canceled: "Canceled",
+};
+
+/** Shown on Interviews page (excludes scheduling). Includes record-only statuses for calendar/history. */
+export const INTERVIEW_TAB_STATUSES: readonly InterviewWorkflowStatus[] = [
+  "scheduled",
+  "waiting_feedback",
+  "failed",
+  "pass",
+  "rescheduled",
+  "canceled",
+];
+
+export const SCHEDULE_QUEUE_MODES = ["todo", "waiting"] as const;
+export type ScheduleQueueMode = (typeof SCHEDULE_QUEUE_MODES)[number];
+
+export const SCHEDULE_QUEUE_LABELS: Record<ScheduleQueueMode, string> = {
+  todo: "TODO",
+  waiting: "Waiting",
+};
+
+export const INTERVIEW_PLATFORMS = ["video", "phone"] as const;
+export type InterviewPlatform = (typeof INTERVIEW_PLATFORMS)[number];
+
+export const INTERVIEW_PLATFORM_LABELS: Record<InterviewPlatform, string> = {
+  video: "Video",
+  phone: "Phone",
+};
+
+export interface InterviewDetails {
+  date?: string;
+  time?: string;
+  durationMinutes?: number;
+  /** Interviewer document id (from admin Interviewer management). */
+  interviewerId?: string;
+  /** @deprecated Use interviewerId */
+  who?: string;
+  platform?: InterviewPlatform | string;
+  round?: number | string;
+  note?: string;
+  /** Set when this snapshot was moved to `interviewHistory` (ISO string). */
+  archivedAt?: string;
+}
+
+export interface InterviewerDoc {
+  _id: ObjectId;
+  name: string;
+  email: string;
+  location: string;
+  linkedin: string;
+  phone: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
 
 // Application
 export interface AssociatedJob {
@@ -136,11 +251,29 @@ export interface ApplicationDoc {
   interestStatement: string;
   createdAt: Date;
   updatedAt: Date;
-  status: ApplicationStatus;
   /** Final prompt sent to AI (system + user) when generating this application */
   generationPrompt?: string;
   /** Raw AI response (JSON string) when generating this application */
   generationResponse?: string;
+}
+
+/** One interview round / workflow row; links to an application. */
+export interface InterviewDoc {
+  _id: ObjectId;
+  associatedApplication: ObjectId;
+  associatedProfile: ObjectId;
+  /** Hiring pipeline stage for this round (same values as former application stage). */
+  stage: ApplicationStage;
+  status: InterviewWorkflowStatus;
+  scheduleQueueMode?: ScheduleQueueMode | null;
+  interview?: InterviewDetails;
+  interviewHistory?: InterviewDetails[];
+  /** When this row was superseded by a new scheduling row via Reschedule. */
+  rescheduledToInterviewId?: ObjectId;
+  /** Set when migrated from legacy embedded application interview fields. */
+  legacyFromApplication?: boolean;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 // For Handlebars - flattened resume for template (optional sections)

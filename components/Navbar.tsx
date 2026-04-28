@@ -7,14 +7,15 @@ import { signOut } from "next-auth/react";
 const userNavItems = [
   { href: "/dashboard", label: "Dashboard" },
   { href: "/applications", label: "Applications" },
-  { href: "/generate-resume", label: "Generate Resume" },
+  { href: "/schedule", label: "Schedule" },
+  { href: "/interviews", label: "Interviews" },
 ];
 
 export function Navbar() {
   const pathname = usePathname();
   return (
     <nav className="fixed top-0 left-0 right-0 z-50 flex h-14 items-center border-b border-zinc-200 bg-white px-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-      <div className="mx-auto flex w-full max-w-6xl items-center justify-between">
+      <div className="mx-auto flex w-full max-w-7xl items-center justify-between">
         <Link href="/" className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
           Resume Generator
         </Link>
