@@ -1,4 +1,4 @@
-# Resume Generator
+# MINDUNG
 
 A Next.js app for generating tailored resumes and cover letters using OpenAI. Built with Next.js 15+, Tailwind CSS, NextAuth (credentials), MongoDB (native driver), and Handlebars for resume templates.
 

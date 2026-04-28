@@ -17,7 +17,7 @@ export function Navbar() {
     <nav className="fixed top-0 left-0 right-0 z-50 flex h-14 items-center border-b border-zinc-200 bg-white px-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
       <div className="mx-auto flex w-full max-w-7xl items-center justify-between">
         <Link href="/" className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
-          Resume Generator
+          MINDUNG
         </Link>
         <div className="flex items-center gap-1">
           {userNavItems.map((item) => {

@@ -34,7 +34,7 @@ export async function generateResumePdfFromData(resume: ResumeData, filename: st
     title: `${resume.info.name} - Resume`,
     subject: "Resume",
     author: resume.info.name,
-    creator: "Resume Generator",
+    creator: "MINDUNG",
   });
   if (typeof pdf.setDisplayMode === "function") {
     (pdf as { setDisplayMode?: (a: string, b: string, c?: string) => void }).setDisplayMode?.("original", "continuous", "UseOutlines");

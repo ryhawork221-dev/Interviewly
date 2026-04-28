@@ -1,6 +1,6 @@
-# Resume Generate Chrome Extension
+# MINDUNG Chrome Extension
 
-Chrome side panel extension for the resume generate app. Opens when you click the extension icon.
+Chrome side panel extension for MINDUNG. Opens when you click the extension icon.
 
 ## Setup
 

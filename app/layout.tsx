@@ -14,8 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Resume Generator",
-  description: "Generate tailored resumes and cover letters",
+  title: "MINDUNG",
+  description: "MINDUNG — tailored resumes and cover letters for your job search",
 };
 
 export default function RootLayout({

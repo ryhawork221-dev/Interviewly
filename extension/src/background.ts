@@ -6,7 +6,7 @@ chrome.runtime.onInstalled.addListener(() => {
   chrome.sidePanel.setOptions({ enabled: true, path: "sidepanel.html" }).catch(() => {});
   chrome.contextMenus.create({
     id: "openSidePanel",
-    title: "Open Resume Generate",
+    title: "Open MINDUNG",
     contexts: ["all"],
   });
 });
