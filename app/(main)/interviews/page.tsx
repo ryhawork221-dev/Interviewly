@@ -71,6 +71,14 @@ function parseInterviewDate(raw?: string | null): Date | null {
   return isValid(fallback) ? fallback : null;
 }
 
+/** Table display: YYYY/MM/DD when parseable, else trimmed raw or em dash. */
+function formatInterviewDateTable(raw?: string | null): string {
+  if (!raw?.trim()) return "—";
+  const d = parseInterviewDate(raw);
+  if (d) return format(d, "yyyy/MM/dd");
+  return raw.trim();
+}
+
 function MonitorIcon({ className }: { className?: string }) {
   return (
     <svg
@@ -153,6 +161,12 @@ function InterviewMonthCalendar({
 }) {
   const [visibleMonth, setVisibleMonth] = useState(() => startOfMonth(new Date()));
 
+  const goToToday = () => {
+    const today = startOfDay(new Date());
+    setVisibleMonth(startOfMonth(today));
+    onSelectDay(today);
+  };
+
   const monthStart = startOfMonth(visibleMonth);
   const monthEnd = endOfMonth(visibleMonth);
   const gridStart = startOfWeek(monthStart, { weekStartsOn: 0 });
@@ -172,8 +186,17 @@ function InterviewMonthCalendar({
             <path d="M15 18l-6-6 6-6" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </button>
-        <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-          {format(visibleMonth, "MMMM yyyy")}
+        <div className="flex flex-col items-center gap-1">
+          <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+            {format(visibleMonth, "MMMM yyyy")}
+          </div>
+          <button
+            type="button"
+            onClick={goToToday}
+            className="rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-600 hover:bg-zinc-100 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
+          >
+            Today
+          </button>
         </div>
         <button
           type="button"
@@ -251,8 +274,8 @@ export default function InterviewsPage() {
   const [interviewers, setInterviewers] = useState<{ _id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [reschedulingId, setReschedulingId] = useState<string | null>(null);
   const [selectedDay, setSelectedDay] = useState<Date | null>(() => startOfDay(new Date()));
+  const [searchQuery, setSearchQuery] = useState("");
   const [calendarView, setCalendarView] = useState<CalendarPanelView>("day");
   const [viewWeekStart, setViewWeekStart] = useState(() =>
     startOfWeek(startOfDay(new Date()), { weekStartsOn: 0 })
@@ -295,31 +318,6 @@ export default function InterviewsPage() {
     }
   };
 
-  const rescheduleInterview = async (row: InterviewRow, e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (row.status !== "scheduled") return;
-    if (
-      !confirm(
-        "Reschedule? The current row stays as a record (Rescheduled) and a new scheduling row is created on the Schedule tab."
-      )
-    ) {
-      return;
-    }
-    const slug = interviewDetailSlug(row.associatedApplication, row._id);
-    setReschedulingId(row._id);
-    try {
-      const res = await fetch(`/api/interviews/${encodeURIComponent(slug)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reschedule: true }),
-      });
-      if (res.ok) await loadInterviews({ silent: true });
-    } finally {
-      setReschedulingId(null);
-    }
-  };
-
   useEffect(() => {
     fetch("/api/profiles")
       .then((r) => r.json())
@@ -339,12 +337,12 @@ export default function InterviewsPage() {
   const profileMap = Object.fromEntries(profiles.map((p) => [p._id, p.profile?.info?.name ?? p._id]));
   const interviewerMap = Object.fromEntries(interviewers.map((p) => [p._id, p.name || p._id]));
 
-  function whoLabel(iv: InterviewDetails | null | undefined): string {
+  const whoLabel = useCallback((iv: InterviewDetails | null | undefined): string => {
     if (!iv) return "—";
     if (iv.interviewerId && interviewerMap[iv.interviewerId]) return interviewerMap[iv.interviewerId];
     if (iv.who?.trim()) return iv.who.trim();
     return "—";
-  }
+  }, [interviewerMap]);
 
   const countsByDayKey = useMemo(() => {
     const m = new Map<string, number>();
@@ -365,6 +363,34 @@ export default function InterviewsPage() {
     });
   }, [interviews, selectedDay]);
 
+  const tableInterviews = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const base = q ? interviews : filteredInterviews;
+    if (!q) return base;
+    return base.filter((row) => {
+      const iv = row.interview;
+      const hay = [
+        row.associatedJob?.company,
+        row.associatedJob?.title,
+        profileMap[row.associatedProfile],
+        row.associatedProfile,
+        iv?.date,
+        iv?.time,
+        iv?.who,
+        whoLabel(iv),
+        row.stage,
+        applicationStageLabel(row.stage),
+        INTERVIEW_WORKFLOW_LABELS[row.status],
+        iv?.round !== undefined && iv?.round !== null && String(iv.round),
+        typeof iv?.platform === "string" ? iv.platform : "",
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [interviews, filteredInterviews, searchQuery, profileMap, whoLabel]);
+
   const weekTimelineDays = useMemo(() => weekColumnDays(viewWeekStart), [viewWeekStart]);
   const dayTimelineDays = useMemo(
     () => [startOfDay(selectedDay ?? new Date())],
@@ -377,12 +403,19 @@ export default function InterviewsPage() {
 
   return (
     <div className="mx-auto w-full max-w-[min(1920px,100%)] px-4 py-8 lg:px-8">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-        <div>
+      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 flex-1">
           <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">Interviews</h1>
           <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
             Scheduled and later interview stages (not in scheduling). Sorted by interview date, then time, ascending.
-            {selectedDay ? (
+            {searchQuery.trim() ? (
+              <>
+                {" "}
+                <span className="font-medium text-zinc-700 dark:text-zinc-300">
+                  Search applies to all interviews (any date).
+                </span>
+              </>
+            ) : selectedDay ? (
               <>
                 {" "}
                 Showing{" "}
@@ -395,6 +428,20 @@ export default function InterviewsPage() {
               <> Showing all dates.</>
             )}
           </p>
+        </div>
+        <div className="w-full shrink-0 sm:mt-0.5 sm:w-72 sm:max-w-[min(100%,20rem)]">
+          <label htmlFor="interviews-search" className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+            Search
+          </label>
+          <input
+            id="interviews-search"
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search all interviews…"
+            autoComplete="off"
+            className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 shadow-sm placeholder:text-zinc-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+          />
         </div>
       </div>
 
@@ -482,7 +529,9 @@ export default function InterviewsPage() {
             <table className="w-full min-w-[1020px] text-left text-sm">
               <thead className="border-b border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800">
                 <tr>
-                  <th className="px-3 py-3 font-medium text-zinc-900 dark:text-zinc-100">Date</th>
+                  <th className="whitespace-nowrap px-3 py-3 font-medium text-zinc-900 dark:text-zinc-100">
+                    Date
+                  </th>
                   <th className="px-3 py-3 font-medium text-zinc-900 dark:text-zinc-100">Time</th>
                   <th className="px-3 py-3 font-medium text-zinc-900 dark:text-zinc-100">Company</th>
                   <th className="px-3 py-3 font-medium text-zinc-900 dark:text-zinc-100">Job</th>
@@ -497,7 +546,7 @@ export default function InterviewsPage() {
                 </tr>
               </thead>
               <tbody>
-                {filteredInterviews.map((row) => {
+                {tableInterviews.map((row) => {
                   const iv = row.interview;
                   const href = `/interviews/${interviewDetailSlug(row.associatedApplication, row._id)}`;
                   return (
@@ -513,7 +562,9 @@ export default function InterviewsPage() {
                         }
                       }}
                     >
-                      <td className="px-3 py-3 text-zinc-800 dark:text-zinc-200">{iv?.date ?? "—"}</td>
+                      <td className="whitespace-nowrap px-3 py-3 tabular-nums text-zinc-800 dark:text-zinc-200">
+                        {formatInterviewDateTable(iv?.date)}
+                      </td>
                       <td className="px-3 py-3 text-zinc-800 dark:text-zinc-200">{iv?.time ?? "—"}</td>
                       <td className="px-3 py-3 text-zinc-900 dark:text-zinc-100">
                         {row.associatedJob?.company ?? "—"}
@@ -559,26 +610,14 @@ export default function InterviewsPage() {
                       </td>
                       <td className="px-3 py-3 text-zinc-700 dark:text-zinc-300">{whoLabel(iv)}</td>
                       <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex flex-wrap gap-1.5">
-                          {row.status === "scheduled" ? (
-                            <button
-                              type="button"
-                              disabled={reschedulingId === row._id || deletingId === row._id}
-                              onClick={(e) => rescheduleInterview(row, e)}
-                              className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100 dark:hover:bg-amber-950/70"
-                            >
-                              {reschedulingId === row._id ? "…" : "Reschedule"}
-                            </button>
-                          ) : null}
-                          <button
-                            type="button"
-                            disabled={deletingId === row._id || reschedulingId === row._id}
-                            onClick={(e) => deleteInterview(row, e)}
-                            className="rounded border border-red-200 bg-red-50 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-100 disabled:opacity-50 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-950/70"
-                          >
-                            {deletingId === row._id ? "…" : "Delete"}
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          disabled={deletingId === row._id}
+                          onClick={(e) => deleteInterview(row, e)}
+                          className="rounded border border-red-200 bg-red-50 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-100 disabled:opacity-50 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-950/70"
+                        >
+                          {deletingId === row._id ? "…" : "Delete"}
+                        </button>
                       </td>
                     </tr>
                   );
@@ -591,8 +630,13 @@ export default function InterviewsPage() {
                 time on the interview page.
               </p>
             )}
-            {interviews.length > 0 && filteredInterviews.length === 0 && (
-              <p className="p-8 text-center text-zinc-500">No interviews on this date.</p>
+            {interviews.length > 0 &&
+              !searchQuery.trim() &&
+              filteredInterviews.length === 0 && (
+                <p className="p-8 text-center text-zinc-500">No interviews on this date.</p>
+              )}
+            {interviews.length > 0 && searchQuery.trim() && tableInterviews.length === 0 && (
+              <p className="p-8 text-center text-zinc-500">No interviews match your search.</p>
             )}
           </div>
         </div>

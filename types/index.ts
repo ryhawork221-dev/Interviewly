@@ -130,9 +130,9 @@ export const APPLICATION_STATUSES = APPLICATION_STAGES;
 export const APPLICATION_STAGE_LABELS: Record<ApplicationStage, string> = {
   applying: "Applying",
   applied: "Applied",
-  intro_interview: "Intro interview",
-  tech_interview: "Tech interview",
-  background_check: "Background check",
+  intro_interview: "Intro",
+  tech_interview: "Tech",
+  background_check: "Check",
   offer: "Offer",
 };
 
