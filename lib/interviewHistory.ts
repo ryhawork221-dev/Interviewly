@@ -68,3 +68,41 @@ export function buildInterviewHistoryWithArchivedRound(
   return next;
 }
 
+export type InterviewRoundDocShape = {
+  interview?: InterviewDetails | Record<string, unknown> | null;
+  interviewHistory?: unknown;
+};
+
+/** Round for max() logic: explicit `round`, else 1 if a scheduled slot exists (legacy). */
+export function effectiveRoundForHistory(
+  iv: InterviewDetails | Record<string, unknown> | null | undefined
+): number | undefined {
+  if (!iv || typeof iv !== "object") return undefined;
+  const r = parseInterviewRound(iv);
+  if (r !== undefined) return r;
+  if (hasScheduledSlot(iv)) return 1;
+  return undefined;
+}
+
+/** Highest round seen on any interview row or archived snapshot for an application. */
+export function maxRecordedInterviewRound(docs: InterviewRoundDocShape[]): number {
+  let maxR = 0;
+  for (const doc of docs) {
+    const top = effectiveRoundForHistory(doc.interview ?? undefined);
+    if (top !== undefined && top > maxR) maxR = top;
+    if (Array.isArray(doc.interviewHistory)) {
+      for (const h of doc.interviewHistory) {
+        if (h && typeof h === "object" && !Array.isArray(h)) {
+          const eh = effectiveRoundForHistory(h as InterviewDetails);
+          if (eh !== undefined && eh > maxR) maxR = eh;
+        }
+      }
+    }
+  }
+  return maxR;
+}
+
+/** Next `interview.round` for a newly inserted scheduling row (POST). Reschedule does not use this. */
+export function nextInterviewRoundForNewRow(docs: InterviewRoundDocShape[]): number {
+  return maxRecordedInterviewRound(docs) + 1;
+}

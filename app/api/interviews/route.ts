@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { collections, getDb } from "@/lib/db";
+import { nextInterviewRoundForNewRow } from "@/lib/interviewHistory";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
+import { normalizeInterviewForStorage } from "@/lib/interviewNormalize";
 import { serializeInterviewForClient } from "@/lib/interviewSerialize";
 import {
   INTERVIEW_TAB_STATUSES,
@@ -198,6 +200,13 @@ export async function POST(request: Request) {
       { $set: { status: "pass" as InterviewWorkflowStatus, updatedAt: now } }
     );
 
+    const siblings = await ivColl
+      .find({ associatedApplication: appOid })
+      .project({ interview: 1, interviewHistory: 1 })
+      .toArray();
+    const nextRound = nextInterviewRoundForNewRow(siblings);
+    const interview = normalizeInterviewForStorage({ round: nextRound });
+
     const defaultStage: ApplicationStage = "intro_interview";
     const doc = {
       associatedApplication: appOid,
@@ -205,6 +214,7 @@ export async function POST(request: Request) {
       stage: defaultStage,
       status: "scheduling" as InterviewWorkflowStatus,
       scheduleQueueMode: "todo" as const,
+      interview,
       createdAt: now,
       updatedAt: now,
     };
