@@ -933,7 +933,7 @@ export default function App() {
             type="button"
             className="link-style"
             onClick={autoFillFromActiveTab}
-            title="Clears the form, then fills from the active tab (JobRight, Indeed, dice.com/job-detail/…, …)"
+            title="Clears the form, then fills from the active tab (JobRight, Indeed, dice.com/job-detail/…, simplyhired.com/job/…, …)"
           >
             Auto-fill
           </button>

@@ -207,6 +207,11 @@ function isDiceJobDetailPage(): boolean {
   return location.pathname.startsWith("/job-detail/");
 }
 
+function isSimplyHiredJobPage(): boolean {
+  if (!/(^|\.)simplyhired\.com$/i.test(location.hostname)) return false;
+  return location.pathname.startsWith("/job/");
+}
+
 function innerTextTrim(el: Element | null | undefined): string {
   if (!el) return "";
   return (el as HTMLElement).innerText?.trim() ?? "";
@@ -278,6 +283,21 @@ function extractDiceJobFromDom(): { company: string; title: string; description:
   return { company, title, description, link };
 }
 
+/** DOM scrape for simplyhired.com job view pages (/job/…). */
+function extractSimplyHiredJobFromDom(): { company: string; title: string; description: string; link: string } {
+  const company = innerTextTrim(
+    document.querySelector(
+      'ul[data-testid="viewJobCompanyDetailsContainer"] span[data-testid="detailText"]'
+    )
+  );
+  const title = innerTextTrim(document.querySelector("h1"));
+  const description = innerTextTrim(
+    document.querySelector('div[data-testid="viewJobBodyContainer"]')
+  );
+  const link = location.href?.trim() ?? "";
+  return { company, title, description, link };
+}
+
 type ExtractedJob = { company: string; title: string; description: string; link: string };
 
 function extractJobForAutoFill():
@@ -295,10 +315,14 @@ function extractJobForAutoFill():
     const data = extractDiceJobFromDom();
     return { ok: true, data, linkForForm: data.link };
   }
+  if (isSimplyHiredJobPage()) {
+    const data = extractSimplyHiredJobFromDom();
+    return { ok: true, data, linkForForm: data.link };
+  }
   return {
     ok: false,
     error:
-      "Auto-fill works on JobRight, Indeed, or a Dice job-detail page (dice.com/job-detail/…). Open one of those tabs.",
+      "Auto-fill works on JobRight, Indeed, a Dice job-detail page (dice.com/job-detail/…), or SimplyHired (simplyhired.com/job/…). Open one of those tabs.",
   };
 }
 

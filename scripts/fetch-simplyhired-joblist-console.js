@@ -127,7 +127,7 @@
 		return jobs.map((job) => ({
 			company: job.company || "",
 			title: job.title || "",
-			link: job.botUrl ? `https://simplyhired.com${job.botUrl}` : "",
+			link: job.botUrl ? `https://www.simplyhired.com${job.botUrl}` : "",
 			snippet: job.snippet || "",
 			salary: job.salaryInfo || "",
 		}));
