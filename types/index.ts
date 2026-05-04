@@ -193,6 +193,19 @@ export const INTERVIEW_TAB_STATUSES: readonly InterviewWorkflowStatus[] = [
   "canceled",
 ];
 
+/** Per-interviewer dashboard columns (scheduling and unknown → otherWorkflow). */
+export const DASHBOARD_INTERVIEW_WORKFLOW_STATUSES = [
+  "pass",
+  "failed",
+  "waiting_feedback",
+  "scheduled",
+  "rescheduled",
+  "canceled",
+] as const;
+
+export type DashboardInterviewWorkflowStatus =
+  (typeof DASHBOARD_INTERVIEW_WORKFLOW_STATUSES)[number];
+
 export const SCHEDULE_QUEUE_MODES = ["todo", "waiting"] as const;
 export type ScheduleQueueMode = (typeof SCHEDULE_QUEUE_MODES)[number];
 

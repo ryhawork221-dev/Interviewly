@@ -25,6 +25,8 @@ export interface ApplicationInterviewListRow {
   stage: string;
   status: InterviewWorkflowStatus;
   interview?: { date?: string; time?: string } | null;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface ResumeTemplateOption {

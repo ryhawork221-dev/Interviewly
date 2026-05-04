@@ -5,6 +5,7 @@ import { format } from "date-fns";
 import { JobTitleLink } from "@/components/JobTitleLink";
 import { ProfileNameLink } from "@/components/ProfileNameLink";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
+import { interviewScheduledAtMs } from "@/lib/interviewScheduledAt";
 import { INTERVIEW_WORKFLOW_LABELS, applicationStageLabel } from "@/types";
 import type { ApplicationDetailModel, ApplicationInterviewListRow } from "@/components/applicationDetailTypes";
 
@@ -31,6 +32,20 @@ export function ApplicationDetailsSidebar({
   onDeleteApplication,
   highlightInterviewId,
 }: ApplicationDetailsSidebarProps) {
+  /** Descending by scheduled date+time (latest slot first); rows without a date last (by updatedAt desc). */
+  const interviewsSorted = [...interviews].sort((a, b) => {
+    const ta = interviewScheduledAtMs(a.interview);
+    const tb = interviewScheduledAtMs(b.interview);
+    if (ta !== null && tb !== null && ta !== tb) return tb - ta;
+    if (ta !== null && tb === null) return -1;
+    if (ta === null && tb !== null) return 1;
+    const ua = Date.parse(a.updatedAt ?? "");
+    const ub = Date.parse(b.updatedAt ?? "");
+    const safeUa = Number.isFinite(ua) ? ua : 0;
+    const safeUb = Number.isFinite(ub) ? ub : 0;
+    return safeUb - safeUa;
+  });
+
   return (
     <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow dark:border-zinc-800 dark:bg-zinc-900">
       <h2 className="mb-3 text-lg font-semibold text-zinc-900 dark:text-zinc-100">Application details</h2>
@@ -94,7 +109,7 @@ export function ApplicationDetailsSidebar({
           <p className="text-xs text-zinc-500 dark:text-zinc-400">No interview rows yet.</p>
         ) : (
           <ul className="space-y-2">
-            {interviews.map((iv) => {
+            {interviewsSorted.map((iv) => {
               const href = `/interviews/${interviewDetailSlug(application._id, iv._id)}`;
               const active = highlightInterviewId && iv._id === highlightInterviewId;
               return (

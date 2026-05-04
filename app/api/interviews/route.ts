@@ -39,10 +39,15 @@ export async function GET(request: Request) {
     }
     const { searchParams } = new URL(request.url);
     const page = Math.max(1, parseInt(searchParams.get("page") ?? "1", 10) || 1);
-    const pageSize = Math.min(100, Math.max(1, parseInt(searchParams.get("pageSize") ?? "20", 10) || 20));
     const applicationIdParam = (searchParams.get("applicationId") ?? "").trim();
     const scheduleOnly = searchParams.get("scheduleOnly") === "1";
     const interviewsTab = searchParams.get("interviewsTab") === "1";
+    /** Main interviews calendar sorts ascending by date, so a low cap drops all later-dated rows from page 1. */
+    const pageSizeMax = interviewsTab ? 5000 : 100;
+    const pageSize = Math.min(
+      pageSizeMax,
+      Math.max(1, parseInt(searchParams.get("pageSize") ?? "20", 10) || 20)
+    );
 
     const db = await getDb();
     const auth = await loadUserAndProfiles(db, session.user.email);

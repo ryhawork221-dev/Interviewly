@@ -17,6 +17,8 @@ import {
 import {
   APPLICATION_STATUSES,
   APPLICATION_STATUS_LABELS,
+  DASHBOARD_INTERVIEW_WORKFLOW_STATUSES,
+  INTERVIEW_WORKFLOW_LABELS,
   type ApplicationStatus,
 } from "@/types";
 import { ProfileNameLink } from "@/components/ProfileNameLink";
@@ -36,6 +38,21 @@ interface StatusTotalSlice {
   count: number;
 }
 
+interface InterviewerMetricRow {
+  interviewerId: string;
+  name: string;
+  pass: number;
+  failed: number;
+  waiting_feedback: number;
+  scheduled: number;
+  rescheduled: number;
+  canceled: number;
+  otherWorkflow: number;
+  total: number;
+  roundCounts: number[];
+  roundOther: number;
+}
+
 interface Stats {
   applicationsCount: number;
   profilesCount: number;
@@ -43,6 +60,19 @@ interface Stats {
   chart: { _id: string; count: number; early?: number; advanced?: number }[];
   profileStatusBreakdown?: ProfileBreakdown[];
   statusTotalsForPie?: StatusTotalSlice[];
+  interviewerMetrics?: InterviewerMetricRow[];
+  interviewerMetricsMeta?: {
+    showOtherWorkflowColumn: boolean;
+    maxInterviewRound: number;
+    showRoundOtherColumn: boolean;
+  };
+}
+
+function interviewRoundColumnLabel(n: number): string {
+  const s = ["th", "st", "nd", "rd"];
+  const v = n % 100;
+  const suffix = s[(v - 20) % 10] || s[v] || s[0];
+  return `${n}${suffix} round`;
 }
 
 function TimelineTooltip({
@@ -138,6 +168,15 @@ export default function DashboardPage() {
 
   const breakdown = stats.profileStatusBreakdown ?? [];
   const showOtherColumn = breakdown.some((r) => r.other > 0);
+  const interviewerRows = stats.interviewerMetrics ?? [];
+  const showIvOtherWorkflow =
+    stats.interviewerMetricsMeta?.showOtherWorkflowColumn ??
+    interviewerRows.some((r) => r.otherWorkflow > 0);
+  const maxIvRound = stats.interviewerMetricsMeta?.maxInterviewRound ?? 0;
+  const showIvRoundOther =
+    stats.interviewerMetricsMeta?.showRoundOtherColumn ??
+    interviewerRows.some((r) => r.roundOther > 0);
+  const ivRoundColCount = maxIvRound + (showIvRoundOther ? 1 : 0);
   const globalPieData = (stats.statusTotalsForPie ?? [])
     .filter((d) => d.count > 0)
     .map((d) => ({
@@ -177,6 +216,148 @@ export default function DashboardPage() {
           </p>
         </div>
       </div>
+
+      <section className="mb-10">
+        <h2 className="mb-1 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+          Interviews by interviewer
+        </h2>
+        <p className="mb-4 text-sm text-zinc-500 dark:text-zinc-400">
+          Only interviews with an assigned interviewer are included (rows still in scheduling without one are omitted).
+          Workflow columns use each interview&apos;s status; round columns use <span className="font-medium text-zinc-600 dark:text-zinc-300">interview.round</span>, or{" "}
+          <span className="font-medium text-zinc-600 dark:text-zinc-300">1st round</span> when date and time are set
+          but round is missing (legacy). Assignment is read from <span className="font-medium text-zinc-600 dark:text-zinc-300">interviewerId</span> on the interview details (legacy{" "}
+          <span className="font-medium text-zinc-600 dark:text-zinc-300">who</span> if empty).
+        </p>
+        <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+          <table className="w-full min-w-[960px] text-left text-sm">
+            <thead className="border-b border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800">
+              <tr>
+                <th
+                  rowSpan={2}
+                  className="align-bottom px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100"
+                >
+                  Interviewer
+                </th>
+                <th
+                  colSpan={DASHBOARD_INTERVIEW_WORKFLOW_STATUSES.length + (showIvOtherWorkflow ? 1 : 0) + 1}
+                  className="border-b border-zinc-200 px-2 py-2 text-center text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:border-zinc-600 dark:text-zinc-400"
+                >
+                  Interview workflow
+                </th>
+                {ivRoundColCount > 0 ? (
+                  <th
+                    colSpan={ivRoundColCount}
+                    className="border-b border-l border-zinc-200 px-2 py-2 text-center text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:border-zinc-600 dark:text-zinc-400"
+                  >
+                    Interview round
+                  </th>
+                ) : null}
+              </tr>
+              <tr className="border-b border-zinc-200 dark:border-zinc-700">
+                {DASHBOARD_INTERVIEW_WORKFLOW_STATUSES.map((s) => (
+                  <th
+                    key={s}
+                    className="px-2 py-2 text-center text-xs font-medium text-zinc-900 dark:text-zinc-100"
+                  >
+                    {INTERVIEW_WORKFLOW_LABELS[s]}
+                  </th>
+                ))}
+                {showIvOtherWorkflow ? (
+                  <th className="px-2 py-2 text-center text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                    Other
+                  </th>
+                ) : null}
+                <th className="px-3 py-2 text-right text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                  Total
+                </th>
+                {Array.from({ length: maxIvRound }, (_, i) => (
+                  <th
+                    key={i + 1}
+                    className="border-l border-zinc-100 px-2 py-2 text-center text-xs font-medium text-zinc-900 dark:border-zinc-800 dark:text-zinc-100"
+                  >
+                    {interviewRoundColumnLabel(i + 1)}
+                  </th>
+                ))}
+                {showIvRoundOther ? (
+                  <th className="border-l border-zinc-100 px-2 py-2 text-center text-xs font-medium text-zinc-900 dark:border-zinc-800 dark:text-zinc-100">
+                    Other
+                  </th>
+                ) : null}
+              </tr>
+            </thead>
+            <tbody>
+              {interviewerRows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={
+                      1 +
+                      DASHBOARD_INTERVIEW_WORKFLOW_STATUSES.length +
+                      (showIvOtherWorkflow ? 1 : 0) +
+                      1 +
+                      maxIvRound +
+                      (showIvRoundOther ? 1 : 0)
+                    }
+                    className="px-4 py-8 text-center text-zinc-500"
+                  >
+                    No interviews with an assigned interviewer in scope.
+                  </td>
+                </tr>
+              ) : (
+                interviewerRows.map((row) => (
+                  <tr
+                    key={row.interviewerId}
+                    className="border-b border-zinc-100 dark:border-zinc-800"
+                  >
+                    <td className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">
+                      {row.name}
+                    </td>
+                    {DASHBOARD_INTERVIEW_WORKFLOW_STATUSES.map((s) => (
+                      <td
+                        key={s}
+                        className="px-2 py-3 text-center tabular-nums text-zinc-700 dark:text-zinc-300"
+                      >
+                        {row[s]}
+                      </td>
+                    ))}
+                    {showIvOtherWorkflow ? (
+                      <td className="px-2 py-3 text-center tabular-nums text-zinc-700 dark:text-zinc-300">
+                        {row.otherWorkflow}
+                      </td>
+                    ) : null}
+                    <td className="px-3 py-3 text-right tabular-nums font-medium text-zinc-900 dark:text-zinc-100">
+                      {row.total}
+                    </td>
+                    {Array.from({ length: maxIvRound }, (_, i) => (
+                      <td
+                        key={i}
+                        className="border-l border-zinc-100 px-2 py-3 text-center tabular-nums text-zinc-700 dark:border-zinc-800 dark:text-zinc-300"
+                      >
+                        {row.roundCounts[i] ?? 0}
+                      </td>
+                    ))}
+                    {showIvRoundOther ? (
+                      <td className="border-l border-zinc-100 px-2 py-3 text-center tabular-nums text-zinc-700 dark:border-zinc-800 dark:text-zinc-300">
+                        {row.roundOther}
+                      </td>
+                    ) : null}
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+        {showIvOtherWorkflow ? (
+          <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
+            Workflow &quot;Other&quot; includes scheduling and any status outside pass, failed, waiting feedback,
+            scheduled, rescheduled, and canceled.
+          </p>
+        ) : null}
+        {showIvRoundOther ? (
+          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+            Round &quot;Other&quot; counts interviews with no round number and no date+time yet (or an invalid round value).
+          </p>
+        ) : null}
+      </section>
 
       <section className="mb-10">
         <h2 className="mb-1 text-lg font-semibold text-zinc-900 dark:text-zinc-100">

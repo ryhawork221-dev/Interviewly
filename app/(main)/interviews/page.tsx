@@ -292,7 +292,7 @@ export default function InterviewsPage() {
 
   const loadInterviews = useCallback((opts?: { silent?: boolean }) => {
     if (!opts?.silent) setLoading(true);
-    return fetch("/api/interviews?interviewsTab=1&pageSize=100&page=1")
+    return fetch("/api/interviews?interviewsTab=1&pageSize=5000&page=1")
       .then((r) => r.json())
       .then((data: { interviews?: InterviewRow[] }) => {
         setInterviews(data.interviews ?? []);

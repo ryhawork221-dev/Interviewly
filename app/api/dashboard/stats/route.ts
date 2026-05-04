@@ -9,8 +9,11 @@ import {
   APPLICATION_STATUSES,
   APPLICATION_STATUS_LABELS,
   APPLICATION_STAGES,
+  DASHBOARD_INTERVIEW_WORKFLOW_STATUSES,
   type ApplicationStatus,
 } from "@/types";
+
+const DASHBOARD_INTERVIEW_ROUND_CAP = 25;
 
 const STAGE_ORDER_MONGO = [...APPLICATION_STAGES];
 
@@ -136,6 +139,148 @@ export async function GET(request: Request) {
     const interviewProfileMatch: Document[] =
       isAdmin || !profileIds.length ? [] : [{ $match: { "app.associatedProfile": { $in: profileIds } } }];
 
+    const dashboardWorkflowStatuses = [...DASHBOARD_INTERVIEW_WORKFLOW_STATUSES];
+    const interviewerMetricsPipeline: Document[] = [
+      ...interviewJoinStages,
+      ...interviewProfileMatch,
+      {
+        $addFields: {
+          _iid: {
+            $convert: {
+              input: "$interview.interviewerId",
+              to: "string",
+              onError: "",
+              onNull: "",
+            },
+          },
+          _iwho: {
+            $convert: { input: "$interview.who", to: "string", onError: "", onNull: "" },
+          },
+        },
+      },
+      {
+        $addFields: {
+          interviewerKey: {
+            $trim: {
+              input: {
+                $cond: [
+                  { $gt: [{ $strLenCP: { $ifNull: ["$_iid", ""] } }, 0] },
+                  "$_iid",
+                  { $trim: { input: { $ifNull: ["$_iwho", ""] } } },
+                ],
+              },
+            },
+          },
+        },
+      },
+      {
+        $match: {
+          $expr: { $gt: [{ $strLenCP: "$interviewerKey" }, 0] },
+        },
+      },
+      {
+        $addFields: {
+          groupKey: "$interviewerKey",
+          _roundRaw: {
+            $convert: {
+              input: "$interview.round",
+              to: "double",
+              onError: null,
+              onNull: null,
+            },
+          },
+          _dateTrim: {
+            $trim: { input: { $ifNull: [{ $toString: "$interview.date" }, ""] } },
+          },
+          _timeTrim: {
+            $trim: { input: { $ifNull: [{ $toString: "$interview.time" }, ""] } },
+          },
+        },
+      },
+      {
+        $addFields: {
+          _roundFloored: {
+            $cond: [
+              {
+                $and: [{ $ne: ["$_roundRaw", null] }, { $gte: ["$_roundRaw", 1] }],
+              },
+              { $floor: "$_roundRaw" },
+              null,
+            ],
+          },
+        },
+      },
+      {
+        $addFields: {
+          effectiveRound: {
+            $cond: [
+              { $ne: ["$_roundFloored", null] },
+              {
+                $min: [
+                  "$_roundFloored",
+                  DASHBOARD_INTERVIEW_ROUND_CAP,
+                ],
+              },
+              {
+                $cond: [
+                  {
+                    $and: [
+                      { $gt: [{ $strLenCP: "$_dateTrim" }, 0] },
+                      { $gt: [{ $strLenCP: "$_timeTrim" }, 0] },
+                    ],
+                  },
+                  1,
+                  null,
+                ],
+              },
+            ],
+          },
+        },
+      },
+      {
+        $facet: {
+          byInterviewer: [
+            {
+              $group: {
+                _id: "$groupKey",
+                total: { $sum: 1 },
+                pass: { $sum: { $cond: [{ $eq: ["$status", "pass"] }, 1, 0] } },
+                failed: { $sum: { $cond: [{ $eq: ["$status", "failed"] }, 1, 0] } },
+                waiting_feedback: {
+                  $sum: { $cond: [{ $eq: ["$status", "waiting_feedback"] }, 1, 0] },
+                },
+                scheduled: { $sum: { $cond: [{ $eq: ["$status", "scheduled"] }, 1, 0] } },
+                rescheduled: { $sum: { $cond: [{ $eq: ["$status", "rescheduled"] }, 1, 0] } },
+                canceled: { $sum: { $cond: [{ $eq: ["$status", "canceled"] }, 1, 0] } },
+                otherWorkflow: {
+                  $sum: {
+                    $cond: [
+                      {
+                        $not: {
+                          $in: ["$status", dashboardWorkflowStatuses],
+                        },
+                      },
+                      1,
+                      0,
+                    ],
+                  },
+                },
+              },
+            },
+            { $sort: { _id: 1 } },
+          ],
+          byInterviewerRound: [
+            {
+              $group: {
+                _id: { k: "$groupKey", r: "$effectiveRound" },
+                count: { $sum: 1 },
+              },
+            },
+          ],
+        },
+      },
+    ];
+
     const [
       applicationsCount,
       profilesCount,
@@ -144,6 +289,8 @@ export async function GET(request: Request) {
       byProfileStageRows,
       byStageGlobalRows,
       profileDocs,
+      interviewerFacetResult,
+      interviewerDocs,
     ] = await Promise.all([
       db.collection(collections.applications).countDocuments(appFilter),
       isAdmin
@@ -180,6 +327,8 @@ export async function GET(request: Request) {
         .find(profileQuery)
         .project({ _id: 1, "profile.info.name": 1, detailLink: 1 })
         .toArray(),
+      db.collection(collections.interviews).aggregate(interviewerMetricsPipeline).toArray(),
+      db.collection(collections.interviewers).find({}).project({ _id: 1, name: 1 }).toArray(),
     ]);
 
     const globalByStatus = Object.fromEntries(
@@ -242,6 +391,84 @@ export async function GET(request: Request) {
         : []),
     ];
 
+    const interviewerNameById = new Map(
+      interviewerDocs.map((d) => [
+        (d._id as ObjectId).toString(),
+        String((d as { name?: string }).name ?? "").trim() || "Unnamed",
+      ])
+    );
+
+    const interviewerFacet = (interviewerFacetResult[0] ?? {}) as {
+      byInterviewer?: Document[];
+      byInterviewerRound?: Document[];
+    };
+    const interviewerMetricAggRows = interviewerFacet.byInterviewer ?? [];
+
+    const showOtherWorkflowCol = interviewerMetricAggRows.some(
+      (r) => ((r as { otherWorkflow?: number }).otherWorkflow ?? 0) > 0
+    );
+
+    const interviewerRoundRows = interviewerFacet.byInterviewerRound ?? [];
+
+    type RoundAgg = { byRound: Map<number, number>; other: number };
+    const roundByInterviewer = new Map<string, RoundAgg>();
+    for (const row of interviewerRoundRows) {
+      const id = String((row._id as { k?: unknown })?.k ?? "");
+      if (!id) continue;
+      const r = (row._id as { r?: unknown }).r;
+      const c = Number(row.count ?? 0);
+      if (!roundByInterviewer.has(id)) {
+        roundByInterviewer.set(id, { byRound: new Map(), other: 0 });
+      }
+      const entry = roundByInterviewer.get(id)!;
+      if (typeof r === "number" && Number.isFinite(r) && r >= 1) {
+        const ri = Math.min(Math.floor(r), DASHBOARD_INTERVIEW_ROUND_CAP);
+        entry.byRound.set(ri, (entry.byRound.get(ri) ?? 0) + c);
+      } else {
+        entry.other += c;
+      }
+    }
+
+    let globalMaxRound = 0;
+    for (const v of roundByInterviewer.values()) {
+      for (const rk of v.byRound.keys()) {
+        if (rk > globalMaxRound) globalMaxRound = rk;
+      }
+    }
+    globalMaxRound = Math.min(globalMaxRound, DASHBOARD_INTERVIEW_ROUND_CAP);
+
+    const showRoundOtherCol = interviewerRoundRows.some((row) => {
+      const r = (row._id as { r?: unknown }).r;
+      return !(
+        typeof r === "number" &&
+        Number.isFinite(r) &&
+        r >= 1
+      );
+    });
+
+    const interviewerMetrics = (interviewerMetricAggRows as Document[])
+      .map((r) => {
+        const interviewerId = String(r._id ?? "");
+        const name = interviewerNameById.get(interviewerId) ?? `Unknown (${interviewerId})`;
+        const rm = roundByInterviewer.get(interviewerId);
+        const roundCounts = Array.from({ length: globalMaxRound }, (_, i) => rm?.byRound.get(i + 1) ?? 0);
+        return {
+          interviewerId,
+          name,
+          pass: Number(r.pass ?? 0),
+          failed: Number(r.failed ?? 0),
+          waiting_feedback: Number(r.waiting_feedback ?? 0),
+          scheduled: Number(r.scheduled ?? 0),
+          rescheduled: Number(r.rescheduled ?? 0),
+          canceled: Number(r.canceled ?? 0),
+          otherWorkflow: Number(r.otherWorkflow ?? 0),
+          total: Number(r.total ?? 0),
+          roundCounts,
+          roundOther: rm?.other ?? 0,
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+
     return NextResponse.json({
       applicationsCount,
       profilesCount,
@@ -254,6 +481,12 @@ export async function GET(request: Request) {
       }[],
       profileStatusBreakdown,
       statusTotalsForPie,
+      interviewerMetrics,
+      interviewerMetricsMeta: {
+        showOtherWorkflowColumn: showOtherWorkflowCol,
+        maxInterviewRound: globalMaxRound,
+        showRoundOtherColumn: showRoundOtherCol,
+      },
     });
   } catch (e) {
     console.error(e);
