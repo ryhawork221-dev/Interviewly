@@ -10,44 +10,30 @@
  * Company check: GET {base}/api/applications/check?company=... (see app/api/applications/check/route.ts).
  * Skips companyExists, companyExistsInStore, companyBanned.
  *
- * Env (optional, loads ../.env if present):
- *   CHECK_COMPANY_API_BASE — e.g. http://localhost:3000; set to "null" to disable API checks
- *   CHECK_DELAY_MS — ms between check calls (default 100)
- *   CHECK_API_COOKIE — optional Cookie header if your check endpoint requires auth
+ * Defaults: edit DEFAULT_CONFIG below (checkCompanyApiBase null disables API checks).
  */
 
 const fs = require("fs");
 const path = require("path");
 
-try {
-	require("dotenv").config({ path: path.join(__dirname, "..", ".env") });
-} catch {
-	/* dotenv optional */
-}
-
 const { load } = require("cheerio");
 
-function buildConfig() {
-	const raw = process.env.CHECK_COMPANY_API_BASE;
-	let checkCompanyApiBase = "http://localhost:3000";
-	if (raw === "null") checkCompanyApiBase = null;
-	else if (raw !== undefined && raw !== "") checkCompanyApiBase = raw.replace(/\/$/, "");
+/** Defaults for company check and filtering; adjust in this file as needed. */
+const DEFAULT_CONFIG = {
+	checkCompanyApiBase: "http://localhost:3000",
+	checkApiCookie: null,
+	checkDelayMs: 100,
+	existingCompanies: null,
+};
 
-	return {
-		checkCompanyApiBase,
-		existingCompanies: null,
-		checkDelayMs: Number(process.env.CHECK_DELAY_MS) || 100,
-	};
-}
-
-async function checkCompanyExistsApi(baseUrl, companyName) {
+async function checkCompanyExistsApi(baseUrl, companyName, cookie) {
 	const base = (baseUrl || "").replace(/\/$/, "");
 	const url = base
 		? `${base}/api/applications/check?company=${encodeURIComponent(companyName)}`
 		: `/api/applications/check?company=${encodeURIComponent(companyName)}`;
 	const headers = { Accept: "application/json" };
-	if (process.env.CHECK_API_COOKIE) {
-		headers.Cookie = process.env.CHECK_API_COOKIE;
+	if (cookie) {
+		headers.Cookie = cookie;
 	}
 	try {
 		const res = await fetch(url, { headers });
@@ -77,7 +63,7 @@ async function shouldIncludeJob(companyRaw, ctx, skipped) {
 
 	if (!ctx.skipCheckApi && companyNorm) {
 		if (ctx.checkDelayMs > 0) await delayMs(ctx.checkDelayMs);
-		const flags = await checkCompanyExistsApi(ctx.checkBaseForFetch, company);
+		const flags = await checkCompanyExistsApi(ctx.checkBaseForFetch, company, ctx.checkApiCookie);
 		if (flags.banned) {
 			skipped.companyBanned++;
 			return false;
@@ -94,7 +80,7 @@ async function shouldIncludeJob(companyRaw, ctx, skipped) {
 async function extractDiversityJobs(startPage, endPage, day, config) {
 	const jobs = [];
 
-	const { checkCompanyApiBase, existingCompanies, checkDelayMs } = config;
+	const { checkCompanyApiBase, existingCompanies, checkDelayMs, checkApiCookie } = config;
 
 	const existingSet =
 		existingCompanies instanceof Set
@@ -109,12 +95,12 @@ async function extractDiversityJobs(startPage, endPage, day, config) {
 			? ""
 			: String(checkCompanyApiBase).replace(/\/$/, "");
 
-	const ctx = { existingSet, skipCheckApi, checkBaseForFetch, checkDelayMs };
+	const ctx = { existingSet, skipCheckApi, checkBaseForFetch, checkDelayMs, checkApiCookie };
 	const skipped = { existingSet: 0, companyApi: 0, companyBanned: 0 };
 
 	if (existingSet) console.log("existingCompanies set size=" + existingSet.size);
-	if (skipCheckApi) console.log("Check API disabled (CHECK_COMPANY_API_BASE=null)");
-	else if (!checkBaseForFetch) console.log("Check API: empty base (set CHECK_COMPANY_API_BASE)");
+	if (skipCheckApi) console.log("Check API disabled (checkCompanyApiBase is null)");
+	else if (!checkBaseForFetch) console.log("Check API: empty base (set checkCompanyApiBase in DEFAULT_CONFIG)");
 	else console.log("Check API base: " + checkBaseForFetch);
 
 	const baseOrigin = "https://diversityjobs.com";
@@ -190,8 +176,7 @@ async function runCli() {
 		console.warn(`Swapped range to ${lo}..${hi}`);
 	}
 
-	const config = buildConfig();
-	const jobs = await extractDiversityJobs(lo, hi, day, config);
+	const jobs = await extractDiversityJobs(lo, hi, day, DEFAULT_CONFIG);
 
 	const fileName = `diversityjobs_${lo}_${hi}_${day}.json`.replace(/[/\\?%*:|"<>]/g, "_");
 	const defaultOut = path.join(__dirname, fileName);
@@ -213,4 +198,4 @@ if (require.main === module) {
 	});
 }
 
-module.exports = { extractDiversityJobs, buildConfig, parseArgs, runCli };
+module.exports = { extractDiversityJobs, DEFAULT_CONFIG, parseArgs, runCli };
