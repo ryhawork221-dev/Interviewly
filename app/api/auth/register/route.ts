@@ -31,6 +31,7 @@ export async function POST(request: Request) {
       password: hashed,
       accessibleProfiles: [] as ObjectId[],
       accessibleTemplates: [] as ObjectId[],
+      accessibleInterviewers: [] as ObjectId[],
       banned: true,
       isAdmin: false,
       createdAt: now,

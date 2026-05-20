@@ -16,6 +16,7 @@ import { ObjectId } from "mongodb";
 import { getDb } from "@/lib/db";
 import { collections } from "@/lib/db";
 import { compileResumeTemplate, buildResumeTemplateData } from "@/lib/handlebars";
+import { renderResumeHtmlToPdf } from "@/lib/resumePdf";
 import type { ResumeData, ResumeTemplateData, AssociatedJob } from "@/types";
 
 const JOB_JSON_DIR = process.env.EXTENSION_STORAGE_DIR || "data/job-json";
@@ -55,16 +56,6 @@ function getRunFolderName(): string {
 
 function safeFilenamePart(s: string, maxLen = 60): string {
   return (s || "unknown").replace(/[^a-zA-Z0-9-_]/g, "_").slice(0, maxLen) || "unknown";
-}
-
-function wrapInDocument(html: string): string {
-  const style =
-    "<style>html,body{margin:0!important;padding:0!important;background:#fff!important;-webkit-print-color-adjust:exact;print-color-adjust:exact;}</style>";
-  if (html.includes("</head>")) return html.replace("</head>", `${style}</head>`);
-  if (html.trimStart().startsWith("<!DOCTYPE") || html.trimStart().startsWith("<html")) {
-    if (html.includes("</head>")) return html.replace("</head>", `${style}</head>`);
-  }
-  return `<!DOCTYPE html><html><head><meta charset="utf-8">${style}</head><body>${html}</body></html>`;
 }
 
 /** Parse startDate (e.g. "04/2014", "2014-04", "2014") to a sortable number (YYYYMM). Invalid/missing => 0. */
@@ -108,30 +99,13 @@ function profileToResumeData(profile: unknown): ResumeData | null {
 }
 
 async function generatePdf(
-  resume: ResumeData,
+  _resume: ResumeData,
   templateString: string,
   templateData: ResumeTemplateData
 ): Promise<Buffer> {
   const data = buildResumeTemplateData(templateData);
   const htmlContent = compileResumeTemplate(templateString, data);
-  const fullHtml = wrapInDocument(htmlContent);
-  const puppeteer = await import("puppeteer");
-  const browser = await puppeteer.default.launch({
-    headless: true,
-    args: ["--no-sandbox", "--disable-setuid-sandbox"],
-  });
-  try {
-    const page = await browser.newPage();
-    await page.setContent(fullHtml, { waitUntil: "load" });
-    const pdfBuffer = await page.pdf({
-      format: "A4",
-      printBackground: true,
-      margin: { top: "12mm", right: "12mm", bottom: "12mm", left: "12mm" },
-    });
-    return Buffer.from(pdfBuffer);
-  } finally {
-    await browser.close();
-  }
+  return renderResumeHtmlToPdf(htmlContent);
 }
 
 interface JobJson {

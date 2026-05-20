@@ -12,6 +12,13 @@ import {
   DASHBOARD_INTERVIEW_WORKFLOW_STATUSES,
   type ApplicationStatus,
 } from "@/types";
+import {
+  interviewerKeyAccessMatch,
+  loadInterviewerAccessKeys,
+  userInterviewerIds,
+  userProfileIds,
+  type UserAccessFields,
+} from "@/lib/userAccess";
 
 const DASHBOARD_INTERVIEW_ROUND_CAP = 25;
 
@@ -28,8 +35,10 @@ export async function GET(request: Request) {
       email: session.user.email,
     });
     if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
-    const isAdmin = (session.user as { isAdmin?: boolean }).isAdmin;
-    const profileIds = (user.accessibleProfiles || []) as ObjectId[];
+    const isAdmin = Boolean((session.user as { isAdmin?: boolean }).isAdmin);
+    const profileIds = userProfileIds(user as UserAccessFields);
+    const interviewerIds = userInterviewerIds(user as UserAccessFields);
+    const interviewerAccess = await loadInterviewerAccessKeys(db, isAdmin, interviewerIds);
     let appFilter: { associatedProfile?: { $in: ObjectId[] } } = {};
     if (!isAdmin) {
       appFilter.associatedProfile = { $in: profileIds };
@@ -140,6 +149,7 @@ export async function GET(request: Request) {
       isAdmin || !profileIds.length ? [] : [{ $match: { "app.associatedProfile": { $in: profileIds } } }];
 
     const dashboardWorkflowStatuses = [...DASHBOARD_INTERVIEW_WORKFLOW_STATUSES];
+    const interviewerAccessMatch = interviewerKeyAccessMatch(interviewerAccess);
     const interviewerMetricsPipeline: Document[] = [
       ...interviewJoinStages,
       ...interviewProfileMatch,
@@ -178,6 +188,7 @@ export async function GET(request: Request) {
           $expr: { $gt: [{ $strLenCP: "$interviewerKey" }, 0] },
         },
       },
+      ...(interviewerAccessMatch ? [interviewerAccessMatch] : []),
       {
         $addFields: {
           groupKey: "$interviewerKey",
@@ -299,15 +310,16 @@ export async function GET(request: Request) {
       db.collection(collections.applications).countDocuments(appFilterWithDate),
       db.collection(collections.applications).aggregate(chartPipeline).toArray(),
       db
-        .collection(collections.interviews)
+        .collection(collections.applications)
         .aggregate([
-          ...interviewJoinStages,
-          ...interviewProfileMatch,
+          { $match: appFilterWithDate },
           {
             $group: {
               _id: {
-                profileId: "$app.associatedProfile",
-                stage: { $ifNull: ["$stage", "applied"] },
+                profileId: "$associatedProfile",
+                stage: {
+                  $ifNull: ["$stage", { $ifNull: ["$status", "applied"] }],
+                },
               },
               count: { $sum: 1 },
             },
@@ -315,11 +327,15 @@ export async function GET(request: Request) {
         ])
         .toArray(),
       db
-        .collection(collections.interviews)
+        .collection(collections.applications)
         .aggregate([
-          ...interviewJoinStages,
-          ...interviewProfileMatch,
-          { $group: { _id: { $ifNull: ["$stage", "applied"] }, count: { $sum: 1 } } },
+          { $match: appFilterWithDate },
+          {
+            $group: {
+              _id: { $ifNull: ["$stage", { $ifNull: ["$status", "applied"] }] },
+              count: { $sum: 1 },
+            },
+          },
         ])
         .toArray(),
       db

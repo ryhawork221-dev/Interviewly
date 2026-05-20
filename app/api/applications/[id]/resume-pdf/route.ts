@@ -5,22 +5,8 @@ import { getDb } from "@/lib/db";
 import { collections } from "@/lib/db";
 import { ObjectId } from "mongodb";
 import { compileResumeTemplate, buildResumeTemplateData } from "@/lib/handlebars";
+import { renderResumeHtmlToPdf } from "@/lib/resumePdf";
 import type { ResumeTemplateData, ResumeData } from "@/types";
-
-function wrapInDocument(html: string): string {
-  const noMarginStyle =
-    "<style>html,body{margin:0!important;padding:0!important;background:#fff!important;-webkit-print-color-adjust:exact;print-color-adjust:exact;}</style>";
-  if (html.includes("</head>")) {
-    html = html.replace("</head>", `${noMarginStyle}</head>`);
-  } else if (html.trimStart().startsWith("<!DOCTYPE") || html.trimStart().startsWith("<html")) {
-    if (html.includes("</head>")) {
-      html = html.replace("</head>", `${noMarginStyle}</head>`);
-    }
-  } else {
-    html = `<!DOCTYPE html><html><head><meta charset="utf-8">${noMarginStyle}</head><body>${html}</body></html>`;
-  }
-  return html;
-}
 
 export async function GET(
   request: Request,
@@ -96,35 +82,18 @@ export async function GET(
     };
     const data = buildResumeTemplateData(templateData);
     const htmlContent = compileResumeTemplate(templateString, data);
-    const fullHtml = wrapInDocument(htmlContent);
+    const pdfBuffer = await renderResumeHtmlToPdf(htmlContent);
+    const company =
+      (application.associatedJob as { company?: string })?.company ?? "resume";
+    const filename = `resume-${company.replace(/[^a-zA-Z0-9-_]/g, "-")}.pdf`;
 
-    const puppeteer = await import("puppeteer");
-    const browser = await puppeteer.default.launch({
-      headless: true,
-      args: ["--no-sandbox", "--disable-setuid-sandbox"],
+    return new NextResponse(new Blob([new Uint8Array(pdfBuffer)], { type: "application/pdf" }), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `attachment; filename="${filename}"`,
+      },
     });
-    try {
-      const page = await browser.newPage();
-      await page.setContent(fullHtml, { waitUntil: "load" });
-      const pdfBuffer = await page.pdf({
-        format: "A4",
-        printBackground: true,
-        margin: { top: "12mm", right: "12mm", bottom: "12mm", left: "12mm" },
-      });
-      const company =
-        (application.associatedJob as { company?: string })?.company ?? "resume";
-      const filename = `resume-${company.replace(/[^a-zA-Z0-9-_]/g, "-")}.pdf`;
-
-      return new NextResponse(new Blob([new Uint8Array(pdfBuffer)], { type: "application/pdf" }), {
-        status: 200,
-        headers: {
-          "Content-Type": "application/pdf",
-          "Content-Disposition": `attachment; filename="${filename}"`,
-        },
-      });
-    } finally {
-      await browser.close();
-    }
   } catch (e) {
     console.error("Resume PDF generation failed:", e);
     return NextResponse.json(

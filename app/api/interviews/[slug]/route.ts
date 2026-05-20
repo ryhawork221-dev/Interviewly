@@ -24,21 +24,44 @@ import {
   type ScheduleQueueMode,
 } from "@/types";
 import { ObjectId, type Document, type WithId } from "mongodb";
+import {
+  interviewHasInterviewerAccess,
+  loadInterviewerAccessKeys,
+  userInterviewerIds,
+  userProfileIds,
+  type UserAccessFields,
+} from "@/lib/userAccess";
 
 const APPLICATION_STAGE_SET = new Set<string>(APPLICATION_STAGES);
 const INTERVIEW_STATUS_SET = new Set<string>(INTERVIEW_WORKFLOW_STATUSES);
 
-async function loadUserAndProfiles(db: Awaited<ReturnType<typeof getDb>>, email: string) {
+async function loadUserAccess(db: Awaited<ReturnType<typeof getDb>>, email: string) {
   const user = await db.collection(collections.users).findOne({ email });
   if (!user) return null;
   const isAdmin = Boolean((user as { isAdmin?: boolean }).isAdmin);
-  const profileIds = ((user as { accessibleProfiles?: ObjectId[] }).accessibleProfiles || []) as ObjectId[];
-  return { isAdmin, profileIds };
+  const profileIds = userProfileIds(user as UserAccessFields);
+  const interviewerIds = userInterviewerIds(user as UserAccessFields);
+  const interviewerAccess = await loadInterviewerAccessKeys(db, isAdmin, interviewerIds);
+  return { isAdmin, profileIds, interviewerAccess };
 }
 
 function canAccessProfile(isAdmin: boolean, profileIds: ObjectId[], profileOid: ObjectId): boolean {
   if (isAdmin) return true;
   return profileIds.some((p) => p.equals(profileOid));
+}
+
+function canAccessInterview(
+  isAdmin: boolean,
+  profileIds: ObjectId[],
+  profileOid: ObjectId,
+  interviewDetails: InterviewDetails | null | undefined,
+  interviewerAccess: Awaited<ReturnType<typeof loadInterviewerAccessKeys>>
+): boolean {
+  if (!canAccessProfile(isAdmin, profileIds, profileOid)) return false;
+  return interviewHasInterviewerAccess(
+    interviewerAccess,
+    interviewDetails as { interviewerId?: string; who?: string } | null | undefined
+  );
 }
 
 export async function GET(
@@ -59,9 +82,9 @@ export async function GET(
     const applicationOid = new ObjectId(parsed.applicationId);
 
     const db = await getDb();
-    const auth = await loadUserAndProfiles(db, session.user.email);
+    const auth = await loadUserAccess(db, session.user.email);
     if (!auth) return NextResponse.json({ error: "User not found" }, { status: 404 });
-    const { isAdmin, profileIds } = auth;
+    const { isAdmin, profileIds, interviewerAccess } = auth;
     if (!isAdmin && !profileIds.length) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
@@ -77,7 +100,15 @@ export async function GET(
     const application = await db.collection(collections.applications).findOne({ _id: applicationOid });
     if (!application) return NextResponse.json({ error: "Application not found" }, { status: 404 });
     const profileOid = application.associatedProfile as ObjectId;
-    if (!canAccessProfile(isAdmin, profileIds, profileOid)) {
+    if (
+      !canAccessInterview(
+        isAdmin,
+        profileIds,
+        profileOid,
+        interview.interview as InterviewDetails | undefined,
+        interviewerAccess
+      )
+    ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
@@ -114,9 +145,9 @@ export async function PATCH(
     const applicationOid = new ObjectId(parsed.applicationId);
 
     const db = await getDb();
-    const auth = await loadUserAndProfiles(db, session.user.email);
+    const auth = await loadUserAccess(db, session.user.email);
     if (!auth) return NextResponse.json({ error: "User not found" }, { status: 404 });
-    const { isAdmin, profileIds } = auth;
+    const { isAdmin, profileIds, interviewerAccess } = auth;
     if (!isAdmin && !profileIds.length) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
@@ -132,7 +163,15 @@ export async function PATCH(
     const application = await db.collection(collections.applications).findOne({ _id: applicationOid });
     if (!application) return NextResponse.json({ error: "Application not found" }, { status: 404 });
     const profileOid = application.associatedProfile as ObjectId;
-    if (!canAccessProfile(isAdmin, profileIds, profileOid)) {
+    if (
+      !canAccessInterview(
+        isAdmin,
+        profileIds,
+        profileOid,
+        existing.interview as InterviewDetails | undefined,
+        interviewerAccess
+      )
+    ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
@@ -327,9 +366,9 @@ export async function DELETE(
     const applicationOid = new ObjectId(parsed.applicationId);
 
     const db = await getDb();
-    const auth = await loadUserAndProfiles(db, session.user.email);
+    const auth = await loadUserAccess(db, session.user.email);
     if (!auth) return NextResponse.json({ error: "User not found" }, { status: 404 });
-    const { isAdmin, profileIds } = auth;
+    const { isAdmin, profileIds, interviewerAccess } = auth;
     if (!isAdmin && !profileIds.length) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
@@ -345,7 +384,15 @@ export async function DELETE(
     const application = await db.collection(collections.applications).findOne({ _id: applicationOid });
     if (!application) return NextResponse.json({ error: "Application not found" }, { status: 404 });
     const profileOid = application.associatedProfile as ObjectId;
-    if (!canAccessProfile(isAdmin, profileIds, profileOid)) {
+    if (
+      !canAccessInterview(
+        isAdmin,
+        profileIds,
+        profileOid,
+        interview.interview as InterviewDetails | undefined,
+        interviewerAccess
+      )
+    ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 

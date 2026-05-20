@@ -118,6 +118,7 @@ async function seed() {
         password: hashed,
         accessibleProfiles: [],
         accessibleTemplates: [],
+        accessibleInterviewers: [],
         banned: false,
         isAdmin: true,
         createdAt: now,

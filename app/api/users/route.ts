@@ -74,6 +74,7 @@ export async function POST(request: Request) {
       password: hashed,
       accessibleProfiles: [] as ObjectId[],
       accessibleTemplates: [] as ObjectId[],
+      accessibleInterviewers: [] as ObjectId[],
       banned: typeof body.banned === "boolean" ? body.banned : true,
       isAdmin: typeof body.isAdmin === "boolean" ? body.isAdmin : false,
       createdAt: now,

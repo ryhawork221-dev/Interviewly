@@ -5,6 +5,7 @@ import { getDb } from "@/lib/db";
 import { collections } from "@/lib/db";
 import type { Document, WithId } from "mongodb";
 import { serializeInterviewer } from "@/lib/interviewerSerialize";
+import { userInterviewerIds, type UserAccessFields } from "@/lib/userAccess";
 
 export async function GET() {
   try {
@@ -13,9 +14,23 @@ export async function GET() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     const db = await getDb();
+    const isAdmin = (session.user as { isAdmin?: boolean }).isAdmin;
+    let query: Record<string, unknown> = {};
+    if (!isAdmin) {
+      const user = await db.collection(collections.users).findOne({
+        email: session.user.email.toLowerCase(),
+      });
+      const ids = user
+        ? userInterviewerIds(user as UserAccessFields)
+        : [];
+      if (!ids.length) {
+        return NextResponse.json([]);
+      }
+      query = { _id: { $in: ids } };
+    }
     const rows = await db
       .collection(collections.interviewers)
-      .find({})
+      .find(query)
       .sort({ name: 1 })
       .toArray();
     return NextResponse.json(rows.map((d) => serializeInterviewer(d as WithId<Document>)));

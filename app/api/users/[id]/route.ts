@@ -60,6 +60,9 @@ export async function PUT(
     if (Array.isArray(body.accessibleTemplates)) {
       update.accessibleTemplates = body.accessibleTemplates.map((x: string) => new ObjectId(x));
     }
+    if (Array.isArray(body.accessibleInterviewers)) {
+      update.accessibleInterviewers = body.accessibleInterviewers.map((x: string) => new ObjectId(x));
+    }
     const result = await db.collection(collections.users).updateOne(
       { _id: new ObjectId(id) },
       { $set: update }

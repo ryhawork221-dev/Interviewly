@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { getBaseUrl, setBaseUrl, fetchWithAuth, checkAuth } from "../api";
+import { flattenJobLinksFromJson } from "../flattenJobLinks";
 // import { downloadCoverLetterPdf } from "../coverLetterPdf";
 
 interface Profile {
@@ -37,6 +38,91 @@ interface AutoNextResponse {
 interface AutoUpdateResponse {
   success: boolean;
   error?: string;
+}
+
+type ExtractJobRes = {
+  ok: boolean;
+  company?: string;
+  title?: string;
+  description?: string;
+  link?: string;
+  error?: string;
+};
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function tabGet(tabId: number): Promise<chrome.tabs.Tab> {
+  return new Promise((resolve, reject) => {
+    chrome.tabs.get(tabId, (tab) => {
+      const err = chrome.runtime.lastError;
+      if (err) reject(new Error(err.message));
+      else resolve(tab);
+    });
+  });
+}
+
+function removeTabSafe(tabId: number): Promise<void> {
+  return new Promise((resolve) => {
+    chrome.tabs.remove(tabId, () => resolve());
+  });
+}
+
+/** Resolves when the tab's main document finishes loading (best-effort for SPAs). */
+function waitForTabComplete(tabId: number, timeoutMs: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+      reject(new Error("Timed out waiting for page load"));
+    }, timeoutMs);
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+      resolve();
+    };
+
+    const onUpdated = (id: number, info: chrome.tabs.TabChangeInfo, tab: chrome.tabs.Tab) => {
+      if (id !== tabId) return;
+      if (info.status === "complete" && tab.url && !tab.url.startsWith("chrome")) {
+        finish();
+      }
+    };
+
+    chrome.tabs.onUpdated.addListener(onUpdated);
+
+    void tabGet(tabId)
+      .then((t) => {
+        if (t.status === "complete" && t.url && !t.url.startsWith("chrome")) {
+          finish();
+        }
+      })
+      .catch(() => {});
+  });
+}
+
+async function extractAutoFillFromTab(tabId: number): Promise<ExtractJobRes> {
+  let res: ExtractJobRes;
+  try {
+    res = (await chrome.tabs.sendMessage(tabId, {
+      action: "extractAutoFillJob",
+    })) as ExtractJobRes;
+  } catch {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ["content.js"],
+    });
+    res = (await chrome.tabs.sendMessage(tabId, {
+      action: "extractAutoFillJob",
+    })) as ExtractJobRes;
+  }
+  return res;
 }
 
 export default function App() {
@@ -88,6 +174,24 @@ export default function App() {
   const [autoFillStatus, setAutoFillStatus] = useState("");
   const autoRunningRef = useRef(false);
   const handleStoreRef = useRef<(() => Promise<void>) | undefined>(undefined);
+
+  const [linkQueueUrls, setLinkQueueUrls] = useState<string[]>([]);
+  const [linkQueueRunning, setLinkQueueRunning] = useState(false);
+  const [linkQueueStatus, setLinkQueueStatus] = useState("");
+  const [linkQueueError, setLinkQueueError] = useState("");
+  const [linkQueuePostLoadMs, setLinkQueuePostLoadMs] = useState("2500");
+  const [linkQueueLoadTimeoutMs, setLinkQueueLoadTimeoutMs] = useState("90000");
+  const linkQueueRunningRef = useRef(false);
+  const jobLinksFileInputRef = useRef<HTMLInputElement>(null);
+
+  const profileIdRef = useRef(profileId);
+  const templateIdRef = useRef(templateId);
+  useEffect(() => {
+    profileIdRef.current = profileId;
+  }, [profileId]);
+  useEffect(() => {
+    templateIdRef.current = templateId;
+  }, [templateId]);
 
   const clearForm = useCallback(() => {
     setCompany("");
@@ -539,6 +643,141 @@ export default function App() {
 
   handleStoreRef.current = handleStore;
 
+  const stopLinkQueue = useCallback(() => {
+    linkQueueRunningRef.current = false;
+    setLinkQueueStatus("Stopping…");
+  }, []);
+
+  const onJobLinksFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const text = String(reader.result ?? "");
+        const json: unknown = JSON.parse(text);
+        const urls = flattenJobLinksFromJson(json);
+        setLinkQueueUrls(urls);
+        setLinkQueueStatus(`Loaded ${urls.length} link(s) from ${file.name}`);
+        setLinkQueueError("");
+      } catch (err) {
+        setLinkQueueError(err instanceof Error ? err.message : "Invalid JSON");
+      }
+    };
+    reader.readAsText(file);
+  }, []);
+
+  const runLinkQueue = useCallback(async () => {
+    if (linkQueueRunningRef.current) return;
+    if (linkQueueUrls.length === 0) {
+      setLinkQueueError("Load links first (choose a JSON file).");
+      return;
+    }
+
+    linkQueueRunningRef.current = true;
+    setLinkQueueRunning(true);
+    setLinkQueueError("");
+
+    let success = 0;
+    let skipped = 0;
+    let stoppedByUser = false;
+
+    const postLoad = Math.max(0, Number.parseInt(linkQueuePostLoadMs, 10) || 2500);
+    const loadTimeout = Math.max(5000, Number.parseInt(linkQueueLoadTimeoutMs, 10) || 90000);
+
+    for (let i = 0; i < linkQueueUrls.length; i++) {
+      if (!linkQueueRunningRef.current) {
+        stoppedByUser = true;
+        setLinkQueueStatus(`Stopped · stored ${success}, skipped ${skipped}`);
+        break;
+      }
+
+      const jobUrl = linkQueueUrls[i];
+      let tabId: number | undefined;
+
+      try {
+        setLinkQueueStatus(`[${i + 1}/${linkQueueUrls.length}] Opening…`);
+
+        const tab = await chrome.tabs.create({ url: jobUrl, active: true });
+        tabId = tab?.id ?? undefined;
+        if (tabId == null) throw new Error("Could not create tab");
+
+        setLinkQueueStatus(`[${i + 1}/${linkQueueUrls.length}] Loading…`);
+        await waitForTabComplete(tabId, loadTimeout);
+        await sleep(postLoad);
+
+        setLinkQueueStatus(`[${i + 1}/${linkQueueUrls.length}] Extracting…`);
+        const res = await extractAutoFillFromTab(tabId);
+        const loadedTab = await tabGet(tabId).catch(() => null);
+        const pageUrl = loadedTab?.url ?? jobUrl;
+
+        if (!res?.ok) {
+          skipped += 1;
+          setLinkQueueStatus(`[${i + 1}/${linkQueueUrls.length}] Skipped · ${res?.error ?? "unsupported page"}`);
+          continue;
+        }
+
+        const company = (res.company ?? "").trim();
+        const title = (res.title ?? "").trim();
+        const jd = (res.description ?? "").trim();
+        const linkVal = ((res.link?.trim() ? res.link.trim() : "") || pageUrl || jobUrl).trim();
+
+        if (!company || !title || !jd || !linkVal) {
+          skipped += 1;
+          setLinkQueueStatus(`[${i + 1}/${linkQueueUrls.length}] Skipped · missing fields`);
+          continue;
+        }
+
+        setLinkQueueStatus(`[${i + 1}/${linkQueueUrls.length}] Storing…`);
+        const storeRes = await fetchWithAuth("/api/extension/store", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            company,
+            title,
+            jd,
+            link: linkVal,
+            about: "",
+            profileId: profileIdRef.current || undefined,
+            templateId: templateIdRef.current || undefined,
+            skipGoogleSheet: true,
+          }),
+        });
+        const storeData = (await storeRes.json()) as { error?: string };
+        if (!storeRes.ok) {
+          skipped += 1;
+          const errMsg = storeData.error ?? "Store failed";
+          setLinkQueueError(errMsg);
+          setLinkQueueStatus(`[${i + 1}/${linkQueueUrls.length}] Skipped · ${errMsg}`);
+          continue;
+        }
+
+        success += 1;
+        setLinkQueueStatus(`[${i + 1}/${linkQueueUrls.length}] Stored · ok ${success}, skipped ${skipped}`);
+      } catch (e) {
+        skipped += 1;
+        const msg = e instanceof Error ? e.message : "Error";
+        setLinkQueueError(msg);
+        setLinkQueueStatus(`[${i + 1}/${linkQueueUrls.length}] Error · ${msg}`);
+      } finally {
+        if (tabId != null) {
+          try {
+            await removeTabSafe(tabId);
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+    }
+
+    linkQueueRunningRef.current = false;
+    setLinkQueueRunning(false);
+    if (!stoppedByUser) {
+      setLinkQueueStatus(`Finished · stored ${success}, skipped ${skipped}`);
+    }
+  }, [linkQueueUrls, linkQueuePostLoadMs, linkQueueLoadTimeoutMs]);
+
   useEffect(() => {
     const runPending = (value: string | undefined | null) => {
       if (value === "autofill") {
@@ -933,7 +1172,7 @@ export default function App() {
             type="button"
             className="link-style"
             onClick={autoFillFromActiveTab}
-            title="Clears the form, then fills from the active tab (JobRight, Indeed, dice.com/job-detail/…, simplyhired.com/job/…, diversityjobs.com/career/…, …)"
+            title="Clears the form, then fills from the active tab (JobRight, Indeed, dice.com/job-detail/…, simplyhired.com/job/…, diversityjobs.com/career/…, jobs.workable.com/…, …)"
           >
             Auto-fill
           </button>
@@ -951,6 +1190,60 @@ export default function App() {
           {storeLoading ? "Storing…" : "Store to app"}
         </button>
       </form>
+      <details style={{ marginTop: "10px", borderTop: "1px solid #e4e4e7", paddingTop: "8px" }}>
+        <summary style={{ margin: "0 0 6px", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}>
+          Job links queue
+        </summary>
+        <p style={{ margin: "0 0 6px", fontSize: "11px", color: "#71717a" }}>
+          Load a JSON file (batch → name → links). Opens each tab focused, auto-fills from supported job sites, stores to the
+          app, then closes the tab. Select profile/theme above before starting.
+        </p>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginBottom: "6px", alignItems: "center" }}>
+          <button type="button" className="btn-secondary" onClick={() => jobLinksFileInputRef.current?.click()}>
+            Choose JSON file
+          </button>
+          <input
+            ref={jobLinksFileInputRef}
+            type="file"
+            accept=".json,application/json"
+            style={{ display: "none" }}
+            onChange={onJobLinksFileChange}
+          />
+          <span style={{ fontSize: "11px", color: "#3f3f46" }}>{linkQueueUrls.length} in queue</span>
+        </div>
+        <div style={{ marginBottom: "6px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px" }}>
+          <div>
+            <label style={{ fontSize: "11px" }}>Wait after load (ms)</label>
+            <input
+              type="number"
+              min={0}
+              value={linkQueuePostLoadMs}
+              onChange={(e) => setLinkQueuePostLoadMs(e.target.value)}
+            />
+          </div>
+          <div>
+            <label style={{ fontSize: "11px" }}>Page load timeout (ms)</label>
+            <input
+              type="number"
+              min={5000}
+              value={linkQueueLoadTimeoutMs}
+              onChange={(e) => setLinkQueueLoadTimeoutMs(e.target.value)}
+            />
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: "6px", marginBottom: "6px" }}>
+          <button type="button" className="btn-primary" onClick={runLinkQueue} disabled={linkQueueRunning} style={{ flex: 1 }}>
+            {linkQueueRunning ? "Running…" : "Start queue"}
+          </button>
+          <button type="button" className="btn-secondary" onClick={stopLinkQueue} disabled={!linkQueueRunning} style={{ flex: 1 }}>
+            Stop
+          </button>
+        </div>
+        {linkQueueStatus && (
+          <p style={{ margin: "4px 0 0", fontSize: "11px", color: "#3f3f46", wordBreak: "break-word" }}>{linkQueueStatus}</p>
+        )}
+        {linkQueueError && <p className="error">{linkQueueError}</p>}
+      </details>
       {/*
       {lastResult && (
         <div className="success-row">

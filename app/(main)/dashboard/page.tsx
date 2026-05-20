@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useSession } from "next-auth/react";
 import {
   BarChart,
   Bar,
@@ -124,6 +125,11 @@ function pieSlicesFromProfile(row: ProfileBreakdown): { name: string; value: num
 }
 
 export default function DashboardPage() {
+  const { data: session, status: sessionStatus } = useSession();
+  const isAdmin =
+    sessionStatus === "authenticated" &&
+    Boolean((session?.user as { isAdmin?: boolean } | undefined)?.isAdmin);
+
   const [stats, setStats] = useState<Stats | null>(null);
   const [period, setPeriod] = useState("month");
   const [from, setFrom] = useState("");
@@ -147,7 +153,7 @@ export default function DashboardPage() {
       .catch(() => setLoading(false));
   }, [period, from, to]);
 
-  if (loading || !stats) {
+  if (loading || !stats || sessionStatus === "loading") {
     return (
       <div className="mx-auto max-w-6xl px-4 py-8">
         <p className="text-zinc-500">Loading...</p>
@@ -188,36 +194,39 @@ export default function DashboardPage() {
   return (
     <div className="mx-auto max-w-6xl px-4 py-8">
       <h1 className="mb-6 text-2xl font-bold text-zinc-900 dark:text-zinc-100">
-        Dashboard
+        {isAdmin ? "Dashboard" : "Interview performance"}
       </h1>
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow dark:border-zinc-800 dark:bg-zinc-900">
-          <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">
-            Total applications
-          </p>
-          <p className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">
-            {stats.applicationsCount}
-          </p>
-        </div>
-        <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow dark:border-zinc-800 dark:bg-zinc-900">
-          <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">
-            Profiles
-          </p>
-          <p className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">
-            {stats.profilesCount}
-          </p>
-        </div>
-        <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow dark:border-zinc-800 dark:bg-zinc-900">
-          <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">
-            In selected range
-          </p>
-          <p className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">
-            {stats.applicationsInRange}
-          </p>
-        </div>
-      </div>
 
-      <section className="mb-10">
+      {isAdmin ? (
+        <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow dark:border-zinc-800 dark:bg-zinc-900">
+            <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">
+              Total applications
+            </p>
+            <p className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">
+              {stats.applicationsCount}
+            </p>
+          </div>
+          <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow dark:border-zinc-800 dark:bg-zinc-900">
+            <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">
+              Profiles
+            </p>
+            <p className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">
+              {stats.profilesCount}
+            </p>
+          </div>
+          <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow dark:border-zinc-800 dark:bg-zinc-900">
+            <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">
+              In selected range
+            </p>
+            <p className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">
+              {stats.applicationsInRange}
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      <section className={isAdmin ? "mb-10" : ""}>
         <h2 className="mb-1 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
           Interviews by interviewer
         </h2>
@@ -359,6 +368,7 @@ export default function DashboardPage() {
         ) : null}
       </section>
 
+      {isAdmin ? (
       <section className="mb-10">
         <h2 className="mb-1 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
           Interviews by hiring stage and profile
@@ -439,7 +449,9 @@ export default function DashboardPage() {
           </table>
         </div>
       </section>
+      ) : null}
 
+      {isAdmin ? (
       <section className="mb-10">
         <h2 className="mb-4 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
           Hiring stage distribution (all profiles)
@@ -477,7 +489,9 @@ export default function DashboardPage() {
           )}
         </div>
       </section>
+      ) : null}
 
+      {isAdmin ? (
       <section className="mb-10">
         <h2 className="mb-4 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
           Hiring stage by profile
@@ -534,7 +548,10 @@ export default function DashboardPage() {
           })}
         </div>
       </section>
+      ) : null}
 
+      {isAdmin ? (
+      <>
       <div className="mb-4 flex flex-wrap items-center gap-4">
         <span className="text-sm text-zinc-600 dark:text-zinc-400">Period:</span>
         {(["day", "week", "month", "year"] as const).map((p) => (
@@ -601,6 +618,8 @@ export default function DashboardPage() {
           </BarChart>
         </ResponsiveContainer>
       </div>
+      </>
+      ) : null}
     </div>
   );
 }

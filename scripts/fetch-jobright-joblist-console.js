@@ -1,9 +1,11 @@
 /**
  * JobRight job list fetcher — run in browser console.
  *
- * Company-exists check uses the app API: GET /api/applications/check?company=...
- * (see app/api/applications/check/route.ts). Response companyExists or companyExistsInStore
- * means skip that company. Response companyBanned (global MongoDB list, admin panel) also skips.
+ * Company-exists check uses the app API: GET /api/applications/check?company=... [&profileId=...]
+ * (see app/api/applications/check/route.ts). Response companyBanned (global MongoDB list, admin panel) always skips.
+ * Without profileId: skip when companyExists or companyExistsInStore (any profile).
+ * With profileId (valid Mongo ObjectId string): skip when profileUsedForCompany or profileUsedForCompanyInStore
+ * (same company and same profile only).
  *
  * Filters:
  * - Company not already in DB (via check API above, or optional existingCompanies Set)
@@ -14,7 +16,7 @@
  *
  * Usage:
  * 1. Run this script on your app's page (same origin) so the check API is called with your session.
- * 2. Set CONFIG: firstPosition, totalCount. Optionally set checkCompanyApiBase (defaults to current origin).
+ * 2. Set CONFIG: firstPosition, totalCount. Optionally set checkCompanyApiBase, profileId (Mongo ObjectId string).
  * 3. Run: await runJobListFetch(window.JOBLIST_CONFIG);
  *
  * If you run on jobright.ai you cannot call your app (CORS); use existingCompanies Set instead.
@@ -66,18 +68,33 @@
     return jobSkillStrs.some((js) => required.some((r) => js.includes(r) || r.includes(js)));
   }
 
-  /** Calls app/api/applications/check/route.ts — duplicate flags or companyBanned → skip job */
-  async function checkCompanyExistsApi(baseUrl, companyName) {
+  /** Valid MongoDB ObjectId hex string (24 chars) — matches server ObjectId.isValid for query param. */
+  function isValidProfileId(profileId) {
+    if (profileId == null) return false;
+    const s = String(profileId).trim();
+    return /^[a-fA-F0-9]{24}$/.test(s);
+  }
+
+  /** Calls app/api/applications/check/route.ts — companyBanned always skips; duplicate depends on profileId (see file header). */
+  async function checkCompanyExistsApi(baseUrl, companyName, profileId) {
     const base = (baseUrl || "").replace(/\/$/, "");
+    const companyQ = encodeURIComponent(companyName);
+    const useProfile = isValidProfileId(profileId);
+    const profileQ = useProfile
+      ? `&profileId=${encodeURIComponent(String(profileId).trim())}`
+      : "";
     const url = base
-      ? `${base}/api/applications/check?company=${encodeURIComponent(companyName)}`
-      : `/api/applications/check?company=${encodeURIComponent(companyName)}`;
+      ? `${base}/api/applications/check?company=${companyQ}${profileQ}`
+      : `/api/applications/check?company=${companyQ}${profileQ}`;
     try {
       const res = await fetch(url, { credentials: "include" });
       if (!res.ok) return { duplicate: false, banned: false };
       const data = await res.json();
+      const duplicate = useProfile
+        ? !!(data.profileUsedForCompany || data.profileUsedForCompanyInStore)
+        : !!(data.companyExists || data.companyExistsInStore);
       return {
-        duplicate: !!(data.companyExists || data.companyExistsInStore),
+        duplicate,
         banned: !!data.companyBanned,
       };
     } catch {
@@ -161,6 +178,7 @@
       maxRateLimitRetries = 20,
       existingCompanies = null,
       checkCompanyApiBase = defaultBase,
+      profileId = null,
     } = config;
 
     const existingSet =
@@ -201,7 +219,14 @@
         maxRateLimitRetries
     );
     if (existingSet) console.log("Using existingCompanies set, size=" + existingSet.size);
-    if (useCheckApi) console.log("Using check API at " + checkCompanyApiBase);
+    if (useCheckApi) {
+      const profileNote = isValidProfileId(profileId)
+        ? " (company+profile duplicate check, profileId set)"
+        : profileId != null && String(profileId).trim() !== ""
+          ? " (invalid profileId ignored — company-only duplicate check)"
+          : " (company-only duplicate check)";
+      console.log("Using check API at " + checkCompanyApiBase + profileNote);
+    }
 
     while (fetched < totalToFetch) {
       const list = await fetchJobList(position, { rateLimitWaitMs, maxRateLimitRetries });
@@ -257,7 +282,11 @@
           continue;
         }
         if (useCheckApi && companyNorm) {
-          const flags = await checkCompanyExistsApi(checkCompanyApiBase, companyName);
+          const flags = await checkCompanyExistsApi(
+            checkCompanyApiBase,
+            companyName,
+            profileId
+          );
           if (flags.banned) {
             skipped.companyBanned++;
             skippedThisBatch.companyBanned++;
@@ -326,6 +355,8 @@
     maxRateLimitRetries: 20, // retries per page (first attempt + this many = max attempts for that page)
     checkCompanyApiBase: "http://localhost:3000",
     existingCompanies: null, // e.g. new Set(["Company A", "Company B"])
+    // Optional Mongo ObjectId string (24 hex). When set and valid, API skips only when same company AND same profile exist; when omitted/invalid, API skips on company name only (any profile).
+    profileId: null,
     // If set, job is kept only if jdCoreSkills contains at least one skill matching (case-insensitive) any of these. null/empty = no filter.
     requiredSkills: null, // e.g. ["Appian", "REST", "SQL", "JavaScript"]
   };
@@ -333,5 +364,13 @@
   window.runJobListFetch = runJobListFetch;
   window.JOBLIST_CONFIG = CONFIG;
 
-  console.log("Usage: runJobListFetch(CONFIG). Current CONFIG: firstPosition=" + CONFIG.firstPosition + ", totalCount=" + CONFIG.totalCount + ". Set CONFIG then runJobListFetch(window.JOBLIST_CONFIG);");
+  console.log(
+    "Usage: runJobListFetch(CONFIG). Current CONFIG: firstPosition=" +
+      CONFIG.firstPosition +
+      ", totalCount=" +
+      CONFIG.totalCount +
+      ", profileId=" +
+      (CONFIG.profileId || "(none, company-only check)") +
+      ". Set CONFIG then runJobListFetch(window.JOBLIST_CONFIG);"
+  );
 })();

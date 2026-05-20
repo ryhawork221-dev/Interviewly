@@ -105,6 +105,7 @@ export interface UserDoc {
   password: string;
   accessibleProfiles: ObjectId[];
   accessibleTemplates: ObjectId[];
+  accessibleInterviewers: ObjectId[];
   banned: boolean;
   isAdmin: boolean;
   createdAt: Date;

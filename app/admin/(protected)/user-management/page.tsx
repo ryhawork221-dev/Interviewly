@@ -12,6 +12,7 @@ interface User {
   isAdmin: boolean;
   accessibleProfiles: string[];
   accessibleTemplates: string[];
+  accessibleInterviewers: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -26,6 +27,11 @@ interface Template {
   name?: string;
 }
 
+interface Interviewer {
+  _id: string;
+  name: string;
+}
+
 function normalizeUser(raw: Record<string, unknown>): User {
   const idArr = (v: unknown) =>
     Array.isArray(v) ? v.map((x) => String(x)) : [];
@@ -38,6 +44,7 @@ function normalizeUser(raw: Record<string, unknown>): User {
     isAdmin: Boolean(raw.isAdmin),
     accessibleProfiles: idArr(raw.accessibleProfiles),
     accessibleTemplates: idArr(raw.accessibleTemplates),
+    accessibleInterviewers: idArr(raw.accessibleInterviewers),
     createdAt: dateStr(raw.createdAt),
     updatedAt: dateStr(raw.updatedAt),
   };
@@ -50,6 +57,7 @@ export default function UserManagementPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
+  const [interviewers, setInterviewers] = useState<Interviewer[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -66,12 +74,21 @@ export default function UserManagementPage() {
       fetch("/api/users").then((r) => r.json()),
       fetch("/api/profiles").then((r) => r.json()),
       fetch("/api/templates").then((r) => r.json()),
+      fetch("/api/interviewers").then((r) => r.json()),
     ])
-      .then(([u, p, t]) => {
+      .then(([u, p, t, iv]) => {
         const list = Array.isArray(u) ? u : [];
         setUsers(list.map((row: Record<string, unknown>) => normalizeUser(row)));
         setProfiles(Array.isArray(p) ? p : []);
         setTemplates(Array.isArray(t) ? t : []);
+        setInterviewers(
+          Array.isArray(iv)
+            ? iv.map((row: { _id?: string; name?: string }) => ({
+                _id: String(row._id),
+                name: String(row.name ?? "").trim() || String(row._id),
+              }))
+            : []
+        );
         setLoading(false);
       })
       .catch(() => setLoading(false));
@@ -95,10 +112,20 @@ export default function UserManagementPage() {
     [templates]
   );
 
+  const interviewerOptions = useMemo(
+    () =>
+      interviewers.map((iv) => ({
+        id: String(iv._id),
+        label: iv.name?.trim() ? iv.name : String(iv._id),
+      })),
+    [interviewers]
+  );
+
   const handleUpdate = async (userId: string, updates: Partial<User>) => {
     const touchesAccessLists =
       Object.prototype.hasOwnProperty.call(updates, "accessibleProfiles") ||
-      Object.prototype.hasOwnProperty.call(updates, "accessibleTemplates");
+      Object.prototype.hasOwnProperty.call(updates, "accessibleTemplates") ||
+      Object.prototype.hasOwnProperty.call(updates, "accessibleInterviewers");
 
     let snapshot: User | undefined;
     if (touchesAccessLists) {
@@ -280,6 +307,9 @@ export default function UserManagementPage() {
               <th className="min-w-[14rem] px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">
                 Resume templates
               </th>
+              <th className="min-w-[14rem] px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">
+                Accessible interviewers
+              </th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Created</th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Updated</th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Actions</th>
@@ -336,6 +366,17 @@ export default function UserManagementPage() {
                       handleUpdate(user._id, { accessibleTemplates: ids })
                     }
                     placeholder="Choose templates…"
+                  />
+                </td>
+                <td className="align-top px-4 py-3">
+                  <AdminResourceMultiSelect
+                    label="Interviewers"
+                    options={interviewerOptions}
+                    value={user.accessibleInterviewers ?? []}
+                    onChange={(ids) =>
+                      handleUpdate(user._id, { accessibleInterviewers: ids })
+                    }
+                    placeholder="Choose interviewers…"
                   />
                 </td>
                 <td className="px-4 py-3 text-zinc-600 dark:text-zinc-400">

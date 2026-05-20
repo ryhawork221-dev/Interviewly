@@ -13,13 +13,22 @@ import {
   type InterviewWorkflowStatus,
 } from "@/types";
 import { ObjectId, type Document, type WithId } from "mongodb";
+import {
+  interviewInterviewerAccessMatch,
+  loadInterviewerAccessKeys,
+  userInterviewerIds,
+  userProfileIds,
+  type UserAccessFields,
+} from "@/lib/userAccess";
 
-async function loadUserAndProfiles(db: Awaited<ReturnType<typeof getDb>>, email: string) {
+async function loadUserAccess(db: Awaited<ReturnType<typeof getDb>>, email: string) {
   const user = await db.collection(collections.users).findOne({ email });
   if (!user) return null;
   const isAdmin = Boolean((user as { isAdmin?: boolean }).isAdmin);
-  const profileIds = ((user as { accessibleProfiles?: ObjectId[] }).accessibleProfiles || []) as ObjectId[];
-  return { user, isAdmin, profileIds };
+  const profileIds = userProfileIds(user as UserAccessFields);
+  const interviewerIds = userInterviewerIds(user as UserAccessFields);
+  const interviewerAccess = await loadInterviewerAccessKeys(db, isAdmin, interviewerIds);
+  return { user, isAdmin, profileIds, interviewerAccess };
 }
 
 function assertProfileAccess(
@@ -50,13 +59,17 @@ export async function GET(request: Request) {
     );
 
     const db = await getDb();
-    const auth = await loadUserAndProfiles(db, session.user.email);
+    const auth = await loadUserAccess(db, session.user.email);
     if (!auth) return NextResponse.json({ error: "User not found" }, { status: 404 });
-    const { isAdmin, profileIds } = auth;
+    const { isAdmin, profileIds, interviewerAccess } = auth;
 
     if (!isAdmin && !profileIds.length) {
       return NextResponse.json({ interviews: [], total: 0 });
     }
+
+    const interviewerMatch = interviewsTab
+      ? interviewInterviewerAccessMatch(interviewerAccess)
+      : null;
 
     const match: Record<string, unknown> = {};
     if (applicationIdParam && ObjectId.isValid(applicationIdParam)) {
@@ -75,6 +88,9 @@ export async function GET(request: Request) {
       isAdmin || !profileIds.length
         ? []
         : [{ $match: { "app.associatedProfile": { $in: profileIds } } }];
+
+    const interviewerFilterStages: Document[] =
+      interviewsTab && interviewerMatch ? [interviewerMatch] : [];
 
     const sortStages: Document[] = interviewsTab
       ? [
@@ -118,6 +134,7 @@ export async function GET(request: Request) {
       },
       { $unwind: "$app" },
       ...profileMatch,
+      ...interviewerFilterStages,
       ...sortStages,
       { $project: projectShape },
       { $skip: skip },
@@ -136,6 +153,7 @@ export async function GET(request: Request) {
       },
       { $unwind: "$app" },
       ...profileMatch,
+      ...interviewerFilterStages,
       { $count: "c" },
     ];
 
@@ -173,7 +191,7 @@ export async function POST(request: Request) {
     }
     const appOid = new ObjectId(applicationId);
     const db = await getDb();
-    const auth = await loadUserAndProfiles(db, session.user.email);
+    const auth = await loadUserAccess(db, session.user.email);
     if (!auth) return NextResponse.json({ error: "User not found" }, { status: 404 });
     const { isAdmin, profileIds } = auth;
 

@@ -217,6 +217,10 @@ function isDiversityJobsCareerPage(): boolean {
   return location.pathname.startsWith("/career/");
 }
 
+function isWorkableJobPage(): boolean {
+  return /(^|\.)jobs\.workable\.com$/i.test(location.hostname);
+}
+
 function innerTextTrim(el: Element | null | undefined): string {
   if (!el) return "";
   return (el as HTMLElement).innerText?.trim() ?? "";
@@ -312,6 +316,17 @@ function extractDiversityJobsJobFromDom(): { company: string; title: string; des
   return { company, title, description, link };
 }
 
+/** DOM scrape for jobs.workable.com job detail (dialog panel). */
+function extractWorkableJobFromDom(): { company: string; title: string; description: string; link: string } {
+  const dialog = document.querySelector('div[role="dialog"]');
+  const root = dialog ?? document;
+  const company = innerTextTrim(root.querySelector("h3 a"));
+  const title = innerTextTrim(root.querySelector("h2"));
+  const description = innerTextTrim(root.querySelector("div[class*='jobBreakdown']"));
+  const link = location.href?.trim() ?? "";
+  return { company, title, description, link };
+}
+
 type ExtractedJob = { company: string; title: string; description: string; link: string };
 
 function extractJobForAutoFill():
@@ -337,10 +352,14 @@ function extractJobForAutoFill():
     const data = extractDiversityJobsJobFromDom();
     return { ok: true, data, linkForForm: data.link };
   }
+  if (isWorkableJobPage()) {
+    const data = extractWorkableJobFromDom();
+    return { ok: true, data, linkForForm: data.link };
+  }
   return {
     ok: false,
     error:
-      "Auto-fill works on JobRight, Indeed, a Dice job-detail page (dice.com/job-detail/…), SimplyHired (simplyhired.com/job/…), or DiversityJobs (diversityjobs.com/career/…). Open one of those tabs.",
+      "Auto-fill works on JobRight, Indeed, a Dice job-detail page (dice.com/job-detail/…), SimplyHired (simplyhired.com/job/…), DiversityJobs (diversityjobs.com/career/…), or Workable (jobs.workable.com/…). Open one of those tabs.",
   };
 }
 

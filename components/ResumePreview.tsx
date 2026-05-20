@@ -28,7 +28,6 @@ export function ResumePreview({ template, resume, iframeId = "resume-preview-ifr
     try {
       const compiled = Handlebars.compile(template);
       let out = compiled(data);
-      // Ensure no body/html margin so PDF and preview have no extra colored padding
       const noMarginStyle =
         "<style>html,body{margin:0!important;padding:0!important;background:#fff!important;}</style>";
       if (out.includes("</head>")) {
