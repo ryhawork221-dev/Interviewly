@@ -1,14 +1,7 @@
 "use client";
 
 import {
-  addDays,
-  addWeeks,
-  eachDayOfInterval,
-  endOfWeek,
   format,
-  isSameDay,
-  isValid,
-  parseISO,
   startOfDay,
 } from "date-fns";
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
@@ -19,6 +12,21 @@ import {
   type InterviewDetails,
   type InterviewWorkflowStatus,
 } from "@/types";
+import {
+  addDaysToDayKey,
+  appNowClock,
+  appTzAbbrev,
+  dateMatchesDayKey,
+  dayKeyToReferenceDate,
+  formatDayKey,
+  formatHourLabelApp,
+  interviewDayKey,
+  sameAppDay,
+  startOfWeekDayKey,
+  todayDayKey,
+  toDayKey,
+  weekDayKeys,
+} from "@/lib/appTimezone";
 import {
   defaultInterviewDurationMinutes,
   interviewStartMinutesFromMidnight,
@@ -37,21 +45,6 @@ const POPOVER_MAX_H = 340;
 
 const SCROLL_INVISIBLE =
   "[scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden";
-
-function formatHourLabel(h: number): string {
-  const d = new Date();
-  d.setHours(h, 0, 0, 0);
-  return format(d, "h a");
-}
-
-function localTzAbbrev(): string {
-  try {
-    const parts = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" }).formatToParts(new Date());
-    return parts.find((p) => p.type === "timeZoneName")?.value ?? "Local";
-  } catch {
-    return "Local";
-  }
-}
 
 export interface TimelineInterviewRow {
   _id: string;
@@ -86,15 +79,6 @@ function assignLanes(events: { row: TimelineInterviewRow; startMin: number; endM
   return placed.map((p) => ({ ...p, laneCount: n }));
 }
 
-function parseInterviewDate(raw?: string | null): Date | null {
-  if (!raw?.trim()) return null;
-  const s = raw.trim();
-  const iso = parseISO(s);
-  if (isValid(iso)) return iso;
-  const fallback = new Date(s);
-  return isValid(fallback) ? fallback : null;
-}
-
 function eventsForColumns(columns: Date[], interviews: TimelineInterviewRow[]): Map<number, PlacedEvent[]> {
   const startAbs = TIMELINE_START_HOUR * 60;
   const endAbs = TIMELINE_END_HOUR * 60;
@@ -106,9 +90,9 @@ function eventsForColumns(columns: Date[], interviews: TimelineInterviewRow[]): 
 
   for (const row of interviews) {
     const iv = row.interview;
-    const d0 = parseInterviewDate(iv?.date);
-    if (!d0) continue;
-    const colIdx = columns.findIndex((c) => isSameDay(c, d0));
+    const dKey = interviewDayKey(iv?.date);
+    if (!dKey) continue;
+    const colIdx = columns.findIndex((c) => toDayKey(c) === dKey);
     if (colIdx < 0) continue;
 
     const absStart = interviewStartMinutesFromMidnight(iv?.time);
@@ -322,7 +306,7 @@ export function InterviewCalendarTimeline({
 }) {
   const now = useNowTick(60_000);
   const mounted = useMounted();
-  const tz = useMemo(() => localTzAbbrev(), []);
+  const tz = useMemo(() => appTzAbbrev(), []);
 
   const [detail, setDetail] = useState<{ row: TimelineInterviewRow; position: { top: number; left: number } } | null>(
     null
@@ -338,40 +322,43 @@ export function InterviewCalendarTimeline({
     return h;
   }, []);
 
+  const nowClock = useMemo(() => appNowClock(), [now]);
+
   const nowLine = useMemo(() => {
-    const mins = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+    const mins = nowClock.minutesFromMidnight;
     const startAbs = TIMELINE_START_HOUR * 60;
     const endAbs = TIMELINE_END_HOUR * 60;
     if (mins < startAbs || mins >= endAbs) return null;
     const rel = mins - startAbs;
     const topPx = (rel / 60) * HOUR_PX;
     return { topPx };
-  }, [now]);
+  }, [nowClock]);
 
-  const weekEnd = endOfWeek(viewWeekStart, { weekStartsOn: 0 });
-  const anchorDay = columnDays[0] ?? startOfDay(new Date());
+  const weekStartKey = startOfWeekDayKey(toDayKey(viewWeekStart));
+  const weekEndKey = addDaysToDayKey(weekStartKey, 6);
+  const anchorDay = columnDays[0] ?? dayKeyToReferenceDate(todayDayKey());
 
   const goPrev = () => {
     setDetail(null);
     if (mode === "week") {
-      onViewWeekStartChange(startOfDay(addWeeks(viewWeekStart, -1)));
+      onViewWeekStartChange(dayKeyToReferenceDate(addDaysToDayKey(weekStartKey, -7)));
     } else {
-      onSelectDay(startOfDay(addDays(anchorDay, -1)));
+      onSelectDay(dayKeyToReferenceDate(addDaysToDayKey(toDayKey(anchorDay), -1)));
     }
   };
 
   const goNext = () => {
     setDetail(null);
     if (mode === "week") {
-      onViewWeekStartChange(startOfDay(addWeeks(viewWeekStart, 1)));
+      onViewWeekStartChange(dayKeyToReferenceDate(addDaysToDayKey(weekStartKey, 7)));
     } else {
-      onSelectDay(startOfDay(addDays(anchorDay, 1)));
+      onSelectDay(dayKeyToReferenceDate(addDaysToDayKey(toDayKey(anchorDay), 1)));
     }
   };
 
   const goToToday = () => {
     setDetail(null);
-    onSelectDay(startOfDay(new Date()));
+    onSelectDay(dayKeyToReferenceDate(todayDayKey()));
   };
 
   const toggleSlotDetail = useCallback((row: TimelineInterviewRow, anchorEl: HTMLElement) => {
@@ -418,13 +405,17 @@ export function InterviewCalendarTimeline({
         <div className="min-w-0 flex-1 text-center text-xs font-semibold text-zinc-900 dark:text-zinc-100">
           {mode === "week" ? (
             <>
-              <div>{format(viewWeekStart, "MMM d")}</div>
-              <div className="font-normal text-zinc-500 dark:text-zinc-400">– {format(weekEnd, "MMM d, yyyy")}</div>
+              <div>{formatDayKey(weekStartKey, { month: "short", day: "numeric" })}</div>
+              <div className="font-normal text-zinc-500 dark:text-zinc-400">
+                – {formatDayKey(weekEndKey, { month: "short", day: "numeric", year: "numeric" })}
+              </div>
             </>
           ) : (
             <>
-              <div>{format(anchorDay, "EEEE")}</div>
-              <div className="font-normal text-zinc-500 dark:text-zinc-400">{format(anchorDay, "MMMM d, yyyy")}</div>
+              <div>{formatDayKey(toDayKey(anchorDay), { weekday: "long" })}</div>
+              <div className="font-normal text-zinc-500 dark:text-zinc-400">
+                {formatDayKey(toDayKey(anchorDay), { month: "long", day: "numeric", year: "numeric" })}
+              </div>
             </>
           )}
         </div>
@@ -453,8 +444,8 @@ export function InterviewCalendarTimeline({
         </div>
         <div className={`grid min-w-0 flex-1 ${mode === "week" ? "grid-cols-7" : "grid-cols-1"}`}>
           {columnDays.map((day) => {
-            const sel = selectedDay != null && isSameDay(day, selectedDay);
-            const today = isSameDay(day, now);
+            const sel = selectedDay != null && sameAppDay(day, selectedDay);
+            const today = dateMatchesDayKey(day, nowClock.dayKey);
             return (
               <button
                 key={dayKey(day)}
@@ -471,7 +462,7 @@ export function InterviewCalendarTimeline({
                 ].join(" ")}
               >
                 <div className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
-                  {format(day, "EEE")}
+                  {formatDayKey(toDayKey(day), { weekday: "short" })}
                 </div>
                 <div
                   className={[
@@ -481,7 +472,7 @@ export function InterviewCalendarTimeline({
                       : "text-zinc-900 dark:text-zinc-100",
                   ].join(" ")}
                 >
-                  {format(day, "d")}
+                  {formatDayKey(toDayKey(day), { day: "numeric" })}
                 </div>
               </button>
             );
@@ -500,7 +491,7 @@ export function InterviewCalendarTimeline({
                 className="box-border flex items-start justify-end pr-1 pt-0 text-[10px] tabular-nums text-zinc-500 dark:text-zinc-400"
                 style={{ height: HOUR_PX }}
               >
-                {formatHourLabel(h)}
+                {formatHourLabelApp(h)}
               </div>
             ))}
           </div>
@@ -511,7 +502,7 @@ export function InterviewCalendarTimeline({
               style={{ minHeight: GRID_HEIGHT_PX }}
             >
               {columnDays.map((day, colIdx) => {
-                const isTodayCol = isSameDay(day, now);
+                const isTodayCol = dateMatchesDayKey(day, nowClock.dayKey);
                 const showNowHere = isTodayCol && nowLine != null;
                 return (
                   <div
@@ -674,7 +665,6 @@ export function InterviewCalendarTimeline({
 }
 
 export function weekColumnDays(viewWeekStart: Date): Date[] {
-  const start = startOfDay(viewWeekStart);
-  const end = endOfWeek(start, { weekStartsOn: 0 });
-  return eachDayOfInterval({ start, end });
+  const startKey = startOfWeekDayKey(toDayKey(viewWeekStart));
+  return weekDayKeys(startKey).map(dayKeyToReferenceDate);
 }

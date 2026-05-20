@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "seed": "tsx scripts/seed.ts",
+    "db:backup": "mongodump --uri=\"mongodb://localhost:27017\" --out=./backup",
     "import-job-json": "tsx scripts/import-job-json.ts"
   },
   "dependencies": {

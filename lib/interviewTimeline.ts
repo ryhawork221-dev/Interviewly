@@ -1,6 +1,6 @@
-/** First hour shown in day/week timeline (local). */
+/** First hour shown in day/week timeline (US Eastern wall clock). */
 export const TIMELINE_START_HOUR = 0;
-/** Exclusive end hour (local); 24 = full day through 11:59pm. */
+/** Exclusive end hour (Eastern); 24 = full day through 11:59pm. */
 export const TIMELINE_END_HOUR = 24;
 
 export function parseInterviewClock(raw?: string | null): { h: number; m: number } | null {

@@ -1,20 +1,6 @@
 "use client";
 
-import {
-  addMonths,
-  eachDayOfInterval,
-  endOfMonth,
-  endOfWeek,
-  format,
-  isSameDay,
-  isSameMonth,
-  isValid,
-  parseISO,
-  startOfDay,
-  startOfMonth,
-  startOfWeek,
-  subMonths,
-} from "date-fns";
+import { addMonths, endOfMonth, format, startOfDay, subMonths } from "date-fns";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -31,6 +17,17 @@ import {
 } from "@/types";
 import { applicationStageLabel } from "@/types";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
+import {
+  addDaysToDayKey,
+  appTzAbbrev,
+  dayKeyToReferenceDate,
+  formatDayKey,
+  interviewDayKey,
+  monthStartDayKey,
+  startOfWeekDayKey,
+  todayDayKey,
+  toDayKey,
+} from "@/lib/appTimezone";
 
 interface InterviewRow {
   _id: string;
@@ -63,20 +60,11 @@ function interviewStatusBadgeClass(status: InterviewWorkflowStatus): string {
   }
 }
 
-function parseInterviewDate(raw?: string | null): Date | null {
-  if (!raw?.trim()) return null;
-  const s = raw.trim();
-  const iso = parseISO(s);
-  if (isValid(iso)) return iso;
-  const fallback = new Date(s);
-  return isValid(fallback) ? fallback : null;
-}
-
 /** Table display: YYYY/MM/DD when parseable, else trimmed raw or em dash. */
 function formatInterviewDateTable(raw?: string | null): string {
   if (!raw?.trim()) return "—";
-  const d = parseInterviewDate(raw);
-  if (d) return format(d, "yyyy/MM/dd");
+  const key = interviewDayKey(raw);
+  if (key) return key.replace(/-/g, "/");
   return raw.trim();
 }
 
@@ -160,19 +148,23 @@ function InterviewMonthCalendar({
   onSelectDay: (day: Date) => void;
   countsByDayKey: Map<string, number>;
 }) {
-  const [visibleMonth, setVisibleMonth] = useState(() => startOfMonth(new Date()));
+  const [visibleMonthKey, setVisibleMonthKey] = useState(() => monthStartDayKey(todayDayKey()));
 
   const goToToday = () => {
-    const today = startOfDay(new Date());
-    setVisibleMonth(startOfMonth(today));
-    onSelectDay(today);
+    const todayKey = todayDayKey();
+    setVisibleMonthKey(monthStartDayKey(todayKey));
+    onSelectDay(dayKeyToReferenceDate(todayKey));
   };
 
-  const monthStart = startOfMonth(visibleMonth);
-  const monthEnd = endOfMonth(visibleMonth);
-  const gridStart = startOfWeek(monthStart, { weekStartsOn: 0 });
-  const gridEnd = endOfWeek(monthEnd, { weekStartsOn: 0 });
-  const days = eachDayOfInterval({ start: gridStart, end: gridEnd });
+  const monthRef = dayKeyToReferenceDate(visibleMonthKey);
+  const monthEndKey = toDayKey(endOfMonth(monthRef));
+  const monthPrefix = visibleMonthKey.slice(0, 7);
+  const gridStartKey = startOfWeekDayKey(visibleMonthKey);
+  const gridEndKey = addDaysToDayKey(startOfWeekDayKey(monthEndKey), 6);
+  const days: string[] = [];
+  for (let k = gridStartKey; k <= gridEndKey; k = addDaysToDayKey(k, 1)) {
+    days.push(k);
+  }
 
   return (
     <div className="rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-700 dark:bg-zinc-900">
@@ -180,7 +172,9 @@ function InterviewMonthCalendar({
         <button
           type="button"
           aria-label="Previous month"
-          onClick={() => setVisibleMonth((m) => subMonths(m, 1))}
+          onClick={() =>
+            setVisibleMonthKey(monthStartDayKey(toDayKey(subMonths(monthRef, 1))))
+          }
           className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
         >
           <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -189,7 +183,7 @@ function InterviewMonthCalendar({
         </button>
         <div className="flex flex-col items-center gap-1">
           <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-            {format(visibleMonth, "MMMM yyyy")}
+            {formatDayKey(visibleMonthKey, { month: "long", year: "numeric" })}
           </div>
           <button
             type="button"
@@ -202,7 +196,9 @@ function InterviewMonthCalendar({
         <button
           type="button"
           aria-label="Next month"
-          onClick={() => setVisibleMonth((m) => addMonths(m, 1))}
+          onClick={() =>
+            setVisibleMonthKey(monthStartDayKey(toDayKey(addMonths(monthRef, 1))))
+          }
           className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
         >
           <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -219,21 +215,20 @@ function InterviewMonthCalendar({
           ))}
         </div>
         <div className="grid grid-cols-7 gap-y-0.5 text-center">
-          {days.map((day) => {
-            const inMonth = isSameMonth(day, visibleMonth);
-            const key = format(day, "yyyy-MM-dd");
-            const count = countsByDayKey.get(key) ?? 0;
-            const isSelected = selectedDay != null && isSameDay(day, selectedDay);
-            const isToday = isSameDay(day, new Date());
+          {days.map((dayKey) => {
+            const inMonth = dayKey.startsWith(monthPrefix);
+            const count = countsByDayKey.get(dayKey) ?? 0;
+            const isSelected = selectedDay != null && toDayKey(selectedDay) === dayKey;
+            const isToday = dayKey === todayDayKey();
 
             return (
               <button
-                key={key}
+                key={dayKey}
                 type="button"
                 onClick={() => {
-                  onSelectDay(day);
-                  if (!isSameMonth(day, visibleMonth)) {
-                    setVisibleMonth(startOfMonth(day));
+                  onSelectDay(dayKeyToReferenceDate(dayKey));
+                  if (!dayKey.startsWith(monthPrefix)) {
+                    setVisibleMonthKey(monthStartDayKey(dayKey));
                   }
                 }}
                 className={[
@@ -249,7 +244,7 @@ function InterviewMonthCalendar({
                   !inMonth && !isSelected ? "hover:bg-zinc-50 dark:hover:bg-zinc-800/60" : "",
                 ].join(" ")}
               >
-                <span>{format(day, "d")}</span>
+                <span>{formatDayKey(dayKey, { day: "numeric" })}</span>
                 {count > 0 && (
                   <span
                     className={[
@@ -277,16 +272,18 @@ export default function InterviewsPage() {
   const [interviewers, setInterviewers] = useState<{ _id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [selectedDay, setSelectedDay] = useState<Date | null>(() => startOfDay(new Date()));
+  const [selectedDay, setSelectedDay] = useState<Date | null>(() =>
+    dayKeyToReferenceDate(todayDayKey())
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [calendarView, setCalendarView] = useState<CalendarPanelView>("day");
   const [viewWeekStart, setViewWeekStart] = useState(() =>
-    startOfWeek(startOfDay(new Date()), { weekStartsOn: 0 })
+    dayKeyToReferenceDate(startOfWeekDayKey(todayDayKey()))
   );
 
   useEffect(() => {
     if (selectedDay) {
-      setViewWeekStart(startOfWeek(selectedDay, { weekStartsOn: 0 }));
+      setViewWeekStart(dayKeyToReferenceDate(startOfWeekDayKey(toDayKey(selectedDay))));
     }
   }, [selectedDay]);
 
@@ -354,9 +351,8 @@ export default function InterviewsPage() {
   const countsByDayKey = useMemo(() => {
     const m = new Map<string, number>();
     for (const row of interviews) {
-      const d = parseInterviewDate(row.interview?.date);
-      if (!d) continue;
-      const k = format(d, "yyyy-MM-dd");
+      const k = interviewDayKey(row.interview?.date);
+      if (!k) continue;
       m.set(k, (m.get(k) ?? 0) + 1);
     }
     return m;
@@ -364,10 +360,8 @@ export default function InterviewsPage() {
 
   const filteredInterviews = useMemo(() => {
     if (!selectedDay) return interviews;
-    return interviews.filter((row) => {
-      const d = parseInterviewDate(row.interview?.date);
-      return d != null && isSameDay(d, selectedDay);
-    });
+    const selKey = toDayKey(selectedDay);
+    return interviews.filter((row) => interviewDayKey(row.interview?.date) === selKey);
   }, [interviews, selectedDay]);
 
   const tableInterviews = useMemo(() => {
@@ -427,9 +421,14 @@ export default function InterviewsPage() {
                 {" "}
                 Showing{" "}
                 <span className="font-medium text-zinc-700 dark:text-zinc-300">
-                  {format(selectedDay, "MMMM d, yyyy")}
+                  {formatDayKey(toDayKey(selectedDay), {
+                    month: "long",
+                    day: "numeric",
+                    year: "numeric",
+                  })}
                 </span>
-                {isSameDay(selectedDay, startOfDay(new Date())) ? " (today)" : ""}.
+                {toDayKey(selectedDay) === todayDayKey() ? " (today)" : ""}. Calendar and times use{" "}
+                {appTzAbbrev()} (US Eastern).
               </>
             ) : (
               <> Showing all dates.</>
