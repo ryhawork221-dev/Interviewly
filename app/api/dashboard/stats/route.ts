@@ -19,6 +19,10 @@ import {
   userProfileIds,
   type UserAccessFields,
 } from "@/lib/userAccess";
+import {
+  dashboardInterviewTotalFromWorkflowCounts,
+  mongoCountsTowardDashboardRound,
+} from "@/lib/interviewMetrics";
 
 const DASHBOARD_INTERVIEW_ROUND_CAP = 25;
 
@@ -254,7 +258,6 @@ export async function GET(request: Request) {
             {
               $group: {
                 _id: "$groupKey",
-                total: { $sum: 1 },
                 pass: { $sum: { $cond: [{ $eq: ["$status", "pass"] }, 1, 0] } },
                 failed: { $sum: { $cond: [{ $eq: ["$status", "failed"] }, 1, 0] } },
                 waiting_feedback: {
@@ -283,8 +286,18 @@ export async function GET(request: Request) {
           byInterviewerRound: [
             {
               $group: {
-                _id: { k: "$groupKey", r: "$effectiveRound" },
-                count: { $sum: 1 },
+                _id: {
+                  k: "$groupKey",
+                  app: "$associatedApplication",
+                  r: "$effectiveRound",
+                },
+                eligible: { $max: mongoCountsTowardDashboardRound },
+              },
+            },
+            {
+              $group: {
+                _id: { k: "$_id.k", r: "$_id.r" },
+                count: { $sum: "$eligible" },
               },
             },
           ],
@@ -468,17 +481,29 @@ export async function GET(request: Request) {
         const name = interviewerNameById.get(interviewerId) ?? `Unknown (${interviewerId})`;
         const rm = roundByInterviewer.get(interviewerId);
         const roundCounts = Array.from({ length: globalMaxRound }, (_, i) => rm?.byRound.get(i + 1) ?? 0);
+        const pass = Number(r.pass ?? 0);
+        const failed = Number(r.failed ?? 0);
+        const waiting_feedback = Number(r.waiting_feedback ?? 0);
+        const scheduled = Number(r.scheduled ?? 0);
+        const rescheduled = Number(r.rescheduled ?? 0);
+        const canceled = Number(r.canceled ?? 0);
+        const otherWorkflow = Number(r.otherWorkflow ?? 0);
+        const workflowTotal = dashboardInterviewTotalFromWorkflowCounts({
+          pass,
+          failed,
+          waiting_feedback,
+        });
         return {
           interviewerId,
           name,
-          pass: Number(r.pass ?? 0),
-          failed: Number(r.failed ?? 0),
-          waiting_feedback: Number(r.waiting_feedback ?? 0),
-          scheduled: Number(r.scheduled ?? 0),
-          rescheduled: Number(r.rescheduled ?? 0),
-          canceled: Number(r.canceled ?? 0),
-          otherWorkflow: Number(r.otherWorkflow ?? 0),
-          total: Number(r.total ?? 0),
+          pass,
+          failed,
+          waiting_feedback,
+          scheduled,
+          rescheduled,
+          canceled,
+          otherWorkflow,
+          total: workflowTotal,
           roundCounts,
           roundOther: rm?.other ?? 0,
         };

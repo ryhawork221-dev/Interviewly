@@ -235,7 +235,13 @@ export default function DashboardPage() {
           Workflow columns use each interview&apos;s status; round columns use <span className="font-medium text-zinc-600 dark:text-zinc-300">interview.round</span>, or{" "}
           <span className="font-medium text-zinc-600 dark:text-zinc-300">1st round</span> when date and time are set
           but round is missing (legacy). Assignment is read from <span className="font-medium text-zinc-600 dark:text-zinc-300">interviewerId</span> on the interview details (legacy{" "}
-          <span className="font-medium text-zinc-600 dark:text-zinc-300">who</span> if empty).
+          <span className="font-medium text-zinc-600 dark:text-zinc-300">who</span> if empty).{" "}
+          <span className="font-medium text-zinc-600 dark:text-zinc-300">Total</span> is pass + failed + waiting for feedback.
+          Round columns count at most one interview per application per round (a rescheduled slot and its replacement
+          share the same round). Superseded rows with status{" "}
+          <span className="font-medium text-zinc-600 dark:text-zinc-300">Rescheduled</span> or a{" "}
+          <span className="font-medium text-zinc-600 dark:text-zinc-300">rescheduledToInterviewId</span> link are excluded
+          from round counts.
         </p>
         <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
           <table className="w-full min-w-[960px] text-left text-sm">

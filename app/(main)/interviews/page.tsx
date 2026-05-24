@@ -28,6 +28,7 @@ import {
   todayDayKey,
   toDayKey,
 } from "@/lib/appTimezone";
+import { countsTowardRealInterviewTotal } from "@/lib/interviewMetrics";
 
 interface InterviewRow {
   _id: string;
@@ -351,6 +352,7 @@ export default function InterviewsPage() {
   const countsByDayKey = useMemo(() => {
     const m = new Map<string, number>();
     for (const row of interviews) {
+      if (!countsTowardRealInterviewTotal(row.status)) continue;
       const k = interviewDayKey(row.interview?.date);
       if (!k) continue;
       m.set(k, (m.get(k) ?? 0) + 1);
