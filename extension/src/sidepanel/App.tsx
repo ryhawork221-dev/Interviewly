@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { getBaseUrl, setBaseUrl, fetchWithAuth, checkAuth } from "../api";
 import { flattenJobLinksFromJson } from "../flattenJobLinks";
+import ApplyBatchSection from "./ApplyBatchSection";
 // import { downloadCoverLetterPdf } from "../coverLetterPdf";
 
 interface Profile {
@@ -1244,6 +1245,7 @@ export default function App() {
         )}
         {linkQueueError && <p className="error">{linkQueueError}</p>}
       </details>
+      <ApplyBatchSection />
       {/*
       {lastResult && (
         <div className="success-row">
