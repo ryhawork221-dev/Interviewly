@@ -146,7 +146,7 @@ export default function ApplyBatchSection() {
           }
           return next;
         });
-        setStatus(`Removed ${job.company || "job"} from backend`);
+        setStatus(`Removed ${job.company || "job"} link & PDF(s)`);
       } catch (e) {
         setError(e instanceof Error ? e.message : "Delete failed");
       } finally {
@@ -217,9 +217,9 @@ export default function ApplyBatchSection() {
         Apply batch (5 jobs)
       </summary>
       <p style={{ margin: "0 0 6px", fontSize: "11px", color: "#71717a" }}>
-        Opens the next 5 links from the latest batch in data/links.json. Delete removes a job from the backend and
-        disables the row. Opening again removes only 1.pdf–5.pdf and those links from links.json (job JSON in data/job/
-        is kept) and loads the next 5.
+        Opens the next 5 links from the latest batch in data/links.json. Delete removes the link and PDF(s) from
+        links.json / data/pdf/ and disables the row (job JSON and DB applications are kept). Opening again removes only
+        1.pdf–5.pdf and those links from links.json, then loads the next 5.
       </p>
       <div style={{ display: "flex", gap: "6px", marginBottom: "6px" }}>
         <button type="button" className="btn-primary" onClick={handleOpen} disabled={loading} style={{ flex: 1 }}>
@@ -307,7 +307,7 @@ export default function ApplyBatchSection() {
                   <button
                     type="button"
                     className="btn-secondary"
-                    title="Remove from backend"
+                    title="Remove link and PDF(s); keeps job JSON and DB"
                     disabled={job.disabled || isDeleting || loading}
                     onClick={() => void handleDelete(job)}
                     style={{

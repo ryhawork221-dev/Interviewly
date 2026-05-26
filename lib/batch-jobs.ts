@@ -1,8 +1,5 @@
 import { promises as fs } from "fs";
 import path from "path";
-import { ObjectId } from "mongodb";
-import { getDb } from "@/lib/db";
-import { collections } from "@/lib/db";
 
 const LINKS_JSON_PATH = process.env.LINKS_JSON_PATH || "data/links.json";
 const JOB_DIR = process.env.IMPORT_PROCESSED_JOB_DIR || "data/job";
@@ -39,9 +36,7 @@ export interface ResolvedBatchJob extends BatchJobSlot {
 
 export interface RemoveBatchJobResult {
   removedLink: boolean;
-  removedJson: boolean;
   removedPdfs: string[];
-  removedDb: boolean;
 }
 
 function getLinksPath(): string {
@@ -221,79 +216,16 @@ export async function clearNumberedPdfs(batchKey: string, count: number): Promis
   return removed;
 }
 
-async function removeApplicationFromDb(
-  job: Record<string, unknown>,
-  link: string
-): Promise<boolean> {
-  const profileIdStr = typeof job.profileId === "string" ? job.profileId.trim() : "";
-  if (!profileIdStr || !ObjectId.isValid(profileIdStr)) return false;
-
-  const company = typeof job.company === "string" ? job.company.trim() : "";
-  const normalizedLink = normalizeJobLink(link);
-
-  const db = await getDb();
-  const coll = db.collection(collections.applications);
-  const profileOid = new ObjectId(profileIdStr);
-
-  const filter =
-    normalizedLink.length > 0
-      ? {
-          associatedProfile: profileOid,
-          $or: [
-            { "associatedJob.link": link.trim() },
-            ...(company
-              ? [
-                  {
-                    "associatedJob.company": {
-                      $regex: new RegExp(
-                        `^${company.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
-                        "i"
-                      ),
-                    },
-                  },
-                ]
-              : []),
-          ],
-        }
-      : {
-          associatedProfile: profileOid,
-          ...(company
-            ? {
-                "associatedJob.company": {
-                  $regex: new RegExp(
-                    `^${company.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
-                    "i"
-                  ),
-                },
-              }
-            : {}),
-        };
-
-  const result = await coll.deleteOne(filter);
-  return result.deletedCount > 0;
-}
-
-/** Remove link, job JSON, PDF(s), and DB application for one batch job. */
+/** Remove link and PDF(s) for one batch job. Keeps job JSON in data/job/ and DB applications. */
 export async function removeBatchJob(ref: BatchJobRef): Promise<RemoveBatchJobResult> {
   const { batchKey, profileName, link } = ref;
   const pdfDir = getPdfBatchDir(batchKey);
-  const jobDir = getJobBatchDir(batchKey);
 
   let jobJsonFile = ref.jobJsonFile ?? "";
-  let job: Record<string, unknown> = {};
-
   if (!jobJsonFile) {
     const found = await findJobJsonForSlot(batchKey, profileName, link);
     if (found) {
       jobJsonFile = found.fileName;
-      job = found.job;
-    }
-  } else {
-    try {
-      const raw = await fs.readFile(path.join(jobDir, jobJsonFile), "utf8");
-      job = JSON.parse(raw) as Record<string, unknown>;
-    } catch {
-      // job file may already be gone
     }
   }
 
@@ -314,17 +246,7 @@ export async function removeBatchJob(ref: BatchJobRef): Promise<RemoveBatchJobRe
     }
   }
 
-  let removedJson = false;
-  if (jobJsonFile) {
-    removedJson = await unlinkIfExists(path.join(jobDir, jobJsonFile));
-  }
-
-  let removedDb = false;
-  if (Object.keys(job).length > 0) {
-    removedDb = await removeApplicationFromDb(job, link);
-  }
-
-  return { removedLink, removedJson, removedPdfs, removedDb };
+  return { removedLink, removedPdfs };
 }
 
 /**
@@ -351,9 +273,7 @@ export async function cleanupBatchJobs(refs: BatchJobRef[]): Promise<RemoveBatch
 
     results.push({
       removedLink,
-      removedJson: false,
       removedPdfs,
-      removedDb: false,
     });
   }
 
