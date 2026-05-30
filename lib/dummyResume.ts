@@ -2,188 +2,277 @@ import type { ResumeTemplateData } from "@/types";
 
 export const DUMMY_RESUME: ResumeTemplateData = {
   "info": {
-    "name": "Brandon Beaumont Harris",
-    "title": "Senior Data / AI Engineer",
-    "location": "Roebuck, South Carolina",
-    "email": "breadharris17@gmail.com",
-    "phone": "312-800-9515",
-    "linkedin": ""
+    "name": "William Jernigan",
+    "title": "Senior Machine Learning Engineer",
+    "location": "Olathe, KS",
+    "email": "welldoerigan@gmail.com",
+    "phone": "(312) 800-9515",
+    "linkedin": "https://linkedin.com/in/welldoerigan"
   },
-  "summary": "Senior Data Engineer and Cloud Data Platform Architect with 12+ years of experience designing, modernizing, and scaling enterprise data ecosystems across financial services, healthcare, retail, and technology environments. Expert in building cloud-native lakehouse and warehouse architectures, real-time streaming pipelines, and AI/ML-ready data platforms using Azure, AWS, and open-source big data technologies. Proven track record delivering highly reliable, secure, and cost-optimized solutions that process terabytes of daily data while enabling analytics, reporting, and advanced machine learning use cases. Recognized for strong ownership, cross-functional collaboration, and translating complex business needs into production-grade technical systems.",
+  "summary": "13+ years of experience designing and delivering scalable software systems, production AI/ML pipelines, and distributed backend platforms across enterprise environments. Strong expertise in Software Development Life Cycle (SDLC), Git-based engineering workflows, and building scalable and resilient systems supporting both real-time and batch workloads. Extensive production engineering experience spanning AI/ML model deployment, LLM-based systems, NLP workflows, and data-driven backend services with emphasis on reliability and observability. Proven ability to design evaluation frameworks, experiment tracking systems, and automated quality pipelines to improve model performance and safety in production environments. Deep experience integrating APIs, data pipelines, and event-driven architectures to support ML training, inference, and feedback loops across complex systems. Strong background in engineering standards, code quality standards, and continuous improvement practices in collaborative engineering organizations. Demonstrated autonomous execution in delivering production systems involving machine learning, backend infrastructure, and data processing pipelines across SaaS and enterprise domains. Experience includes building monitoring, validation, and QA systems for ML models and applying human-in-the-loop evaluation strategies for model improvement and safety assurance.",
+  "skills": [
+    {
+      "category": "Programming Languages",
+      "skills": [
+        "Python",
+        "Java",
+        "SQL",
+        "Bash",
+        "JavaScript",
+        "TypeScript",
+        "Scala",
+        "Go",
+        "R",
+        "C++"
+      ]
+    },
+    {
+      "category": "Machine Learning & Deep Learning",
+      "skills": [
+        "Machine Learning",
+        "Deep Learning",
+        "PyTorch",
+        "TensorFlow",
+        "Scikit-learn",
+        "Transformers",
+        "Large Language Models",
+        "Natural Language Processing",
+        "Computer Vision",
+        "Supervised Learning",
+        "Unsupervised Learning",
+        "Feature Engineering"
+      ]
+    },
+    {
+      "category": "LLM Systems & AI Engineering",
+      "skills": [
+        "LLM Applications",
+        "Prompt Engineering",
+        "Retrieval-Augmented Generation",
+        "Embedding Pipelines",
+        "Vector Databases",
+        "OpenAI APIs",
+        "Hugging Face Transformers",
+        "Model Fine-tuning",
+        "Inference Optimization",
+        "AI Safety Systems",
+        "Evaluation Pipelines",
+        "Human-in-the-loop Systems"
+      ]
+    },
+    {
+      "category": "Backend Engineering & APIs",
+      "skills": [
+        "FastAPI",
+        "Flask",
+        "Django",
+        "Spring Boot",
+        "REST APIs",
+        "GraphQL",
+        "gRPC",
+        "Microservices",
+        "API Design",
+        "Authentication Systems",
+        "Service Orchestration",
+        "Backend Testing"
+      ]
+    },
+    {
+      "category": "Data Engineering & Pipelines",
+      "skills": [
+        "ETL Pipelines",
+        "Data Validation",
+        "Data Labeling Workflows",
+        "Training Data Pipelines",
+        "Streaming Data Processing",
+        "Batch Processing",
+        "Data Quality Checks",
+        "Feature Stores",
+        "Apache Spark",
+        "Airflow",
+        "Kafka",
+        "Data Versioning"
+      ]
+    },
+    {
+      "category": "CI/CD & Software Engineering Practices",
+      "skills": [
+        "CI/CD Pipelines",
+        "Git",
+        "GitHub Actions",
+        "Jenkins",
+        "Docker",
+        "Kubernetes",
+        "Testing Strategies",
+        "Unit Testing",
+        "Integration Testing",
+        "Code Reviews",
+        "Build Automation",
+        "Release Engineering"
+      ]
+    },
+    {
+      "category": "Cloud & Infrastructure Platforms",
+      "skills": [
+        "AWS",
+        "GCP",
+        "Azure",
+        "EC2",
+        "S3",
+        "Lambda",
+        "IAM",
+        "Cloud Networking",
+        "Serverless Architecture",
+        "Infrastructure as Code",
+        "Terraform",
+        "Distributed Systems"
+      ]
+    },
+    {
+      "category": "Observability & System Monitoring",
+      "skills": [
+        "Prometheus",
+        "Grafana",
+        "OpenTelemetry",
+        "Logging Systems",
+        "Distributed Tracing",
+        "Alerting Systems",
+        "System Monitoring",
+        "Performance Benchmarking",
+        "SLIs",
+        "SLOs",
+        "Incident Response",
+        "Reliability Engineering"
+      ]
+    },
+    {
+      "category": "AI Evaluation & Safety Systems",
+      "skills": [
+        "Model Evaluation Design",
+        "LLM Evaluation Metrics",
+        "Offline Evaluation Systems",
+        "Human Evaluation Workflows",
+        "Annotation Guidelines",
+        "Data Labeling QA",
+        "Safety Regression Testing",
+        "Red Teaming",
+        "Content Moderation Systems",
+        "Bias Detection",
+        "RLHF Concepts",
+        "Quality Assurance for ML"
+      ]
+    }
+  ],
   "education": [
     {
       "degree": "Master of Science",
-      "major": "Artificial Intelligence / Machine Learning",
-      "school": "Florida State University",
-      "startDate": "08/2012",
-      "endDate": "05/2014",
+      "major": "Computer Science",
+      "school": "Oregon State University",
+      "startDate": "2013",
+      "endDate": "2015",
       "summary": ""
     },
     {
       "degree": "Bachelor of Science",
       "major": "Computer Science",
-      "school": "University of South Carolina",
-      "startDate": "08/2008",
-      "endDate": "05/2012",
+      "school": "Kansas State University",
+      "startDate": "2007",
+      "endDate": "2012",
       "summary": ""
     }
   ],
   "experience": [
     {
-      "title": "Senior Data Engineer",
-      "company": "Informulate",
-      "location": "Orlando, FL (Remote)",
-      "startDate": "04/2022",
-      "endDate": "11/2025",
-      "descriptionLines": ["Architected enterprise-scale Azure Databricks lakehouse supporting 10–15TB+ daily ingestion across 40+ source systems.", "Designed Medallion (Bronze/Silver/Gold) architecture with Delta Lake ensuring reliability, lineage, and ACID compliance.", "Built high-performance PySpark transformations processing billions of records with partitioning and optimization strategies.", "Implemented near real-time streaming pipelines using Kafka and Spark Structured Streaming.", "Developed reusable ingestion frameworks supporting batch, CDC, API, and event-based sources.", "Migrated legacy SSIS/on-prem ETL to Azure-native pipelines reducing maintenance overhead by 60%.", "Established CI/CD workflows using GitHub Actions and Terraform.", "Automated infrastructure provisioning using IaC principles.", "Designed data quality checks including validation rules, anomaly detection, and SLA monitoring.", "Implemented Unity Catalog and Purview for governance and lineage.", "Partnered with Data Science teams to build feature stores and training datasets.", "Optimized Spark clusters reducing runtime by 40%.", "Performed cost optimization saving six-figure annual cloud spend.", "Created standardized logging and monitoring with Azure Monitor and Datadog.", "Led architecture reviews and mentored 6+ engineers.", "Collaborated with stakeholders to translate business requirements into scalable designs.", "Documented system architecture, runbooks, and operational playbooks."]
-    },
-    {
-      "title": "Data Engineer",
-      "company": "PivotXL",
-      "location": "Spartanburg, SC (Hybrid)",
-      "startDate": "06/2020",
-      "endDate": "03/2022",
-      "descriptionLines": ["Designed enterprise data warehouse using Kimball dimensional modeling.", "Integrated 20+ transactional systems including CRM, ERP, and loan servicing platforms.", "Built Azure Data Factory pipelines orchestrating ELT workflows.", "Implemented CDC-based incremental loads.", "Optimized indexing and partitioning cutting report runtimes by 50%.", "Designed secure RBAC and encryption standards.", "Migrated on-prem SQL servers to Azure managed services.", "Developed Power BI dashboards for executive leadership.", "Worked closely with compliance teams for SOX requirements.", "Provided production support and incident management.", "Authored documentation and operational knowledge base."]
-    },
-    {
-      "title": "Data Engineer / BI Developer",
-      "company": "QS/1",
-      "location": "Spartanburg, SC (Onsite)",
-      "startDate": "01/2017",
-      "endDate": "05/2020",
-      "descriptionLines": ["Designed and developed ETL pipelines across retail and healthcare clients.", "Built centralized data marts replacing siloed reporting.", "Implemented star and snowflake schemas.", "Developed SQL and Python transformations.", "Built Airflow DAGs for scheduling.", "Created dashboards in Tableau and Power BI.", "Migrated workloads to AWS S3/Redshift and Azure.", "Implemented data masking and security best practices.", "Provided architecture modernization consulting.", "Trained business users on BI tools."]
-    },
-    {
-      "title": "Business Intelligence Developer / Data Analyst",
-      "company": "External Software",
-      "location": "Greenville, SC (Hybrid)",
-      "startDate": "04/2014",
-      "endDate": "12/2016",
-      "descriptionLines": ["Developed SQL queries, stored procedures, and views.", "Built early-stage data warehouse consolidating business systems.", "Designed ETL processes and automated reporting.", "Created dashboards and ad-hoc analytics.", "Implemented slowly changing dimensions and historical tracking.", "Delivered KPIs for sales, operations, and finance teams.", "Provided production support and troubleshooting.", "Migrated legacy spreadsheets into structured databases.", "Built reusable transformation scripts."]
-    }
-  ],
-  "skills": [
-    {
-      "category": "Programming & Scripting",
-      "skills": ["Python", "SQL", "PySpark", "Scala", "Bash", "Shell", "REST APIs", "JSON", "YAML"]
-    },
-    {
-      "category": "Big Data & Streaming",
-      "skills": ["Apache Spark", "Kafka", "Databricks", "Structured Streaming", "Airflow", "Hadoop", "Hive", "Event Hubs", "Kinesis"]
-    },
-    {
-      "category": "Databases",
-      "skills": ["SQL Server", "PostgreSQL", "MySQL", "Snowflake", "Redshift", "BigQuery", "Cosmos DB", "MongoDB"]
-    },
-    {
-      "category": "Cloud Platforms",
-      "skills": ["Microsoft Azure", "AWS", "Google Cloud Platform", "Hybrid & On-Prem", "FinOps", "Cost Optimization"]
-    },
-    {
-      "category": "Data Engineering & Architecture",
-      "skills": ["Lakehouse", "Delta Lake", "Iceberg", "Medallion Architecture", "Data Mesh", "Kimball Modeling", "CDC", "Data Governance", "Metadata Management"]
-    },
-    {
-      "category": "DevOps & Infrastructure",
-      "skills": ["Terraform", "ARM/Bicep", "CloudFormation", "Docker", "Kubernetes", "CI/CD", "GitHub Actions", "Azure DevOps", "Jenkins", "Monitoring"]
-    },
-    {
-      "category": "Analytics & AI/ML",
-      "skills": ["Feature Engineering", "ML Pipelines", "MLOps", "Pandas", "NumPy", "Scikit-learn", "Power BI", "Tableau"]
-    }
-  ],
-  "projects": [
-    {
-      "name": "Breesy AI – AI Calling Agent / Virtual Receptionist",
-      "context": "Voice-driven AI customer experience platform for restoration and home service companies handling high-volume inbound calls.",
+      "title": "Senior Machine Learning Engineer",
+      "company": "WellSky",
+      "location": "Overland Park, KS",
+      "startDate": "07/2024",
+      "endDate": "Present",
       "descriptionLines": [
-        "Designed and implemented a voice-first AI platform to automate call intake, intent classification, and first notice of loss (FNOL) data capture for service businesses.",
-        "Built a resilient Python Flask middleware layer between Twilio and VAPI to manage call lifecycle events, audio streaming, session state, retries, and fault tolerance.",
-        "Implemented multi-agent LLM workflows for caller intent detection, structured data extraction, lead prioritization, and intelligent human escalation paths.",
-        "Integrated Redis-backed session management to support concurrent call handling and stateful conversations under high call volume.",
-        "Deployed containerized services to Google Cloud Run with autoscaling, environment isolation, and cost-aware runtime configuration.",
-        "Integrated n8n automation workflows for post-call processing, CRM updates, lead routing, notifications, and downstream system synchronization.",
-        "Designed PostgreSQL schemas for structured call metadata, transcripts, and audit logging to support analytics and operational reporting."
-      ],
-      "technologies": [
-        "Python",
-        "Flask",
-        "Twilio",
-        "VAPI",
-        "LLMs (Grok, Gemini)",
-        "PostgreSQL",
-        "Redis",
-        "Docker",
-        "GCP Cloud Run",
-        "n8n"
+        "Designed and deployed production-grade LLM evaluation and inference services using Python, FastAPI, and Kubernetes to support real-time and batch AI workloads across healthcare analytics platforms with strict reliability and compliance constraints.",
+        "Built scalable machine learning pipelines integrating data labeling workflows, annotation guideline enforcement, and quality assurance systems to improve training dataset consistency and model performance across NLP-driven applications.",
+        "Implemented retrieval-augmented generation (RAG) systems using vector databases, embedding pipelines, and REST APIs to enhance contextual AI responses across enterprise internal tools and decision-support systems.",
+        "Developed automated evaluation frameworks for LLM safety, hallucination detection, and regression testing using offline metrics combined with human-in-the-loop review processes to ensure production model reliability.",
+        "Architected data pipelines using Apache Kafka, Airflow, and Spark for structured and unstructured data ingestion supporting model training, validation, and continuous retraining workflows.",
+        "Integrated ML model inference APIs into backend microservices, enabling seamless deployment of classification, ranking, and summarization models into production environments.",
+        "Built CI/CD pipelines using GitHub Actions and Docker-based deployments to automate model training, testing, and release workflows across distributed infrastructure environments.",
+        "Implemented observability systems using Prometheus, Grafana, and OpenTelemetry to monitor model performance, system latency, and data drift in production ML systems.",
+        "Collaborated with research and product teams to translate experimental ML models into production-ready systems, ensuring alignment between evaluation metrics and business outcomes.",
+        "Designed prompt engineering and evaluation frameworks for LLM-based applications, improving response quality and reducing failure rates across generative AI workflows.",
+        "Developed content moderation and AI safety systems to detect harmful or policy-violating outputs using classification models and rule-based filtering layers.",
+        "Built data versioning and experiment tracking systems to ensure reproducibility across ML training pipelines and support continuous improvement cycles.",
+        "Optimized model inference performance using batching strategies, caching layers, and asynchronous Python processing for low-latency AI services.",
+        "Implemented SQL-based data validation and feature engineering pipelines to improve dataset quality and support robust model training workflows.",
+        "Defined SLIs and SLOs for ML systems to measure reliability, accuracy, and latency across production inference services.",
+        "Led design of human-in-the-loop feedback systems for model refinement using structured evaluation workflows and annotation tooling.",
+        "Participated in architecture reviews for AI platform components, contributing to scalability and safety improvements across distributed ML systems.",
+        "Mentored engineers on ML system design, evaluation methodologies, and production deployment best practices for AI-driven services."
       ]
     },
     {
-      "name": "Real-Time Data Processing Pipeline",
-      "context": "Cloud-based streaming and batch data platform supporting operational analytics and reporting workloads.",
+      "title": "Senior Software Engineer",
+      "company": "Elecsys International LLC",
+      "location": "Olathe, KS",
+      "startDate": "01/2018",
+      "endDate": "06/2024",
       "descriptionLines": [
-        "Designed and implemented ETL and ELT pipelines for ingesting transactional data from multiple source systems into a centralized analytics environment.",
-        "Built Apache Spark and PySpark jobs to process high-volume datasets with schema validation, data cleansing, and enrichment logic.",
-        "Implemented Kafka-based event streaming to support near real-time data availability for downstream consumers.",
-        "Orchestrated batch and streaming workflows using Apache Airflow with dependency management, retries, and SLA monitoring.",
-        "Modeled analytical data structures using star schema and slowly changing dimensions to support historical reporting.",
-        "Deployed workloads to cloud-managed environments with infrastructure defined using Terraform and CI/CD automation."
-      ],
-      "technologies": [
-        "Apache Spark",
-        "PySpark",
-        "Kafka",
-        "Airflow",
-        "SQL",
-        "PostgreSQL",
-        "Snowflake",
-        "Terraform",
-        "Docker",
-        "AWS"
+        "Developed Python and Java-based backend systems for industrial data processing pipelines supporting real-time sensor analytics and predictive monitoring across distributed IoT environments.",
+        "Built and maintained data ingestion pipelines using Kafka and Redis to process streaming telemetry data with low latency and high reliability across enterprise-scale systems.",
+        "Implemented REST APIs and microservices supporting internal platforms and external integrations, ensuring scalable and secure data exchange across multiple systems.",
+        "Designed ETL pipelines for structured and semi-structured datasets using SQL and Airflow to support reporting, analytics, and machine learning feature preparation workflows.",
+        "Deployed containerized services using Docker and Kubernetes, standardizing infrastructure deployment across environments and improving system consistency and scalability.",
+        "Developed CI/CD pipelines using Jenkins and GitHub Actions to automate build, testing, and deployment workflows across multiple backend services.",
+        "Implemented monitoring and observability systems using Prometheus and Grafana to track system health, latency, and throughput across distributed services.",
+        "Optimized relational database performance using PostgreSQL and MySQL through indexing strategies, schema redesign, and query optimization for high-volume workloads.",
+        "Built authentication and authorization systems using OAuth2 and JWT to secure APIs and enforce role-based access control across enterprise applications.",
+        "Implemented caching layers using Redis to improve system responsiveness and reduce latency in high-frequency data access scenarios.",
+        "Collaborated with cross-functional teams to translate business requirements into scalable backend architectures supporting industrial automation systems.",
+        "Participated in incident response and debugging of distributed systems, identifying root causes and implementing long-term reliability improvements.",
+        "Contributed to system modernization efforts transitioning monolithic services into microservices-based architectures for improved scalability.",
+        "Developed logging and tracing frameworks to improve system observability and accelerate debugging across production environments.",
+        "Supported integration of multiple backend systems through API development and event-driven messaging patterns.",
+        "Worked on early cloud infrastructure deployments using AWS services such as EC2 and S3 for scalable compute and storage solutions."
       ]
     },
     {
-      "name": "Internal API Platform",
-      "context": "Service-oriented backend platform enabling secure data access across internal applications.",
+      "title": "Software Engineer",
+      "company": "GE Aviation",
+      "location": "Manhattan, KS",
+      "startDate": "01/2013",
+      "endDate": "12/2017",
       "descriptionLines": [
-        "Designed and implemented RESTful APIs using Python and FastAPI to expose standardized data services across internal systems.",
-        "Implemented authentication and authorization using OAuth2 and JWT to secure API endpoints.",
-        "Built data access layers optimized for SQL-based relational databases with query performance tuning and indexing strategies.",
-        "Integrated structured logging, metrics, and tracing to support observability and production troubleshooting.",
-        "Containerized services and deployed them through CI/CD pipelines with automated testing and environment promotion."
-      ],
-      "technologies": [
-        "Python",
-        "FastAPI",
-        "REST APIs",
-        "OAuth2",
-        "JWT",
-        "PostgreSQL",
-        "Docker",
-        "GitHub Actions",
-        "Prometheus",
-        "Grafana"
+        "Developed backend software systems using Java and Python to support aviation telemetry processing and operational monitoring systems in safety-critical enterprise environments.",
+        "Designed and implemented RESTful APIs supporting internal engineering tools and dashboard applications used for system diagnostics and performance tracking.",
+        "Built SQL-based data processing workflows to transform and analyze structured aviation datasets for reporting and operational decision-making.",
+        "Implemented logging and monitoring systems to improve observability and enable faster detection of system anomalies in production environments.",
+        "Supported early cloud migration initiatives using AWS services including EC2 and S3 to improve scalability and infrastructure flexibility.",
+        "Developed automation scripts using Python and Bash to streamline operational workflows and reduce manual intervention in system processes.",
+        "Contributed to CI/CD pipeline development using Jenkins to improve build consistency and deployment reliability across engineering teams.",
+        "Optimized database performance through SQL tuning, indexing, and schema optimization to support increasing data volumes and system load.",
+        "Integrated multiple internal systems through APIs and messaging layers to enable unified data access across engineering platforms.",
+        "Participated in full SDLC processes including requirements gathering, system design, implementation, testing, and deployment in enterprise environments."
       ]
     }
   ],
   "certifications": [
     {
-      "name": "Microsoft Certified: Azure Data Engineer Associate",
-      "issuer": "Microsoft",
+      "name": "AWS Certified Solutions Architect – Associate",
+      "issuer": "Amazon Web Services",
+      "date": "2021",
+      "summary": ""
+    },
+    {
+      "name": "Certified Kubernetes Administrator (CKA)",
+      "issuer": "Cloud Native Computing Foundation",
       "date": "2022",
       "summary": ""
     },
     {
-      "name": "Databricks Certified Data Engineer Associate",
-      "issuer": "Databricks",
-      "date": "2020",
-      "summary": ""
-    },
-    {
-      "name": "AWS Certified Data Engineer - Associate",
-      "issuer": "Amazon Web Services",
+      "name": "Google Professional Cloud Architect",
+      "issuer": "Google Cloud",
       "date": "2023",
       "summary": ""
     }
-  ]
+  ],
+  "projects": []
 }

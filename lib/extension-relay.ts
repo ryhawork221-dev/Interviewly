@@ -153,21 +153,19 @@ export function buildApplicationQuestionsPrompt(payload: {
       : "(no profile data)";
 
   return [
-    "Answer the following job application questions using the candidate profile and job context below.",
-    "",
-    "## Company",
+    "Company",
     payload.company || "(unknown)",
     "",
-    "## Job title",
+    "Job title",
     payload.title || "(unknown)",
     "",
-    "## Job description",
+    "Job description",
     payload.description || "(none)",
     "",
-    "## Candidate profile",
+    "Profile",
     profileText,
     "",
-    "## Application questions",
+    "Questions",
     payload.questions,
   ].join("\n");
 }

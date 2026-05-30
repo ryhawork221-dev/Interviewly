@@ -380,6 +380,62 @@ function dispatchInputEvents(el: HTMLElement): void {
   el.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function getContentEditableRoot(el: HTMLElement): HTMLElement | null {
+  if (el instanceof HTMLTextAreaElement) return null;
+  const root = el.closest<HTMLElement>("[contenteditable='true']");
+  if (root) return root;
+  return el.isContentEditable ? el : null;
+}
+
+function clearContentEditable(root: HTMLElement): void {
+  root.focus();
+  document.execCommand("selectAll", false);
+  document.execCommand("delete", false);
+}
+
+function pastePlainText(target: HTMLElement, text: string): boolean {
+  try {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.setData("text/plain", text);
+    return target.dispatchEvent(
+      new ClipboardEvent("paste", {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: dataTransfer,
+      })
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** ChatGPT uses a ProseMirror contenteditable; plain textContent collapses newlines. */
+function setContentEditablePrompt(root: HTMLElement, prompt: string): void {
+  clearContentEditable(root);
+
+  if (document.execCommand("insertText", false, prompt)) {
+    dispatchInputEvents(root);
+    return;
+  }
+
+  clearContentEditable(root);
+  if (pastePlainText(root, prompt)) {
+    dispatchInputEvents(root);
+    return;
+  }
+
+  clearContentEditable(root);
+  root.innerHTML = prompt
+    .split("\n")
+    .map((line) => `<p>${line ? escapeHtml(line) : "<br>"}</p>`)
+    .join("");
+  dispatchInputEvents(root);
+}
+
 function setPromptValue(prompt: string): boolean {
   const inputEl = getFirstElement<HTMLElement>(SELECTORS.input);
   if (!inputEl) return false;
@@ -394,9 +450,9 @@ function setPromptValue(prompt: string): boolean {
     return true;
   }
 
-  if (inputEl instanceof HTMLParagraphElement) {
-    inputEl.innerText = prompt;
-    dispatchInputEvents(inputEl);
+  const editableRoot = getContentEditableRoot(inputEl);
+  if (editableRoot) {
+    setContentEditablePrompt(editableRoot, prompt);
     return true;
   }
 
