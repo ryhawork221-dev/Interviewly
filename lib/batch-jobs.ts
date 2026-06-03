@@ -1,5 +1,7 @@
 import { promises as fs } from "fs";
 import path from "path";
+import { ObjectId } from "mongodb";
+import { collections, getDb } from "@/lib/db";
 
 const LINKS_JSON_PATH = process.env.LINKS_JSON_PATH || "data/links.json";
 const JOB_DIR = process.env.IMPORT_PROCESSED_JOB_DIR || "data/job";
@@ -37,6 +39,16 @@ export interface ResolvedBatchJob extends BatchJobSlot {
 export interface RemoveBatchJobResult {
   removedLink: boolean;
   removedPdfs: string[];
+}
+
+export interface RemoveBatchJobApplicationResult {
+  deletedApplicationId: string | null;
+  deletedInterviews: number;
+}
+
+export interface BatchJobDeleteAuth {
+  isAdmin?: boolean;
+  accessibleProfileIds: string[];
 }
 
 function getLinksPath(): string {
@@ -216,37 +228,88 @@ export async function clearNumberedPdfs(batchKey: string, count: number): Promis
   return removed;
 }
 
-/** Remove link and PDF(s) for one batch job. Keeps job JSON in data/job/ and DB applications. */
-export async function removeBatchJob(ref: BatchJobRef): Promise<RemoveBatchJobResult> {
+async function findProfileIdByName(profileName: string): Promise<ObjectId | null> {
+  const want = profileName.trim().toLowerCase();
+  if (!want) return null;
+
+  const db = await getDb();
+  const profiles = await db.collection(collections.profiles).find({}).toArray();
+  for (const doc of profiles) {
+    const name = (doc as { profile?: { info?: { name?: string } } }).profile?.info?.name;
+    if (typeof name === "string" && name.trim().toLowerCase() === want) {
+      return doc._id as ObjectId;
+    }
+  }
+  return null;
+}
+
+function canDeleteApplication(
+  profileId: ObjectId,
+  auth: BatchJobDeleteAuth
+): boolean {
+  if (auth.isAdmin) return true;
+  const id = profileId.toString();
+  return auth.accessibleProfileIds.some((pid) => pid === id);
+}
+
+/** Remove the DB application for one batch job. Keeps link, PDF(s), and job JSON. */
+export async function removeBatchJob(
+  ref: BatchJobRef,
+  auth: BatchJobDeleteAuth
+): Promise<RemoveBatchJobApplicationResult> {
   const { batchKey, profileName, link } = ref;
-  const pdfDir = getPdfBatchDir(batchKey);
+  const found = await findJobJsonForSlot(batchKey, profileName, link);
+  const job = found?.job ?? {};
 
-  let jobJsonFile = ref.jobJsonFile ?? "";
-  if (!jobJsonFile) {
-    const found = await findJobJsonForSlot(batchKey, profileName, link);
-    if (found) {
-      jobJsonFile = found.fileName;
-    }
+  let profileOid: ObjectId | null = null;
+  const profileIdStr = typeof job.profileId === "string" ? job.profileId.trim() : "";
+  if (profileIdStr && ObjectId.isValid(profileIdStr)) {
+    profileOid = new ObjectId(profileIdStr);
+  } else {
+    profileOid = await findProfileIdByName(profileName);
   }
 
-  const removedLink = await removeLinkFromLinksJson(batchKey, profileName, link);
-
-  const removedPdfs: string[] = [];
-  const pdfCandidates = new Set<string>();
-  if (jobJsonFile) {
-    pdfCandidates.add(expectedPdfNameForJobJson(jobJsonFile));
-  }
-  if (ref.pdfRenamedTo) {
-    pdfCandidates.add(ref.pdfRenamedTo);
+  if (!profileOid) {
+    return { deletedApplicationId: null, deletedInterviews: 0 };
   }
 
-  for (const name of pdfCandidates) {
-    if (await unlinkIfExists(path.join(pdfDir, name))) {
-      removedPdfs.push(name);
-    }
+  if (!canDeleteApplication(profileOid, auth)) {
+    throw new Error("You do not have access to delete this application");
   }
 
-  return { removedLink, removedPdfs };
+  const db = await getDb();
+  const appsColl = db.collection(collections.applications);
+  const candidates = await appsColl.find({ associatedProfile: profileOid }).toArray();
+
+  let application = candidates.find((doc) => {
+    const appLink = (doc.associatedJob as { link?: string } | undefined)?.link ?? "";
+    return linksMatch(appLink, link);
+  });
+
+  if (!application && typeof job.company === "string" && job.company.trim()) {
+    const company = job.company.trim().toLowerCase();
+    application = candidates.find((doc) => {
+      const appCompany =
+        (doc.associatedJob as { company?: string } | undefined)?.company?.trim().toLowerCase() ??
+        "";
+      return appCompany === company;
+    });
+  }
+
+  if (!application) {
+    return { deletedApplicationId: null, deletedInterviews: 0 };
+  }
+
+  const applicationId = application._id as ObjectId;
+  const interviewResult = await db
+    .collection(collections.interviews)
+    .deleteMany({ associatedApplication: applicationId });
+  await appsColl.deleteOne({ _id: applicationId });
+
+  return {
+    deletedApplicationId: applicationId.toString(),
+    deletedInterviews: interviewResult.deletedCount ?? 0,
+  };
 }
 
 /**

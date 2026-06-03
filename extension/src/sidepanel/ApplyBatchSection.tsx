@@ -53,8 +53,7 @@ export default function ApplyBatchSection() {
       try {
         const toCleanup =
           cleanupJobs
-            ?.filter((j) => !j.disabled)
-            .map((j) => ({
+            ?.map((j) => ({
               batchKey,
               profileName: j.profileName,
               link: j.link,
@@ -127,11 +126,13 @@ export default function ApplyBatchSection() {
             batchKey,
             profileName: job.profileName,
             link: job.link,
-            jobJsonFile: job.jobJsonFile || undefined,
-            pdfRenamedTo: job.pdfRenamedTo,
           }),
         });
-        const data = (await res.json()) as { success?: boolean; error?: string };
+        const data = (await res.json()) as {
+          success?: boolean;
+          error?: string;
+          deletedApplicationId?: string | null;
+        };
         if (!res.ok || !data.success) {
           throw new Error(data.error ?? "Delete failed");
         }
@@ -146,7 +147,11 @@ export default function ApplyBatchSection() {
           }
           return next;
         });
-        setStatus(`Removed ${job.company || "job"} link & PDF(s)`);
+        setStatus(
+          data.deletedApplicationId
+            ? `Removed ${job.company || "job"} from DB (link, PDF, job JSON kept)`
+            : `No DB application found for ${job.company || "job"} (row disabled)`
+        );
       } catch (e) {
         setError(e instanceof Error ? e.message : "Delete failed");
       } finally {
@@ -217,9 +222,9 @@ export default function ApplyBatchSection() {
         Apply batch (5 jobs)
       </summary>
       <p style={{ margin: "0 0 6px", fontSize: "11px", color: "#71717a" }}>
-        Opens the next 5 links from the latest batch in data/links.json. Delete removes the link and PDF(s) from
-        links.json / data/pdf/ and disables the row (job JSON and DB applications are kept). Opening again removes only
-        1.pdf–5.pdf and those links from links.json, then loads the next 5.
+        Opens the next 5 links from the latest batch in data/links.json. Delete removes the DB application only
+        and disables the row (link, PDF, and job JSON are kept). Opening again removes only 1.pdf–5.pdf and those
+        links from links.json, then loads the next 5.
       </p>
       <div style={{ display: "flex", gap: "6px", marginBottom: "6px" }}>
         <button type="button" className="btn-primary" onClick={handleOpen} disabled={loading} style={{ flex: 1 }}>
@@ -246,7 +251,7 @@ export default function ApplyBatchSection() {
             const isSelected = !job.disabled && selectedIndex === job.index;
             const pdfLabel = job.pdfOriginalName ?? "—";
             const pdfHint = job.disabled
-              ? " (removed)"
+              ? " (DB removed)"
               : job.pdfRenamedTo
                 ? ` → ${job.pdfRenamedTo}`
                 : job.pdfRenameSkippedReason
@@ -307,7 +312,7 @@ export default function ApplyBatchSection() {
                   <button
                     type="button"
                     className="btn-secondary"
-                    title="Remove link and PDF(s); keeps job JSON and DB"
+                    title="Remove DB application; keeps link, PDF(s), and job JSON"
                     disabled={job.disabled || isDeleting || loading}
                     onClick={() => void handleDelete(job)}
                     style={{

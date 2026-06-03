@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { collections, getDb } from "@/lib/db";
 import { cleanupBatchJobs, getLatestBatchJobs, removeBatchJob, type BatchJobRef } from "@/lib/batch-jobs";
+import { ObjectId } from "mongodb";
 
 function mapJob(j: Awaited<ReturnType<typeof getLatestBatchJobs>>["jobs"][number]) {
   return {
@@ -123,13 +125,28 @@ export async function DELETE(request: Request) {
       );
     }
 
-    const result = await removeBatchJob({
-      batchKey,
-      profileName,
-      link,
-      jobJsonFile: body.jobJsonFile,
-      pdfRenamedTo: body.pdfRenamedTo,
-    });
+    const db = await getDb();
+    const user = await db.collection(collections.users).findOne({ email: session.user.email });
+    if (!user) {
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
+    }
+
+    const accessibleProfileIds = ((user as { accessibleProfiles?: ObjectId[] }).accessibleProfiles ??
+      []) as ObjectId[];
+
+    const result = await removeBatchJob(
+      {
+        batchKey,
+        profileName,
+        link,
+        jobJsonFile: body.jobJsonFile,
+        pdfRenamedTo: body.pdfRenamedTo,
+      },
+      {
+        isAdmin: (session.user as { isAdmin?: boolean }).isAdmin,
+        accessibleProfileIds: accessibleProfileIds.map((id) => id.toString()),
+      }
+    );
 
     return NextResponse.json({ success: true, ...result });
   } catch (e) {
