@@ -9,6 +9,7 @@
     "lint": "eslint",
     "seed": "tsx scripts/seed.ts",
     "db:backup": "mongodump --uri=\"mongodb://localhost:27017\" --out=./backup",
+    "db:sync-remote": "tsx scripts/sync-db-to-remote.ts",
     "import-job-json": "tsx scripts/import-job-json.ts"
   },
   "dependencies": {
