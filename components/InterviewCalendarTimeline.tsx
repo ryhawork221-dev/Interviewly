@@ -390,7 +390,7 @@ export function InterviewCalendarTimeline({
   }, [detail]);
 
   return (
-    <div className="w-full rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-700 dark:bg-zinc-950">
+    <div className="w-full rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-700 dark:bg-zinc-950 overflow-hidden">
       <div className="flex items-center gap-1 border-b border-zinc-100 px-2 py-2 dark:border-zinc-800">
         <button
           type="button"
