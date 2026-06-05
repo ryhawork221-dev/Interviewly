@@ -252,6 +252,8 @@ export interface InterviewDetails {
   platform?: InterviewPlatform | string;
   round?: number | string;
   note?: string;
+  /** Markdown notes for this interview (prep, links, agenda). */
+  description?: string;
   /** Set when this snapshot was moved to `interviewHistory` (ISO string). */
   archivedAt?: string;
 }

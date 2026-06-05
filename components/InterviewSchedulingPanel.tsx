@@ -205,6 +205,16 @@ export function InterviewSchedulingPanel({
                 className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
               />
             </label>
+            <label className="block text-sm">
+              <span className="mb-1 block text-zinc-600 dark:text-zinc-400">Description (Markdown)</span>
+              <textarea
+                rows={6}
+                value={iv.description ?? ""}
+                onChange={(e) => patchInterview({ description: e.target.value })}
+                placeholder="Prep notes, links, agenda…"
+                className="w-full rounded-md border border-zinc-300 px-3 py-2 font-mono text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
+              />
+            </label>
           </div>
         </div>
 

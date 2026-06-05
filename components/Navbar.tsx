@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { useCallback, useEffect, useState } from "react";
 import { ConfirmModal } from "@/components/ConfirmModal";
+import { formatNavbarClockLabel } from "@/lib/appTimezone";
 
 const userNavItems = [
   { href: "/dashboard", label: "Dashboard" },
@@ -17,6 +18,14 @@ export function Navbar() {
   const pathname = usePathname();
   const [signOutOpen, setSignOutOpen] = useState(false);
   const [todayInterviewCount, setTodayInterviewCount] = useState(0);
+  const [clockLabel, setClockLabel] = useState(() => formatNavbarClockLabel());
+
+  useEffect(() => {
+    const tick = () => setClockLabel(formatNavbarClockLabel());
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const loadTodayInterviewCount = useCallback(() => {
     fetch("/api/interviews/today-count")
@@ -41,9 +50,18 @@ export function Navbar() {
   return (
     <nav className="fixed top-0 left-0 right-0 z-50 flex h-14 items-center border-b border-zinc-200 bg-white px-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
       <div className="mx-auto flex w-full max-w-7xl items-center justify-between">
-        <Link href="/" className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
-          MINDUNG
-        </Link>
+        <div className="flex min-w-0 items-center gap-8">
+          <Link href="/" className="shrink-0 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+            MINDUNG
+          </Link>
+          <time
+            dateTime={new Date().toISOString()}
+            className="min-w-0 max-w-[min(100%,14rem)] truncate text-[10px] font-medium tabular-nums text-emerald-600 dark:text-emerald-400 sm:max-w-none sm:text-xs"
+            aria-live="off"
+          >
+            {clockLabel}
+          </time>
+        </div>
         <div className="flex items-center gap-1">
           {userNavItems.map((item) => {
             const isActive = pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href + "/"));

@@ -37,7 +37,8 @@ export function interviewHasTrackableContent(iv: InterviewDetails | Record<strin
   const iid = String((iv as InterviewDetails).interviewerId ?? "").trim();
   const who = String((iv as InterviewDetails).who ?? "").trim();
   const n = String((iv as InterviewDetails).note ?? "").trim();
-  return Boolean(d || t || iid || who || n);
+  const desc = String((iv as InterviewDetails).description ?? "").trim();
+  return Boolean(d || t || iid || who || n || desc);
 }
 
 export function shouldArchivePreviousInterviewRound(

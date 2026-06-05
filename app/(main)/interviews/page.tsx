@@ -8,6 +8,7 @@ import {
   type TimelineInterviewRow,
   weekColumnDays,
 } from "@/components/InterviewCalendarTimeline";
+import { InterviewDescriptionSheet } from "@/components/InterviewDescriptionSheet";
 import { JobTitleLink } from "@/components/JobTitleLink";
 import { ProfileNameLink } from "@/components/ProfileNameLink";
 import {
@@ -300,6 +301,7 @@ export default function InterviewsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [interviewerFilter, setInterviewerFilter] = useState("");
   const [timingFilter, setTimingFilter] = useState<InterviewTimingFilter>("both");
+  const [selectedSlotRow, setSelectedSlotRow] = useState<TimelineInterviewRow | null>(null);
   const [calendarView, setCalendarView] = useState<CalendarPanelView>("day");
   const [viewWeekStart, setViewWeekStart] = useState(() =>
     dayKeyToReferenceDate(startOfWeekDayKey(todayDayKey()))
@@ -439,6 +441,31 @@ export default function InterviewsPage() {
     router.push(`/interviews/${interviewDetailSlug(row.associatedApplication, row._id)}`);
   }, [router]);
 
+  const handleSelectSlot = useCallback((row: TimelineInterviewRow) => {
+    setSelectedSlotRow((prev) => (prev?._id === row._id ? null : row));
+  }, []);
+
+  const handleDescriptionSaved = useCallback((interviewId: string, description: string) => {
+    setInterviews((prev) =>
+      prev.map((row) => {
+        if (row._id !== interviewId) return row;
+        const iv = row.interview && typeof row.interview === "object" ? row.interview : {};
+        return {
+          ...row,
+          interview: { ...iv, description },
+        };
+      })
+    );
+    setSelectedSlotRow((prev) =>
+      prev && prev._id === interviewId
+        ? {
+            ...prev,
+            interview: { ...(prev.interview ?? {}), description },
+          }
+        : prev
+    );
+  }, []);
+
   return (
     <div className="mx-auto w-full max-w-[min(1920px,100%)] px-4 py-8 lg:px-8">
       <div className="mb-6">
@@ -493,7 +520,10 @@ export default function InterviewsPage() {
                   type="button"
                   role="tab"
                   aria-selected={calendarView === id}
-                  onClick={() => setCalendarView(id)}
+                  onClick={() => {
+                    setCalendarView(id);
+                    if (id === "month") setSelectedSlotRow(null);
+                  }}
                   className={[
                     "flex h-7 flex-1 items-center justify-center rounded-md px-2 text-xs font-semibold leading-none transition-colors",
                     calendarView === id
@@ -525,6 +555,8 @@ export default function InterviewsPage() {
                 profileDetailLinks={profileDetailLinks}
                 whoLabel={whoLabel}
                 onOpenInterview={openInterviewFromTimeline}
+                selectedSlotId={selectedSlotRow?._id ?? null}
+                onSelectSlot={handleSelectSlot}
               />
             ) : null}
             {calendarView === "day" ? (
@@ -540,6 +572,8 @@ export default function InterviewsPage() {
                 profileDetailLinks={profileDetailLinks}
                 whoLabel={whoLabel}
                 onOpenInterview={openInterviewFromTimeline}
+                selectedSlotId={selectedSlotRow?._id ?? null}
+                onSelectSlot={handleSelectSlot}
               />
             ) : null}
             {selectedDay ? (
@@ -729,6 +763,17 @@ export default function InterviewsPage() {
           </div>
         </div>
       )}
+      {selectedSlotRow ? (
+        <InterviewDescriptionSheet
+          row={selectedSlotRow}
+          profileMap={profileMap}
+          profileDetailLinks={profileDetailLinks}
+          whoLabel={whoLabel}
+          onClose={() => setSelectedSlotRow(null)}
+          onOpenInterview={() => openInterviewFromTimeline(selectedSlotRow)}
+          onSaved={(description) => handleDescriptionSaved(selectedSlotRow._id, description)}
+        />
+      ) : null}
     </div>
   );
 }

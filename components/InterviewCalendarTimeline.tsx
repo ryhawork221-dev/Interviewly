@@ -291,6 +291,8 @@ export function InterviewCalendarTimeline({
   profileDetailLinks,
   whoLabel,
   onOpenInterview,
+  selectedSlotId = null,
+  onSelectSlot,
 }: {
   mode: "week" | "day";
   columnDays: Date[];
@@ -303,6 +305,9 @@ export function InterviewCalendarTimeline({
   profileDetailLinks?: Record<string, string>;
   whoLabel: (iv: InterviewDetails | null | undefined) => string;
   onOpenInterview: (row: TimelineInterviewRow) => void;
+  /** When set, slot clicks open an external panel instead of the inline popover. */
+  selectedSlotId?: string | null;
+  onSelectSlot?: (row: TimelineInterviewRow) => void;
 }) {
   const now = useNowTick(60_000);
   const mounted = useMounted();
@@ -361,16 +366,25 @@ export function InterviewCalendarTimeline({
     onSelectDay(dayKeyToReferenceDate(todayDayKey()));
   };
 
-  const toggleSlotDetail = useCallback((row: TimelineInterviewRow, anchorEl: HTMLElement) => {
-    setDetail((prev) => {
-      if (prev?.row._id === row._id) return null;
-      const rect = anchorEl.getBoundingClientRect();
-      return { row, position: computePopoverPosition(rect) };
-    });
-  }, []);
+  const useExternalSlotDetail = Boolean(onSelectSlot);
+
+  const toggleSlotDetail = useCallback(
+    (row: TimelineInterviewRow, anchorEl: HTMLElement) => {
+      if (onSelectSlot) {
+        onSelectSlot(row);
+        return;
+      }
+      setDetail((prev) => {
+        if (prev?.row._id === row._id) return null;
+        const rect = anchorEl.getBoundingClientRect();
+        return { row, position: computePopoverPosition(rect) };
+      });
+    },
+    [onSelectSlot]
+  );
 
   useEffect(() => {
-    if (!detail) return;
+    if (!detail || useExternalSlotDetail) return;
     const onDocDown = (e: MouseEvent) => {
       const el = e.target as HTMLElement | null;
       if (!el) return;
@@ -387,7 +401,10 @@ export function InterviewCalendarTimeline({
       document.removeEventListener("mousedown", onDocDown);
       window.removeEventListener("keydown", onKey);
     };
-  }, [detail]);
+  }, [detail, useExternalSlotDetail]);
+
+  const slotSelectedClass = (id: string) =>
+    selectedSlotId === id ? "ring-2 ring-blue-500 ring-offset-1 dark:ring-blue-400" : "";
 
   return (
     <div className="w-full rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-700 dark:bg-zinc-950 overflow-hidden">
@@ -555,7 +572,11 @@ export function InterviewCalendarTimeline({
                             key={ev.row._id}
                             type="button"
                             data-interview-slot={ev.row._id}
-                            aria-expanded={detail?.row._id === ev.row._id}
+                            aria-expanded={
+                              useExternalSlotDetail
+                                ? selectedSlotId === ev.row._id
+                                : detail?.row._id === ev.row._id
+                            }
                             aria-haspopup="dialog"
                             aria-label={`Rescheduled: ${headline}`}
                             title={`Rescheduled · ${headline}`}
@@ -563,7 +584,7 @@ export function InterviewCalendarTimeline({
                               e.stopPropagation();
                               toggleSlotDetail(ev.row, e.currentTarget);
                             }}
-                            className={`absolute z-[5] min-h-0 overflow-hidden rounded-md border border-dashed bg-transparent px-0.5 text-left shadow-none hover:z-10 ${rb}`}
+                            className={`absolute z-[5] min-h-0 overflow-hidden rounded-md border border-dashed bg-transparent px-0.5 text-left shadow-none hover:z-10 ${rb} ${slotSelectedClass(ev.row._id)}`}
                             style={slotStyle}
                           >
                             <span className="line-clamp-2 text-[10px] font-semibold leading-tight text-zinc-800 dark:text-zinc-100">
@@ -584,14 +605,18 @@ export function InterviewCalendarTimeline({
                             key={ev.row._id}
                             type="button"
                             data-interview-slot={ev.row._id}
-                            aria-expanded={detail?.row._id === ev.row._id}
+                            aria-expanded={
+                              useExternalSlotDetail
+                                ? selectedSlotId === ev.row._id
+                                : detail?.row._id === ev.row._id
+                            }
                             aria-haspopup="dialog"
                             aria-label={`Canceled: ${headline}`}
                             onClick={(e) => {
                               e.stopPropagation();
                               toggleSlotDetail(ev.row, e.currentTarget);
                             }}
-                            className="absolute z-[5] min-h-0 overflow-hidden rounded-md border border-zinc-500 bg-transparent px-0.5 text-left shadow-none hover:z-10 dark:border-zinc-400"
+                            className={`absolute z-[5] min-h-0 overflow-hidden rounded-md border border-zinc-500 bg-transparent px-0.5 text-left shadow-none hover:z-10 dark:border-zinc-400 ${slotSelectedClass(ev.row._id)}`}
                             style={slotStyle}
                           >
                             <span className="relative z-[1] line-clamp-2 text-[10px] font-semibold leading-tight text-zinc-700 line-through decoration-red-500 decoration dark:text-zinc-200 dark:decoration-red-400">
@@ -611,13 +636,17 @@ export function InterviewCalendarTimeline({
                           key={ev.row._id}
                           type="button"
                           data-interview-slot={ev.row._id}
-                          aria-expanded={detail?.row._id === ev.row._id}
+                          aria-expanded={
+                            useExternalSlotDetail
+                              ? selectedSlotId === ev.row._id
+                              : detail?.row._id === ev.row._id
+                          }
                           aria-haspopup="dialog"
                           onClick={(e) => {
                             e.stopPropagation();
                             toggleSlotDetail(ev.row, e.currentTarget);
                           }}
-                          className={`absolute z-[5] min-h-0 overflow-hidden rounded-md border px-0.5 text-left text-[10px] leading-tight text-white shadow-sm hover:z-10 ${palette}`}
+                          className={`absolute z-[5] min-h-0 overflow-hidden rounded-md border px-0.5 text-left text-[10px] leading-tight text-white shadow-sm hover:z-10 ${palette} ${slotSelectedClass(ev.row._id)}`}
                           style={slotStyle}
                         >
                           <span className="line-clamp-2 font-semibold text-white">{headline}</span>
@@ -646,7 +675,7 @@ export function InterviewCalendarTimeline({
         </div>
       </div>
 
-      {mounted && detail
+      {mounted && detail && !useExternalSlotDetail
         ? createPortal(
             <InterviewSlotDetailPopover
               row={detail.row}
