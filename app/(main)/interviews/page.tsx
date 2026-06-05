@@ -11,8 +11,10 @@ import {
 import { JobTitleLink } from "@/components/JobTitleLink";
 import { ProfileNameLink } from "@/components/ProfileNameLink";
 import {
+  INTERVIEW_TIMING_FILTER_LABELS,
   INTERVIEW_WORKFLOW_LABELS,
   type InterviewDetails,
+  type InterviewTimingFilter,
   type InterviewWorkflowStatus,
 } from "@/types";
 import { applicationStageLabel } from "@/types";
@@ -28,7 +30,10 @@ import {
   todayDayKey,
   toDayKey,
 } from "@/lib/appTimezone";
-import { countsTowardRealInterviewTotal } from "@/lib/interviewMetrics";
+import {
+  interviewInterviewerKey,
+  matchesInterviewTimingFilter,
+} from "@/lib/interviewMetrics";
 
 interface InterviewRow {
   _id: string;
@@ -140,6 +145,12 @@ const WEEKDAY_LABELS = ["S", "M", "T", "W", "T", "F", "S"] as const;
 
 type CalendarPanelView = "month" | "week" | "day";
 
+const interviewToolbarShellClassName =
+  "flex items-center rounded-lg border border-zinc-200 bg-zinc-50/80 p-0.5 dark:border-zinc-700 dark:bg-zinc-800/60";
+
+const interviewToolbarControlClassName =
+  "h-7 rounded-md bg-white px-2 text-xs font-semibold leading-none text-zinc-900 shadow-sm focus:outline-none focus:ring-1 focus:ring-zinc-400 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-zinc-500";
+
 function InterviewMonthCalendar({
   selectedDay,
   onSelectDay,
@@ -207,7 +218,7 @@ function InterviewMonthCalendar({
           </svg>
         </button>
       </div>
-      <div className="px-2 pb-1 pt-2">
+      <div className="px-2 pb-2 pt-2">
         <div className="mb-1 grid grid-cols-7 text-center text-[11px] font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
           {WEEKDAY_LABELS.map((d, i) => (
             <div key={`${d}-${i}`} className="py-1">
@@ -215,7 +226,7 @@ function InterviewMonthCalendar({
             </div>
           ))}
         </div>
-        <div className="grid grid-cols-7 gap-y-0.5 text-center">
+        <div className="grid grid-cols-7 gap-y-1 text-center">
           {days.map((dayKey) => {
             const inMonth = dayKey.startsWith(monthPrefix);
             const count = countsByDayKey.get(dayKey) ?? 0;
@@ -232,8 +243,13 @@ function InterviewMonthCalendar({
                     setVisibleMonthKey(monthStartDayKey(dayKey));
                   }
                 }}
+                aria-label={
+                  count > 0
+                    ? `${formatDayKey(dayKey, { month: "long", day: "numeric", year: "numeric" })}, ${count} interviews`
+                    : formatDayKey(dayKey, { month: "long", day: "numeric", year: "numeric" })
+                }
                 className={[
-                  "relative flex h-9 w-full flex-col items-center justify-center rounded-full text-[13px] transition-colors",
+                  "relative flex h-12 w-full flex-col items-center justify-between rounded-lg px-0.5 pb-1 pt-1 text-[13px] transition-colors",
                   inMonth
                     ? "text-zinc-900 dark:text-zinc-100"
                     : "text-zinc-300 dark:text-zinc-600",
@@ -245,15 +261,20 @@ function InterviewMonthCalendar({
                   !inMonth && !isSelected ? "hover:bg-zinc-50 dark:hover:bg-zinc-800/60" : "",
                 ].join(" ")}
               >
-                <span>{formatDayKey(dayKey, { day: "numeric" })}</span>
-                {count > 0 && (
+                <span className="leading-none">{formatDayKey(dayKey, { day: "numeric" })}</span>
+                {count > 0 ? (
                   <span
                     className={[
-                      "absolute bottom-1 h-1 w-1 rounded-full",
-                      isSelected ? "bg-white" : "bg-blue-600 dark:bg-blue-400",
+                      "flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none",
+                      isSelected
+                        ? "bg-white text-red-600"
+                        : "bg-red-600 text-white",
                     ].join(" ")}
-                    aria-hidden
-                  />
+                  >
+                    {count > 99 ? "99+" : count}
+                  </span>
+                ) : (
+                  <span className="h-4" aria-hidden />
                 )}
               </button>
             );
@@ -277,6 +298,8 @@ export default function InterviewsPage() {
     dayKeyToReferenceDate(todayDayKey())
   );
   const [searchQuery, setSearchQuery] = useState("");
+  const [interviewerFilter, setInterviewerFilter] = useState("");
+  const [timingFilter, setTimingFilter] = useState<InterviewTimingFilter>("both");
   const [calendarView, setCalendarView] = useState<CalendarPanelView>("day");
   const [viewWeekStart, setViewWeekStart] = useState(() =>
     dayKeyToReferenceDate(startOfWeekDayKey(todayDayKey()))
@@ -349,26 +372,38 @@ export default function InterviewsPage() {
     return "—";
   }, [interviewerMap]);
 
+  const listFilteredInterviews = useMemo(() => {
+    return interviews.filter((row) => {
+      if (interviewerFilter) {
+        const key = interviewInterviewerKey(row.interview ?? undefined);
+        if (key !== interviewerFilter) return false;
+      }
+      if (!matchesInterviewTimingFilter(row.interview, timingFilter)) return false;
+      return true;
+    });
+  }, [interviews, interviewerFilter, timingFilter]);
+
   const countsByDayKey = useMemo(() => {
     const m = new Map<string, number>();
-    for (const row of interviews) {
-      if (!countsTowardRealInterviewTotal(row.status)) continue;
+    for (const row of listFilteredInterviews) {
       const k = interviewDayKey(row.interview?.date);
       if (!k) continue;
       m.set(k, (m.get(k) ?? 0) + 1);
     }
     return m;
-  }, [interviews]);
+  }, [listFilteredInterviews]);
 
   const filteredInterviews = useMemo(() => {
-    if (!selectedDay) return interviews;
+    if (!selectedDay) return listFilteredInterviews;
     const selKey = toDayKey(selectedDay);
-    return interviews.filter((row) => interviewDayKey(row.interview?.date) === selKey);
-  }, [interviews, selectedDay]);
+    return listFilteredInterviews.filter(
+      (row) => interviewDayKey(row.interview?.date) === selKey
+    );
+  }, [listFilteredInterviews, selectedDay]);
 
   const tableInterviews = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const base = q ? interviews : filteredInterviews;
+    const base = q ? listFilteredInterviews : filteredInterviews;
     if (!q) return base;
     return base.filter((row) => {
       const iv = row.interview;
@@ -392,7 +427,7 @@ export default function InterviewsPage() {
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [interviews, filteredInterviews, searchQuery, profileMap, whoLabel]);
+  }, [listFilteredInterviews, filteredInterviews, searchQuery, profileMap, whoLabel]);
 
   const weekTimelineDays = useMemo(() => weekColumnDays(viewWeekStart), [viewWeekStart]);
   const dayTimelineDays = useMemo(
@@ -406,10 +441,8 @@ export default function InterviewsPage() {
 
   return (
     <div className="mx-auto w-full max-w-[min(1920px,100%)] px-4 py-8 lg:px-8">
-      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">Interviews</h1>
-          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+      <div className="mb-6">
+        <p className="text-sm text-zinc-500 dark:text-zinc-400">
             Scheduled and later interview stages (not in scheduling). Sorted by interview date, then time, ascending.
             {searchQuery.trim() ? (
               <>
@@ -436,21 +469,6 @@ export default function InterviewsPage() {
               <> Showing all dates.</>
             )}
           </p>
-        </div>
-        <div className="w-full shrink-0 sm:mt-0.5 sm:w-72 sm:max-w-[min(100%,20rem)]">
-          <label htmlFor="interviews-search" className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
-            Search
-          </label>
-          <input
-            id="interviews-search"
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search all interviews…"
-            autoComplete="off"
-            className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 shadow-sm placeholder:text-zinc-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500"
-          />
-        </div>
       </div>
 
       {loading ? (
@@ -459,7 +477,7 @@ export default function InterviewsPage() {
         <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
           <aside className="w-full shrink-0 space-y-3 lg:w-[28rem] lg:max-w-[28rem]">
             <div
-              className="flex rounded-lg border border-zinc-200 bg-zinc-50/80 p-0.5 dark:border-zinc-700 dark:bg-zinc-800/60"
+              className={interviewToolbarShellClassName}
               role="tablist"
               aria-label="Calendar view"
             >
@@ -477,7 +495,7 @@ export default function InterviewsPage() {
                   aria-selected={calendarView === id}
                   onClick={() => setCalendarView(id)}
                   className={[
-                    "flex-1 rounded-md px-2 py-1.5 text-xs font-semibold transition-colors",
+                    "flex h-7 flex-1 items-center justify-center rounded-md px-2 text-xs font-semibold leading-none transition-colors",
                     calendarView === id
                       ? "bg-white text-zinc-900 shadow-sm dark:bg-zinc-900 dark:text-zinc-100"
                       : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100",
@@ -502,7 +520,7 @@ export default function InterviewsPage() {
                 onViewWeekStartChange={setViewWeekStart}
                 selectedDay={selectedDay}
                 onSelectDay={setSelectedDay}
-                interviews={interviews}
+                interviews={listFilteredInterviews}
                 profileMap={profileMap}
                 profileDetailLinks={profileDetailLinks}
                 whoLabel={whoLabel}
@@ -517,7 +535,7 @@ export default function InterviewsPage() {
                 onViewWeekStartChange={setViewWeekStart}
                 selectedDay={selectedDay}
                 onSelectDay={setSelectedDay}
-                interviews={interviews}
+                interviews={listFilteredInterviews}
                 profileMap={profileMap}
                 profileDetailLinks={profileDetailLinks}
                 whoLabel={whoLabel}
@@ -535,7 +553,53 @@ export default function InterviewsPage() {
             ) : null}
           </aside>
 
-          <div className="min-w-0 flex-1 overflow-x-auto rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+          <div className="flex min-w-0 flex-1 flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <div className={interviewToolbarShellClassName}>
+                <select
+                  aria-label="When"
+                  value={timingFilter}
+                  onChange={(e) => setTimingFilter(e.target.value as InterviewTimingFilter)}
+                  className={`${interviewToolbarControlClassName} min-w-[132px] border-0`}
+                >
+                  {(Object.keys(INTERVIEW_TIMING_FILTER_LABELS) as InterviewTimingFilter[]).map(
+                    (k) => (
+                      <option key={k} value={k}>
+                        {INTERVIEW_TIMING_FILTER_LABELS[k]}
+                      </option>
+                    )
+                  )}
+                </select>
+              </div>
+              <div className={interviewToolbarShellClassName}>
+                <select
+                  aria-label="Interviewer"
+                  value={interviewerFilter}
+                  onChange={(e) => setInterviewerFilter(e.target.value)}
+                  className={`${interviewToolbarControlClassName} min-w-[160px] border-0`}
+                >
+                  <option value="">All interviewers</option>
+                  {interviewers.map((p) => (
+                    <option key={p._id} value={p._id}>
+                      {p.name || p._id}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className={`${interviewToolbarShellClassName} min-w-[200px] max-w-md sm:min-w-[13rem]`}>
+                <input
+                  type="search"
+                  aria-label="Search interviews"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search…"
+                  autoComplete="off"
+                  className={`${interviewToolbarControlClassName} w-full border-0 font-normal placeholder:font-normal placeholder:text-zinc-400 dark:placeholder:text-zinc-500`}
+                />
+              </div>
+            </div>
+
+            <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
             <table className="w-full min-w-[1020px] text-left text-sm">
               <thead className="border-b border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800">
                 <tr>
@@ -646,14 +710,22 @@ export default function InterviewsPage() {
                 time on the interview page.
               </p>
             )}
+            {interviews.length > 0 && listFilteredInterviews.length === 0 && (
+              <p className="p-8 text-center text-zinc-500">No interviews match the selected filters.</p>
+            )}
             {interviews.length > 0 &&
+              listFilteredInterviews.length > 0 &&
               !searchQuery.trim() &&
               filteredInterviews.length === 0 && (
                 <p className="p-8 text-center text-zinc-500">No interviews on this date.</p>
               )}
-            {interviews.length > 0 && searchQuery.trim() && tableInterviews.length === 0 && (
-              <p className="p-8 text-center text-zinc-500">No interviews match your search.</p>
-            )}
+            {interviews.length > 0 &&
+              listFilteredInterviews.length > 0 &&
+              searchQuery.trim() &&
+              tableInterviews.length === 0 && (
+                <p className="p-8 text-center text-zinc-500">No interviews match your search.</p>
+              )}
+            </div>
           </div>
         </div>
       )}

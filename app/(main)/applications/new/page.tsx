@@ -203,16 +203,13 @@ export default function NewApplicationPage() {
     <div className="flex h-[calc(100vh-3.5rem)] w-full max-w-full overflow-hidden">
       {/* Left section: form and fields */}
       <section className="flex min-w-0 flex-1 flex-col overflow-y-auto border-r border-zinc-200 bg-zinc-50/50 px-4 py-6 dark:border-zinc-700 dark:bg-zinc-900/50">
-        <div className="mb-4 flex items-center gap-4">
+        <div className="mb-4">
           <Link
             href="/applications"
             className="text-sm text-zinc-600 hover:underline dark:text-zinc-400"
           >
             ← Applications
           </Link>
-          <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">
-            Create application manually
-          </h1>
         </div>
 
         <form onSubmit={handleCreateSubmit} className="flex flex-col gap-4">

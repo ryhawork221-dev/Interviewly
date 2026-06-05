@@ -20,11 +20,12 @@ import {
   type UserAccessFields,
 } from "@/lib/userAccess";
 import {
+  computeDashboardRoundCountsByInterviewer,
+  DASHBOARD_INTERVIEW_ROUND_CAP,
   dashboardInterviewTotalFromWorkflowCounts,
-  mongoCountsTowardDashboardRound,
+  matchesInterviewTimingFilter,
 } from "@/lib/interviewMetrics";
-
-const DASHBOARD_INTERVIEW_ROUND_CAP = 25;
+import type { InterviewTimingFilter } from "@/types";
 
 const STAGE_ORDER_MONGO = [...APPLICATION_STAGES];
 
@@ -52,6 +53,13 @@ export async function GET(request: Request) {
     const fromParam = searchParams.get("from");
     const toParam = searchParams.get("to");
     const period = searchParams.get("period") ?? "month"; // day | week | month | year
+    const interviewerParam = (searchParams.get("interviewer") ?? "").trim();
+    const interviewTimingRaw = searchParams.get("interviewTiming") ?? "both";
+    const interviewTiming: InterviewTimingFilter = (
+      ["both", "past", "upcoming"] as const
+    ).includes(interviewTimingRaw as InterviewTimingFilter)
+      ? (interviewTimingRaw as InterviewTimingFilter)
+      : "both";
 
     const now = new Date();
     let rangeStart: Date;
@@ -154,7 +162,32 @@ export async function GET(request: Request) {
 
     const dashboardWorkflowStatuses = [...DASHBOARD_INTERVIEW_WORKFLOW_STATUSES];
     const interviewerAccessMatch = interviewerKeyAccessMatch(interviewerAccess);
+
+    let timingIdMatch: Document[] = [];
+    if (interviewTiming !== "both") {
+      const scoped = await db
+        .collection(collections.interviews)
+        .aggregate([
+          ...interviewJoinStages,
+          ...interviewProfileMatch,
+          { $project: { _id: 1, interview: 1 } },
+        ])
+        .toArray();
+      const nowMs = Date.now();
+      const ids = scoped
+        .filter((row) =>
+          matchesInterviewTimingFilter(
+            (row as { interview?: { date?: string; time?: string } }).interview,
+            interviewTiming,
+            nowMs
+          )
+        )
+        .map((row) => row._id as ObjectId);
+      timingIdMatch = [{ $match: { _id: { $in: ids } } }];
+    }
+
     const interviewerMetricsPipeline: Document[] = [
+      ...timingIdMatch,
       ...interviewJoinStages,
       ...interviewProfileMatch,
       {
@@ -193,6 +226,7 @@ export async function GET(request: Request) {
         },
       },
       ...(interviewerAccessMatch ? [interviewerAccessMatch] : []),
+      ...(interviewerParam ? [{ $match: { interviewerKey: interviewerParam } }] : []),
       {
         $addFields: {
           groupKey: "$interviewerKey",
@@ -285,19 +319,13 @@ export async function GET(request: Request) {
           ],
           byInterviewerRound: [
             {
-              $group: {
-                _id: {
-                  k: "$groupKey",
-                  app: "$associatedApplication",
-                  r: "$effectiveRound",
-                },
-                eligible: { $max: mongoCountsTowardDashboardRound },
-              },
-            },
-            {
-              $group: {
-                _id: { k: "$_id.k", r: "$_id.r" },
-                count: { $sum: "$eligible" },
+              $project: {
+                groupKey: 1,
+                associatedApplication: 1,
+                status: 1,
+                effectiveRound: 1,
+                rescheduledToInterviewId: 1,
+                interview: 1,
               },
             },
           ],
@@ -438,25 +466,24 @@ export async function GET(request: Request) {
     );
 
     const interviewerRoundRows = interviewerFacet.byInterviewerRound ?? [];
-
-    type RoundAgg = { byRound: Map<number, number>; other: number };
-    const roundByInterviewer = new Map<string, RoundAgg>();
-    for (const row of interviewerRoundRows) {
-      const id = String((row._id as { k?: unknown })?.k ?? "");
-      if (!id) continue;
-      const r = (row._id as { r?: unknown }).r;
-      const c = Number(row.count ?? 0);
-      if (!roundByInterviewer.has(id)) {
-        roundByInterviewer.set(id, { byRound: new Map(), other: 0 });
-      }
-      const entry = roundByInterviewer.get(id)!;
-      if (typeof r === "number" && Number.isFinite(r) && r >= 1) {
-        const ri = Math.min(Math.floor(r), DASHBOARD_INTERVIEW_ROUND_CAP);
-        entry.byRound.set(ri, (entry.byRound.get(ri) ?? 0) + c);
-      } else {
-        entry.other += c;
-      }
-    }
+    const nowMs = Date.now();
+    const roundByInterviewer = computeDashboardRoundCountsByInterviewer(
+      interviewerRoundRows.map((row) => ({
+        groupKey: String((row as { groupKey?: unknown }).groupKey ?? ""),
+        associatedApplication: String(
+          (row as { associatedApplication?: ObjectId }).associatedApplication ?? ""
+        ),
+        status: String((row as { status?: unknown }).status ?? ""),
+        effectiveRound:
+          typeof (row as { effectiveRound?: unknown }).effectiveRound === "number"
+            ? ((row as { effectiveRound: number }).effectiveRound as number)
+            : null,
+        rescheduledToInterviewId: (row as { rescheduledToInterviewId?: unknown })
+          .rescheduledToInterviewId,
+        interview: (row as { interview?: { date?: string; time?: string } }).interview,
+      })),
+      { nowMs, roundCap: DASHBOARD_INTERVIEW_ROUND_CAP }
+    );
 
     let globalMaxRound = 0;
     for (const v of roundByInterviewer.values()) {
@@ -466,14 +493,7 @@ export async function GET(request: Request) {
     }
     globalMaxRound = Math.min(globalMaxRound, DASHBOARD_INTERVIEW_ROUND_CAP);
 
-    const showRoundOtherCol = interviewerRoundRows.some((row) => {
-      const r = (row._id as { r?: unknown }).r;
-      return !(
-        typeof r === "number" &&
-        Number.isFinite(r) &&
-        r >= 1
-      );
-    });
+    const showRoundOtherCol = [...roundByInterviewer.values()].some((v) => v.other > 0);
 
     const interviewerMetrics = (interviewerMetricAggRows as Document[])
       .map((r) => {

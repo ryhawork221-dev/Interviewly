@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
+import { useCallback, useEffect, useState } from "react";
+import { ConfirmModal } from "@/components/ConfirmModal";
 
 const userNavItems = [
   { href: "/dashboard", label: "Dashboard" },
@@ -13,6 +15,29 @@ const userNavItems = [
 
 export function Navbar() {
   const pathname = usePathname();
+  const [signOutOpen, setSignOutOpen] = useState(false);
+  const [todayInterviewCount, setTodayInterviewCount] = useState(0);
+
+  const loadTodayInterviewCount = useCallback(() => {
+    fetch("/api/interviews/today-count")
+      .then((r) => r.json())
+      .then((data: { count?: number }) => {
+        setTodayInterviewCount(typeof data.count === "number" ? data.count : 0);
+      })
+      .catch(() => setTodayInterviewCount(0));
+  }, []);
+
+  useEffect(() => {
+    loadTodayInterviewCount();
+    const onFocus = () => loadTodayInterviewCount();
+    window.addEventListener("focus", onFocus);
+    const intervalId = window.setInterval(loadTodayInterviewCount, 5 * 60 * 1000);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.clearInterval(intervalId);
+    };
+  }, [loadTodayInterviewCount, pathname]);
+
   return (
     <nav className="fixed top-0 left-0 right-0 z-50 flex h-14 items-center border-b border-zinc-200 bg-white px-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
       <div className="mx-auto flex w-full max-w-7xl items-center justify-between">
@@ -22,29 +47,50 @@ export function Navbar() {
         <div className="flex items-center gap-1">
           {userNavItems.map((item) => {
             const isActive = pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href + "/"));
+            const showTodayBadge = item.href === "/interviews" && todayInterviewCount > 0;
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`rounded-md px-3 py-2 text-sm font-medium transition-colors ${
+                className={`relative rounded-md px-3 py-2 text-sm font-medium transition-colors ${
                   isActive
                     ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
                     : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
                 }`}
               >
                 {item.label}
+                {showTodayBadge ? (
+                  <span
+                    className="pointer-events-none absolute -bottom-2 left-1/2 flex h-5 min-w-5 -translate-x-1/2 items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-bold leading-none text-white ring-2 ring-white dark:ring-zinc-900"
+                    aria-label={`${todayInterviewCount} interviews today`}
+                  >
+                    {todayInterviewCount > 99 ? "99+" : todayInterviewCount}
+                  </span>
+                ) : null}
               </Link>
             );
           })}
           <button
             type="button"
-            onClick={() => signOut({ callbackUrl: "/" })}
+            onClick={() => setSignOutOpen(true)}
             className="ml-2 rounded-md px-3 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
           >
             Sign out
           </button>
         </div>
       </div>
+      <ConfirmModal
+        open={signOutOpen}
+        title="Sign out?"
+        message="Are you sure you want to sign out?"
+        confirmLabel="Sign out"
+        cancelLabel="Cancel"
+        onClose={() => setSignOutOpen(false)}
+        onConfirm={() => {
+          setSignOutOpen(false);
+          void signOut({ callbackUrl: "/" });
+        }}
+      />
     </nav>
   );
 }

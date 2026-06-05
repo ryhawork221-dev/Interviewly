@@ -207,6 +207,24 @@ export const DASHBOARD_INTERVIEW_WORKFLOW_STATUSES = [
 export type DashboardInterviewWorkflowStatus =
   (typeof DASHBOARD_INTERVIEW_WORKFLOW_STATUSES)[number];
 
+/** Interview already took place (outcome recorded). Used for round tallies. */
+export const CONDUCTED_INTERVIEW_STATUSES = [
+  "pass",
+  "failed",
+  "waiting_feedback",
+] as const satisfies readonly InterviewWorkflowStatus[];
+
+export type ConductedInterviewStatus = (typeof CONDUCTED_INTERVIEW_STATUSES)[number];
+
+export const INTERVIEW_TIMING_FILTERS = ["both", "past", "upcoming"] as const;
+export type InterviewTimingFilter = (typeof INTERVIEW_TIMING_FILTERS)[number];
+
+export const INTERVIEW_TIMING_FILTER_LABELS: Record<InterviewTimingFilter, string> = {
+  both: "All dates",
+  past: "Past",
+  upcoming: "Upcoming",
+};
+
 export const SCHEDULE_QUEUE_MODES = ["todo", "waiting"] as const;
 export type ScheduleQueueMode = (typeof SCHEDULE_QUEUE_MODES)[number];
 

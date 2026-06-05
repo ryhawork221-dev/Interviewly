@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
+import { useState } from "react";
+import { ConfirmModal } from "@/components/ConfirmModal";
 
 const adminNavItems = [
   { href: "/admin/user-management", label: "User Management" },
@@ -15,6 +17,7 @@ const adminNavItems = [
 
 export function AdminNavbar() {
   const pathname = usePathname();
+  const [signOutOpen, setSignOutOpen] = useState(false);
   return (
     <nav className="fixed top-0 left-0 right-0 z-50 flex h-14 items-center border-b border-red-200 bg-red-50 px-4 shadow-sm dark:border-red-900/50 dark:bg-zinc-900">
       <div className="mx-auto flex w-full max-w-6xl items-center justify-between">
@@ -50,13 +53,25 @@ export function AdminNavbar() {
           </Link>
           <button
             type="button"
-            onClick={() => signOut({ callbackUrl: "/admin" })}
+            onClick={() => setSignOutOpen(true)}
             className="ml-2 rounded-md px-3 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
           >
             Sign out
           </button>
         </div>
       </div>
+      <ConfirmModal
+        open={signOutOpen}
+        title="Sign out?"
+        message="Are you sure you want to sign out?"
+        confirmLabel="Sign out"
+        cancelLabel="Cancel"
+        onClose={() => setSignOutOpen(false)}
+        onConfirm={() => {
+          setSignOutOpen(false);
+          void signOut({ callbackUrl: "/admin" });
+        }}
+      />
     </nav>
   );
 }

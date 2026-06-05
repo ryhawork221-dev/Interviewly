@@ -19,8 +19,10 @@ import {
   APPLICATION_STATUSES,
   APPLICATION_STATUS_LABELS,
   DASHBOARD_INTERVIEW_WORKFLOW_STATUSES,
+  INTERVIEW_TIMING_FILTER_LABELS,
   INTERVIEW_WORKFLOW_LABELS,
   type ApplicationStatus,
+  type InterviewTimingFilter,
 } from "@/types";
 import { ProfileNameLink } from "@/components/ProfileNameLink";
 
@@ -134,9 +136,22 @@ export default function DashboardPage() {
   const [period, setPeriod] = useState("month");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [interviewerFilter, setInterviewerFilter] = useState("");
+  const [timingFilter, setTimingFilter] = useState<InterviewTimingFilter>("both");
+  const [interviewers, setInterviewers] = useState<{ _id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    fetch("/api/interviewers")
+      .then((r) => r.json())
+      .then((data) => {
+        if (Array.isArray(data)) setInterviewers(data);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    setLoading(true);
     const params = new URLSearchParams();
     if (from && to) {
       params.set("from", from);
@@ -144,6 +159,8 @@ export default function DashboardPage() {
     } else {
       params.set("period", period);
     }
+    if (interviewerFilter) params.set("interviewer", interviewerFilter);
+    if (timingFilter !== "both") params.set("interviewTiming", timingFilter);
     fetch(`/api/dashboard/stats?${params}`)
       .then((res) => res.json())
       .then((data) => {
@@ -151,7 +168,7 @@ export default function DashboardPage() {
         setLoading(false);
       })
       .catch(() => setLoading(false));
-  }, [period, from, to]);
+  }, [period, from, to, interviewerFilter, timingFilter]);
 
   if (loading || !stats || sessionStatus === "loading") {
     return (
@@ -193,10 +210,6 @@ export default function DashboardPage() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8">
-      <h1 className="mb-6 text-2xl font-bold text-zinc-900 dark:text-zinc-100">
-        {isAdmin ? "Dashboard" : "Interview performance"}
-      </h1>
-
       {isAdmin ? (
         <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow dark:border-zinc-800 dark:bg-zinc-900">
@@ -230,6 +243,51 @@ export default function DashboardPage() {
         <h2 className="mb-1 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
           Interviews by interviewer
         </h2>
+        <div className="mb-4 flex flex-wrap items-end gap-3">
+          <div>
+            <label
+              htmlFor="dashboard-interviewer"
+              className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400"
+            >
+              Interviewer
+            </label>
+            <select
+              id="dashboard-interviewer"
+              value={interviewerFilter}
+              onChange={(e) => setInterviewerFilter(e.target.value)}
+              className="min-w-[180px] rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
+            >
+              <option value="">All interviewers</option>
+              {interviewers.map((p) => (
+                <option key={p._id} value={p._id}>
+                  {p.name || p._id}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label
+              htmlFor="dashboard-timing"
+              className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400"
+            >
+              When
+            </label>
+            <select
+              id="dashboard-timing"
+              value={timingFilter}
+              onChange={(e) => setTimingFilter(e.target.value as InterviewTimingFilter)}
+              className="min-w-[140px] rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
+            >
+              {(Object.keys(INTERVIEW_TIMING_FILTER_LABELS) as InterviewTimingFilter[]).map(
+                (k) => (
+                  <option key={k} value={k}>
+                    {INTERVIEW_TIMING_FILTER_LABELS[k]}
+                  </option>
+                )
+              )}
+            </select>
+          </div>
+        </div>
         <p className="mb-4 text-sm text-zinc-500 dark:text-zinc-400">
           Only interviews with an assigned interviewer are included (rows still in scheduling without one are omitted).
           Workflow columns use each interview&apos;s status; round columns use <span className="font-medium text-zinc-600 dark:text-zinc-300">interview.round</span>, or{" "}
@@ -237,11 +295,9 @@ export default function DashboardPage() {
           but round is missing (legacy). Assignment is read from <span className="font-medium text-zinc-600 dark:text-zinc-300">interviewerId</span> on the interview details (legacy{" "}
           <span className="font-medium text-zinc-600 dark:text-zinc-300">who</span> if empty).{" "}
           <span className="font-medium text-zinc-600 dark:text-zinc-300">Total</span> is pass + failed + waiting for feedback.
-          Round columns count at most one interview per application per round (a rescheduled slot and its replacement
-          share the same round). Superseded rows with status{" "}
-          <span className="font-medium text-zinc-600 dark:text-zinc-300">Rescheduled</span> or a{" "}
-          <span className="font-medium text-zinc-600 dark:text-zinc-300">rescheduledToInterviewId</span> link are excluded
-          from round counts.
+          Round columns are a funnel: 1st round is conducted interviews at round 1 only; each later round is
+          distinct applications that passed the previous round, plus upcoming or scheduling interviews at that
+          round. Superseded rescheduled rows are excluded. Past/upcoming filters use interview date and time in US Eastern.
         </p>
         <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
           <table className="w-full min-w-[960px] text-left text-sm">
@@ -369,7 +425,7 @@ export default function DashboardPage() {
         ) : null}
         {showIvRoundOther ? (
           <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-            Round &quot;Other&quot; counts interviews with no round number and no date+time yet (or an invalid round value).
+            Round &quot;Other&quot; counts conducted or upcoming interviews with no round number (and no date+time fallback to round 1).
           </p>
         ) : null}
       </section>
