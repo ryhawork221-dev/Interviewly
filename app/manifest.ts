@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "MINDUNG",
-    short_name: "MINDUNG",
+    name: "Interviewly",
+    short_name: "Interviewly",
     description: "Tailored resumes, cover letters, and interview tracking for your job search",
     start_url: "/",
     scope: "/",

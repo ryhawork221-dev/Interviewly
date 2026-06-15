@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "MINDUNG",
+  "name": "Interviewly",
   "version": "1.0.0",
-  "description": "MINDUNG — resumes and job tools from the web app",
+  "description": "Interviewly — resumes and job tools from the web app",
   "permissions": ["storage", "cookies", "tabs", "scripting", "activeTab", "sidePanel", "contextMenus"],
   "host_permissions": ["<all_urls>"],
   "side_panel": {
@@ -10,7 +10,7 @@
   },
   "options_page": "options.html",
   "action": {
-    "default_title": "Open MINDUNG"
+    "default_title": "Open Interviewly"
   },
   "background": {
     "service_worker": "background.js",

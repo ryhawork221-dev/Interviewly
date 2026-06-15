@@ -1,4 +1,4 @@
-/* Mindung PWA — minimal worker so the app meets installability (fetch handler). */
+/* Interviewly PWA — minimal worker so the app meets installability (fetch handler). */
 
 self.addEventListener("install", () => {
   self.skipWaiting();

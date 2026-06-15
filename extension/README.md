@@ -1,6 +1,6 @@
-# MINDUNG Chrome Extension
+# Interviewly Chrome Extension
 
-Chrome side panel extension for MINDUNG. Opens when you click the extension icon.
+Chrome side panel extension for Interviewly. Opens when you click the extension icon.
 
 ## Setup
 

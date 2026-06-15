@@ -15,9 +15,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "MINDUNG",
-  description: "MINDUNG — tailored resumes and cover letters for your job search",
-  applicationName: "MINDUNG",
+  title: "Interviewly",
+  description: "Interviewly — tailored resumes and cover letters for your job search",
+  applicationName: "Interviewly",
   icons: {
     icon: [
       { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
@@ -28,7 +28,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "MINDUNG",
+    title: "Interviewly",
   },
 };
 

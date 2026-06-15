@@ -4,7 +4,7 @@
  * double margins, and missing print media emulation.
  */
 
-const RESUME_PDF_PRINT_CSS = `<style id="mindung-pdf-print">
+const RESUME_PDF_PRINT_CSS = `<style id="interviewly-pdf-print">
 @page {
   size: A4;
   margin: 16mm;
@@ -56,7 +56,7 @@ body {
 
 /** Inject print/PDF overrides into compiled resume HTML. Safe to call multiple times. */
 export function prepareResumeHtmlForPdf(html: string): string {
-  if (html.includes('id="mindung-pdf-print"')) return html;
+  if (html.includes('id="interviewly-pdf-print"')) return html;
   if (html.includes("</head>")) {
     return html.replace("</head>", `${RESUME_PDF_PRINT_CSS}</head>`);
   }

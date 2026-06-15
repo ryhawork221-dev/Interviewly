@@ -52,7 +52,7 @@ export function Navbar() {
       <div className="mx-auto flex w-full max-w-7xl items-center justify-between">
         <div className="flex min-w-0 items-center gap-8">
           <Link href="/" className="shrink-0 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
-            MINDUNG
+            Interviewly
           </Link>
           <time
             dateTime={new Date().toISOString()}

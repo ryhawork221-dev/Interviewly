@@ -36,8 +36,8 @@ type ContentResponse =
     }
   | { ok: false; error: string };
 
-const HIGHLIGHT_CLASS_NEGATIVE = "mindung-highlight-negative";
-const HIGHLIGHT_CLASS_POSITIVE = "mindung-highlight-positive";
+const HIGHLIGHT_CLASS_NEGATIVE = "interviewly-highlight-negative";
+const HIGHLIGHT_CLASS_POSITIVE = "interviewly-highlight-positive";
 
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

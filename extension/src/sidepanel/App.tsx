@@ -1014,7 +1014,7 @@ export default function App() {
   if (!baseUrl || !loggedIn) {
     return (
       <div>
-        <h2 style={{ margin: "0 0 12px", fontSize: "16px" }}>MINDUNG</h2>
+        <h2 style={{ margin: "0 0 12px", fontSize: "16px" }}>Interviewly</h2>
         <label>App URL</label>
         <input
           type="url"
@@ -1045,7 +1045,7 @@ export default function App() {
 
   return (
     <div>
-      <h2 style={{ margin: "0 0 6px", fontSize: "13px" }}>MINDUNG</h2>
+      <h2 style={{ margin: "0 0 6px", fontSize: "13px" }}>Interviewly</h2>
       <p style={{ margin: "0 0 8px", fontSize: "11px", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
         <button type="button" className="link-style" onClick={clearForm}>
           Clear form
