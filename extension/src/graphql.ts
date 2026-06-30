@@ -1,4 +1,5 @@
 import { ApolloClient, HttpLink, InMemoryCache, gql } from "@apollo/client";
+import { createClient as createSSEClient } from "graphql-sse";
 import { getBaseUrl, getSessionCookie } from "./api";
 import type { ResumeData } from "./parseResumeJson";
 
@@ -34,6 +35,26 @@ export const extensionApollo = new ApolloClient({
       Template: { keyFields: ["_id"] },
     },
   }),
+});
+
+/**
+ * GraphQL-over-SSE client for subscriptions (distinct-connections mode, which
+ * graphql-yoga supports natively). The service worker can't rely on the browser
+ * attaching cookies cross-origin, so we inject the session cookie per request
+ * and keep retrying so a listener stays connected.
+ */
+const sseClient = createSSEClient({
+  url: async () => {
+    const baseUrl = await getBaseUrl();
+    return `${baseUrl.replace(/\/$/, "")}/api/graphql`;
+  },
+  fetchFn: (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const cookie = await getSessionCookie();
+    const headers = new Headers(init?.headers);
+    if (cookie) headers.set("Cookie", cookie);
+    return fetch(input, { ...init, headers, credentials: "include" });
+  }) as typeof fetch,
+  retryAttempts: Number.POSITIVE_INFINITY,
 });
 
 export interface ExtensionProfile {
@@ -240,62 +261,79 @@ export interface ApplyBatchApplication {
   title: string;
   link: string;
   originalLink: string;
-  profileId: string;
   profileName: string;
-  description: string;
-  resume: unknown;
 }
 
-function mapApplyBatchApplication(
-  app: Record<string, unknown>,
-  profileNameById: Map<string, string>
-): ApplyBatchApplication {
-  const job = (app.associatedJob ?? {}) as Record<string, unknown>;
-  const profileId = String(app.associatedProfile ?? "");
-  const link = String(job.link ?? "");
+function mapApplyBatchApplication(app: {
+  _id: string;
+  associatedJob?: {
+    company?: string;
+    title?: string;
+    link?: string;
+    originalLink?: string;
+  };
+  resume?: { info?: { name?: string } };
+}): ApplyBatchApplication {
+  const job = app.associatedJob ?? {};
+  const link = job.link ?? "";
   return {
-    applicationId: String(app._id ?? ""),
-    company: String(job.company ?? ""),
-    title: String(job.title ?? ""),
+    applicationId: app._id,
+    company: job.company ?? "",
+    title: job.title ?? "",
     link,
-    originalLink: String(job.originalLink ?? link),
-    profileId,
-    profileName: profileNameById.get(profileId) ?? "Unknown profile",
-    description: String(job.description ?? ""),
-    resume: app.resume ?? null,
+    originalLink: job.originalLink ?? link,
+    profileName: app.resume?.info?.name ?? "",
   };
 }
 
 /** Earliest applying, non-bot applications for the apply-batch panel. */
 export async function gqlApplyBatchApplications(): Promise<ApplyBatchApplication[]> {
-  const [appsRes, profiles] = await Promise.all([
-    extensionApollo.query<{
-      applications: { applications: Record<string, unknown>[] };
-    }>({
-      query: gql`
-        query ApplyBatchApplications {
-          applications(
-            page: 1
-            pageSize: 5
-            status: "applying"
-            bot: false
-            sortBy: "createdAt"
-            sortOrder: "asc"
-          ) {
-            applications
+  const appsRes = await extensionApollo.query<{
+    applications: {
+      applications: {
+        _id: string;
+        associatedJob?: {
+          company?: string;
+          title?: string;
+          link?: string;
+          originalLink?: string;
+        };
+        resume?: { info?: { name?: string } };
+      }[];
+    };
+  }>({
+    query: gql`
+      query ApplyBatchApplications {
+        applications(
+          page: 1
+          pageSize: 5
+          status: applying
+          bot: false
+          sortBy: "createdAt"
+          sortOrder: "asc"
+        ) {
+          applications {
+            _id
+            associatedJob {
+              company
+              title
+              link
+              originalLink
+            }
+            resume {
+              info {
+                name
+              }
+            }
           }
         }
-      `,
-      fetchPolicy: "network-only",
-    }),
-    gqlProfiles(),
-  ]);
+      }
+    `,
+    fetchPolicy: "network-only",
+  });
 
-  const profileNameById = new Map(
-    profiles.map((p) => [p._id, p.profile?.info?.name ?? p._id])
-  );
   const rows = appsRes.data?.applications?.applications ?? [];
-  return rows.map((app) => mapApplyBatchApplication(app, profileNameById));
+  return rows.map(mapApplyBatchApplication);
 }
 
 export async function gqlMarkApplicationApplied(applicationId: string): Promise<void> {
@@ -332,4 +370,155 @@ export async function gqlDeleteApplication(applicationId: string): Promise<void>
   } catch (err) {
     throw new Error(gqlErrorMessage(err, "Delete failed"));
   }
+}
+
+// ---------------------------------------------------------------------------
+// Application Q&A relay (GraphQL subscriptions)
+// ---------------------------------------------------------------------------
+
+export interface RelayJobPrompt {
+  trackId: string;
+  applicationId: string;
+  path: string;
+  company: string;
+  title: string;
+  prompt: string;
+}
+
+export interface RelaySubscriptionHandlers<T> {
+  next: (value: T) => void;
+  error?: (err: unknown) => void;
+  complete?: () => void;
+}
+
+/** Active listening paths the sender can target. */
+export async function gqlListeningPaths(): Promise<string[]> {
+  const res = await extensionApollo.query<{ listeningPaths: string[] }>({
+    query: gql`
+      query ListeningPaths {
+        listeningPaths
+      }
+    `,
+    fetchPolicy: "network-only",
+  });
+  return res.data?.listeningPaths ?? [];
+}
+
+/** The Application QA master prompt (data/Application_QA_Master.md). */
+export async function gqlQaMasterPrompt(): Promise<string> {
+  const res = await extensionApollo.query<{ qaMasterPrompt: string }>({
+    query: gql`
+      query QaMasterPrompt {
+        qaMasterPrompt
+      }
+    `,
+    fetchPolicy: "network-only",
+  });
+  return res.data?.qaMasterPrompt ?? "";
+}
+
+/** Sender: publish questions for an application to a listening path; get a trackId. */
+export async function gqlSendApplicationQuestions(args: {
+  applicationId: string;
+  path: string;
+  questions: string;
+}): Promise<string> {
+  try {
+    const res = await extensionApollo.mutate<{
+      sendApplicationQuestions: { trackId: string };
+    }>({
+      mutation: gql`
+        mutation SendApplicationQuestions($applicationId: ID!, $path: String!, $questions: String!) {
+          sendApplicationQuestions(applicationId: $applicationId, path: $path, questions: $questions) {
+            trackId
+          }
+        }
+      `,
+      variables: args,
+    });
+    const trackId = res.data?.sendApplicationQuestions?.trackId;
+    if (!trackId) throw new Error("No trackId returned");
+    return trackId;
+  } catch (err) {
+    throw new Error(gqlErrorMessage(err, "Send questions failed"));
+  }
+}
+
+/** Listener: publish the ChatGPT answer back to the sender waiting on trackId. */
+export async function gqlSubmitApplicationAnswer(trackId: string, answer: string): Promise<void> {
+  try {
+    const res = await extensionApollo.mutate<{ submitApplicationAnswer: { ok: boolean } }>({
+      mutation: gql`
+        mutation SubmitApplicationAnswer($trackId: ID!, $answer: String!) {
+          submitApplicationAnswer(trackId: $trackId, answer: $answer) {
+            ok
+          }
+        }
+      `,
+      variables: { trackId, answer },
+    });
+    if (!res.data?.submitApplicationAnswer?.ok) throw new Error("Submit answer failed");
+  } catch (err) {
+    throw new Error(gqlErrorMessage(err, "Submit answer failed"));
+  }
+}
+
+/** Listener: stream job prompts published to a path. Returns an unsubscribe fn. */
+export function subscribeJobPrompts(
+  path: string,
+  handlers: RelaySubscriptionHandlers<RelayJobPrompt>
+): () => void {
+  return sseClient.subscribe<{ jobPrompts: RelayJobPrompt }>(
+    {
+      query: `
+        subscription JobPrompts($path: String!) {
+          jobPrompts(path: $path) {
+            trackId
+            applicationId
+            path
+            company
+            title
+            prompt
+          }
+        }
+      `,
+      variables: { path },
+    },
+    {
+      next: (result) => {
+        const job = result.data?.jobPrompts;
+        if (job) handlers.next(job);
+      },
+      error: (err) => handlers.error?.(err),
+      complete: () => handlers.complete?.(),
+    }
+  );
+}
+
+/** Sender: stream the answer for a trackId. Completes after the first answer. */
+export function subscribeApplicationAnswer(
+  trackId: string,
+  handlers: RelaySubscriptionHandlers<string>
+): () => void {
+  return sseClient.subscribe<{ applicationAnswer: { trackId: string; answer: string } }>(
+    {
+      query: `
+        subscription ApplicationAnswer($trackId: ID!) {
+          applicationAnswer(trackId: $trackId) {
+            trackId
+            answer
+          }
+        }
+      `,
+      variables: { trackId },
+    },
+    {
+      next: (result) => {
+        const answer = result.data?.applicationAnswer?.answer;
+        if (answer != null) handlers.next(answer);
+      },
+      error: (err) => handlers.error?.(err),
+      complete: () => handlers.complete?.(),
+    }
+  );
 }

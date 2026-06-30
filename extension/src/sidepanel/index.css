@@ -224,3 +224,52 @@ button:disabled {
   font-weight: 600;
   cursor: pointer;
 }
+
+.inline-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 6px;
+}
+.inline-row input,
+.inline-row select {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.inline-row .btn-primary,
+.inline-row .btn-secondary {
+  width: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.inline-row .btn-icon {
+  padding: 4px 8px;
+  min-width: 32px;
+  font-size: 14px;
+  line-height: 1;
+}
+
+@keyframes relay-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.btn-spinner {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: relay-spin 0.7s linear infinite;
+  vertical-align: -2px;
+  margin-right: 5px;
+}
+.btn-listening {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 108px;
+}

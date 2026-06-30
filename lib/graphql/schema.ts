@@ -12,6 +12,11 @@ import {
   extensionMutationResolvers,
   extensionQueryResolvers,
 } from "./resolvers/extension";
+import {
+  relayMutationResolvers,
+  relayQueryResolvers,
+  relaySubscriptionResolvers,
+} from "./resolvers/relay";
 
 const profiles = buildReadResolvers(COLLECTION_CONFIGS.profiles);
 const templates = buildReadResolvers(COLLECTION_CONFIGS.templates);
@@ -41,6 +46,7 @@ export const schema = createSchema<GraphQLContext>({
       ...interviewQueryResolvers,
       ...dashboardQueryResolvers,
       ...extensionQueryResolvers,
+      ...relayQueryResolvers,
     },
     Mutation: {
       ...entityMutationResolvers,
@@ -48,6 +54,10 @@ export const schema = createSchema<GraphQLContext>({
       ...interviewMutationResolvers,
       ...miscMutationResolvers,
       ...extensionMutationResolvers,
+      ...relayMutationResolvers,
+    },
+    Subscription: {
+      ...relaySubscriptionResolvers,
     },
   },
 });

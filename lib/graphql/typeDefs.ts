@@ -217,6 +217,25 @@ export const typeDefs = /* GraphQL */ `
     resume: JSON!
   }
 
+  type JobPrompt {
+    trackId: ID!
+    applicationId: ID!
+    path: String!
+    company: String!
+    title: String!
+    prompt: String!
+    createdAt: DateTime!
+  }
+
+  type AnswerResult {
+    trackId: ID!
+    answer: String!
+  }
+
+  type SendQuestionsResult {
+    trackId: ID!
+  }
+
   type Query {
     me: Me
 
@@ -261,6 +280,9 @@ export const typeDefs = /* GraphQL */ `
 
     extensionPendingJobJson: ExtensionPendingJobJson!
     extensionCheckApplication(company: String, profileId: ID): ExtensionCheckApplication!
+
+    listeningPaths: [String!]!
+    qaMasterPrompt: String!
   }
 
   type Mutation {
@@ -331,5 +353,13 @@ export const typeDefs = /* GraphQL */ `
 
     extensionImportJobJson(input: ExtensionImportJobJsonInput!): CreateResult!
     extensionStoreJob(input: ExtensionStoreJobInput!): ExtensionStoreJobResult!
+
+    sendApplicationQuestions(applicationId: ID!, path: String!, questions: String!): SendQuestionsResult!
+    submitApplicationAnswer(trackId: ID!, answer: String!): MutationResult!
+  }
+
+  type Subscription {
+    jobPrompts(path: String!): JobPrompt!
+    applicationAnswer(trackId: ID!): AnswerResult!
   }
 `;

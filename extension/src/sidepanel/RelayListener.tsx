@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchWithAuth } from "../api";
-import { buildApplicationQuestionsPrompt } from "../relayPrompt";
+import {
+  gqlQaMasterPrompt,
+  gqlSubmitApplicationAnswer,
+  subscribeJobPrompts,
+  type RelayJobPrompt,
+} from "../graphql";
 
 const LISTENING_KEY = "relayListening";
+const PATH_KEY = "relayListeningPath";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -24,7 +29,7 @@ async function getChatGptTabId(): Promise<number | null> {
 }
 
 async function ensureChatGptTab(): Promise<number> {
-  let tabId = await getChatGptTabId();
+  const tabId = await getChatGptTabId();
   if (tabId != null) return tabId;
   const tab = await chrome.tabs.create({ url: "https://chatgpt.com/" });
   await sleep(3000);
@@ -32,136 +37,195 @@ async function ensureChatGptTab(): Promise<number> {
   return tab.id;
 }
 
-interface RelayMessage {
-  questions?: string;
-  company?: string;
-  title?: string;
-  description?: string;
-  profile?: unknown;
+/** Start a fresh chat seeded with the QA master prompt. */
+async function newChatWithMaster(tabId: number, master: string): Promise<void> {
+  const res = (await sendMessageToTab(tabId, {
+    action: "chatgptNewChat",
+    initialPrompt: master,
+    delayMsAfterCreate: 1500,
+    timeoutMs: 120000,
+  })) as { ok?: boolean; error?: string };
+  if (!res?.ok) throw new Error(res?.error ?? "Failed to seed master prompt");
 }
 
-async function submitRelayMessage(message: RelayMessage): Promise<{ ok: boolean; error?: string }> {
-  const questions = (message.questions ?? "").trim();
-  if (!questions) return { ok: false, error: "Empty questions" };
-
-  const fullPrompt = buildApplicationQuestionsPrompt({
-    company: message.company ?? "",
-    title: message.title ?? "",
-    description: message.description ?? "",
-    profile: message.profile ?? null,
-    questions,
-  });
-
-  const tabId = await ensureChatGptTab();
-  const ping = (await sendMessageToTab(tabId, { action: "chatgptPing" })) as {
-    ok?: boolean;
-    isChatGpt?: boolean;
-  };
-  if (!ping?.ok || !ping.isChatGpt) {
-    return { ok: false, error: "ChatGPT tab not ready" };
-  }
-
-  const submitRes = (await sendMessageToTab(tabId, {
+async function submitPrompt(
+  tabId: number,
+  prompt: string
+): Promise<{ ok?: boolean; code?: string; text?: string; error?: string }> {
+  return (await sendMessageToTab(tabId, {
     action: "chatgptSubmitPrompt",
-    prompt: fullPrompt,
+    prompt,
     delayMsBeforePoll: 2000,
     delayMsAfterDone: 1200,
     timeoutMs: 240000,
-  })) as { ok?: boolean; error?: string };
+  })) as { ok?: boolean; code?: string; text?: string; error?: string };
+}
 
-  return { ok: Boolean(submitRes?.ok), error: submitRes?.error };
+/** Prefer a valid JSON code block (batch mode), otherwise plain assistant text. */
+function extractAnswer(result: { code?: string; text?: string }): { valid: boolean; answer: string } {
+  const code = (result.code ?? "").trim();
+  if (code) {
+    try {
+      JSON.parse(code);
+      return { valid: true, answer: code };
+    } catch {
+      // not JSON — fall back to plain text
+    }
+  }
+  const text = (result.text ?? "").trim();
+  if (text) return { valid: true, answer: text };
+  return { valid: false, answer: "" };
 }
 
 export default function RelayListener() {
   const [listening, setListening] = useState(false);
-  const [status, setStatus] = useState("Off — click Listen to receive application questions");
-  const busyRef = useRef(false);
+  const [path, setPath] = useState("");
+  const [status, setStatus] = useState("Off — enter a path and click Listen");
+
+  const listeningRef = useRef(false);
+  const unsubscribeRef = useRef<null | (() => void)>(null);
+  const masterRef = useRef("");
+  const queueRef = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
-    chrome.storage.local.get([LISTENING_KEY], (data) => {
+    chrome.storage.local.get([LISTENING_KEY, PATH_KEY], (data) => {
+      if (typeof data[PATH_KEY] === "string") setPath(data[PATH_KEY]);
       if (data[LISTENING_KEY] === true) setListening(true);
     });
-    const onStorage = (changes: { [key: string]: chrome.storage.StorageChange }, areaName: string) => {
-      if (areaName !== "local" || changes[LISTENING_KEY] === undefined) return;
-      setListening(changes[LISTENING_KEY].newValue === true);
-    };
-    chrome.storage.onChanged.addListener(onStorage);
-    return () => chrome.storage.onChanged.removeListener(onStorage);
   }, []);
 
-  const toggleListening = useCallback(async () => {
-    const next = !listening;
-    await chrome.storage.local.set({ [LISTENING_KEY]: next });
-    setListening(next);
-    setStatus(next ? "Listening…" : "Off — click Listen to receive application questions");
-  }, [listening]);
+  const handleJob = useCallback(async (job: RelayJobPrompt) => {
+    setStatus(`Answering ${job.company || "job"}…`);
+    try {
+      const tabId = await ensureChatGptTab();
 
-  useEffect(() => {
-    if (!listening) return;
+      let result = await submitPrompt(tabId, job.prompt);
+      if (!result.ok) throw new Error(result.error ?? "ChatGPT submit failed");
+      let { valid, answer } = extractAnswer(result);
 
-    let cancelled = false;
-
-    const tick = async () => {
-      if (cancelled || busyRef.current) return;
-      busyRef.current = true;
-      try {
-        const res = await fetchWithAuth("/api/extension/relay?consume=true");
-        if (!res.ok) return;
-        const data = (await res.json()) as { pending?: boolean; message?: RelayMessage };
-        if (!data.pending || !data.message) return;
-
-        const questions = (data.message.questions ?? "").trim();
-        if (!questions) return;
-
-        setStatus("Submitting to ChatGPT…");
-        const submitRes = await submitRelayMessage(data.message);
-
-        setStatus(
-          submitRes.ok
-            ? `Submitted for ${data.message.company || "job"} — listening…`
-            : `Failed: ${submitRes.error ?? "unknown"} — listening…`
-        );
-      } catch (e) {
-        setStatus(`${e instanceof Error ? e.message : "Relay error"} — listening…`);
-      } finally {
-        busyRef.current = false;
+      if (!valid) {
+        setStatus("Invalid output — retrying in a fresh chat…");
+        await newChatWithMaster(tabId, masterRef.current);
+        result = await submitPrompt(tabId, job.prompt);
+        if (!result.ok) throw new Error(result.error ?? "ChatGPT submit failed");
+        ({ valid, answer } = extractAnswer(result));
       }
+
+      await gqlSubmitApplicationAnswer(job.trackId, valid ? answer : "");
+      setStatus(
+        valid
+          ? `Answered ${job.company || "job"} — listening…`
+          : `No valid answer for ${job.company || "job"} — listening…`
+      );
+    } catch (e) {
+      setStatus(`${e instanceof Error ? e.message : "Answer failed"} — listening…`);
+    }
+  }, []);
+
+  // (Re)subscribe whenever listening turns on. graphql-sse auto-retries the
+  // transport; we also re-subscribe on error/complete so a stray drop while the
+  // panel is open never silently stops the listener.
+  useEffect(() => {
+    listeningRef.current = listening;
+    if (!listening) {
+      unsubscribeRef.current?.();
+      unsubscribeRef.current = null;
+      return;
+    }
+
+    const activePath = path.trim();
+    if (!activePath) return;
+
+    let resubscribeTimer: number | undefined;
+
+    const start = () => {
+      if (!listeningRef.current) return;
+      unsubscribeRef.current?.();
+      unsubscribeRef.current = subscribeJobPrompts(activePath, {
+        next: (job) => {
+          queueRef.current = queueRef.current.then(() => handleJob(job));
+        },
+        error: () => {
+          if (!listeningRef.current) return;
+          setStatus("Connection dropped — reconnecting…");
+          resubscribeTimer = window.setTimeout(start, 2000);
+        },
+        complete: () => {
+          if (!listeningRef.current) return;
+          resubscribeTimer = window.setTimeout(start, 2000);
+        },
+      });
     };
 
-    setStatus("Listening…");
-    const id = window.setInterval(() => void tick(), 2500);
-    void tick();
+    setStatus(`Listening on "${activePath}"…`);
+    start();
+
     return () => {
-      cancelled = true;
-      clearInterval(id);
+      if (resubscribeTimer) clearTimeout(resubscribeTimer);
+      unsubscribeRef.current?.();
+      unsubscribeRef.current = null;
     };
-  }, [listening]);
+  }, [listening, path, handleJob]);
+
+  const toggleListening = useCallback(async () => {
+    if (listening) {
+      await chrome.storage.local.set({ [LISTENING_KEY]: false });
+      setListening(false);
+      setStatus("Off — enter a path and click Listen");
+      return;
+    }
+
+    const activePath = path.trim();
+    if (!activePath) {
+      setStatus("Enter a listening path first.");
+      return;
+    }
+
+    setStatus("Starting — seeding master prompt…");
+    try {
+      const master = await gqlQaMasterPrompt();
+      if (!master.trim()) throw new Error("Master prompt is empty");
+      masterRef.current = master;
+
+      const tabId = await ensureChatGptTab();
+      await newChatWithMaster(tabId, master);
+
+      await chrome.storage.local.set({ [LISTENING_KEY]: true, [PATH_KEY]: activePath });
+      setListening(true);
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : "Failed to start listening");
+    }
+  }, [listening, path]);
 
   return (
     <div style={{ marginTop: "8px", borderTop: "1px solid #e4e4e7", paddingTop: "8px" }}>
-      <div style={{ display: "flex", gap: "6px", alignItems: "center", marginBottom: "6px" }}>
+      <div className="inline-row" style={{ marginTop: 0 }}>
+        <input
+          type="text"
+          value={path}
+          onChange={(e) => setPath(e.target.value)}
+          placeholder="Listening path"
+          disabled={listening}
+        />
         <button
           type="button"
-          className={listening ? "btn-primary" : "btn-secondary"}
+          className={`${listening ? "btn-primary btn-listening" : "btn-secondary"}`}
           onClick={() => void toggleListening()}
-          style={{ flex: 1 }}
+          title={listening ? "Click to stop listening" : "Start listening"}
         >
-          {listening ? "Stop listening" : "Listen"}
+          {listening ? (
+            <>
+              <span className="btn-spinner" aria-hidden />
+              Listening…
+            </>
+          ) : (
+            "Listen"
+          )}
         </button>
-        <span
-          style={{
-            fontSize: "10px",
-            fontWeight: 600,
-            color: listening ? "#16a34a" : "#71717a",
-            whiteSpace: "nowrap",
-          }}
-        >
-          {listening ? "● ON" : "○ OFF"}
-        </span>
       </div>
-      <p style={{ margin: 0, fontSize: "11px", color: "#52525b" }}>
-        Enable in your <strong>ChatGPT Chrome profile</strong>. When the apply profile sends questions, this extension
-        receives company, title, description, profile, and questions, then submits them to ChatGPT.
+      <p style={{ margin: "6px 0 0", fontSize: "11px", color: "#52525b" }}>
+        Enable in your <strong>ChatGPT Chrome profile</strong>. Listening seeds a new chat with the
+        master prompt, then answers each job sent to this path and returns the result to the sender.
       </p>
       <p style={{ margin: "6px 0 0", fontSize: "11px", color: listening ? "#2563eb" : "#71717a" }}>{status}</p>
     </div>

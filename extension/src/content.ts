@@ -27,6 +27,7 @@ type ContentResponse =
       selection?: string;
       isChatGpt?: boolean;
       code?: string;
+      text?: string;
       negativeCount?: number;
       positiveCount?: number;
       company?: string;
@@ -529,6 +530,19 @@ function getLastArticleCode(): string {
   return (lastCodeBlock?.textContent ?? "").trim();
 }
 
+/** Plain-text of the most recent assistant message (SINGLE QUESTION MODE output). */
+function getLastAssistantText(): string {
+  const messages = document.querySelectorAll('[data-message-author-role="assistant"]');
+  const last = messages[messages.length - 1] as HTMLElement | undefined;
+  if (last) return (last.innerText ?? "").trim();
+
+  const articles = document.querySelectorAll("article").length
+    ? document.querySelectorAll("article")
+    : document.querySelectorAll("section");
+  const lastArticle = articles[articles.length - 1] as HTMLElement | undefined;
+  return (lastArticle?.innerText ?? "").trim();
+}
+
 async function createNewChat(initialPrompt?: string, timeoutMs = 60000, delayMsAfterCreate = 1500): Promise<void> {
   document.dispatchEvent(
     new KeyboardEvent("keydown", {
@@ -561,12 +575,12 @@ async function createNewChat(initialPrompt?: string, timeoutMs = 60000, delayMsA
   }
 }
 
-async function submitPromptAndGetCode(
+async function submitPromptAndGetResult(
   prompt: string,
   timeoutMs = 180000,
   delayMsBeforePoll = 2000,
   delayMsAfterDone = 1200
-): Promise<string> {
+): Promise<{ code: string; text: string }> {
   const hasInput = await waitUntil(() => Boolean(getFirstElement(SELECTORS.input)), {
     timeoutMs,
     intervalMs: 250,
@@ -591,7 +605,7 @@ async function submitPromptAndGetCode(
   if (!finished) throw new Error("Timed out waiting for response to finish.");
 
   await sleep(delayMsAfterDone);
-  return getLastArticleCode();
+  return { code: getLastArticleCode(), text: getLastAssistantText() };
 }
 
 chrome.runtime.onMessage.addListener((msg: ContentMessage, _sender, sendResponse: (response: ContentResponse) => void) => {
@@ -671,13 +685,13 @@ chrome.runtime.onMessage.addListener((msg: ContentMessage, _sender, sendResponse
         sendResponse({ ok: false, error: "Prompt is empty." });
         return;
       }
-      const code = await submitPromptAndGetCode(
+      const { code, text } = await submitPromptAndGetResult(
         msg.prompt,
         msg.timeoutMs,
         msg.delayMsBeforePoll,
         msg.delayMsAfterDone
       );
-      sendResponse({ ok: true, code });
+      sendResponse({ ok: true, code, text });
       return;
     }
 

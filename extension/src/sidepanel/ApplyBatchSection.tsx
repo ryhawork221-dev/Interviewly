@@ -1,9 +1,12 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchWithAuth } from "../api";
 import {
   gqlApplyBatchApplications,
   gqlDeleteApplication,
+  gqlListeningPaths,
   gqlMarkApplicationApplied,
+  gqlSendApplicationQuestions,
+  subscribeApplicationAnswer,
   type ApplyBatchApplication,
 } from "../graphql";
 import RelayListener from "./RelayListener";
@@ -16,7 +19,52 @@ export default function ApplyBatchSection() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
+  const [canStop, setCanStop] = useState(false);
   const [actingId, setActingId] = useState<string | null>(null);
+
+  const [paths, setPaths] = useState<string[]>(["Select target"]);
+  const [targetPath, setTargetPath] = useState("");
+  const [answer, setAnswer] = useState("");
+  const answerUnsubRef = useRef<null | (() => void)>(null);
+  const stopTimerRef = useRef<number | null>(null);
+
+  const clearStopTimer = useCallback(() => {
+    if (stopTimerRef.current != null) {
+      clearTimeout(stopTimerRef.current);
+      stopTimerRef.current = null;
+    }
+  }, []);
+
+  const resetSendState = useCallback(() => {
+    clearStopTimer();
+    setSending(false);
+    setCanStop(false);
+  }, [clearStopTimer]);
+
+  const handleStopSend = useCallback(() => {
+    answerUnsubRef.current?.();
+    answerUnsubRef.current = null;
+    resetSendState();
+    setStatus("Cancelled");
+  }, [resetSendState]);
+
+  const refreshPaths = useCallback(async () => {
+    try {
+      const list = await gqlListeningPaths();
+      setPaths(["Select target", ...list]);
+      setTargetPath((prev) => (prev && list.includes(prev) ? prev : list[0] ?? ""));
+    } catch {
+      setPaths([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshPaths();
+    return () => {
+      answerUnsubRef.current?.();
+      clearStopTimer();
+    };
+  }, [refreshPaths, clearStopTimer]);
 
   const selectFirst = useCallback((list: ApplyBatchApplication[]) => {
     setSelectedId(list[0]?.applicationId ?? null);
@@ -132,38 +180,51 @@ export default function ApplyBatchSection() {
       setError("Select a job first.");
       return;
     }
+    const path = targetPath.trim();
+    if (!path) {
+      setError("Select a target listening path.");
+      return;
+    }
 
+    answerUnsubRef.current?.();
+    answerUnsubRef.current = null;
+    clearStopTimer();
     setSending(true);
+    setCanStop(false);
     setError("");
-    setStatus("Sending to listening profile…");
+    setAnswer("");
+    setStatus(`Sending to "${path}"…`);
+    stopTimerRef.current = window.setTimeout(() => setCanStop(true), 3000);
     try {
-      const res = await fetchWithAuth("/api/extension/relay", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          questions: text,
-          company: selected.company,
-          title: selected.title,
-          description: selected.description,
-          profile: selected.resume,
-          link: selected.originalLink || selected.link,
-        }),
+      const trackId = await gqlSendApplicationQuestions({
+        applicationId: selected.applicationId,
+        path,
+        questions: text,
       });
-      const data = (await res.json()) as { success?: boolean; error?: string };
-      if (!res.ok || !data.success) {
-        throw new Error(data.error ?? "Relay failed");
-      }
-      setQuestions("");
-      setStatus(
-        `Sent for ${selected.company || "job"} — enable Listen in the ChatGPT profile to submit`
-      );
+
+      setStatus(`Waiting for answer from "${path}"…`);
+      answerUnsubRef.current = subscribeApplicationAnswer(trackId, {
+        next: (received) => {
+          setAnswer(received);
+          setStatus(`Answer received for ${selected.company || "job"}`);
+          resetSendState();
+          answerUnsubRef.current?.();
+          answerUnsubRef.current = null;
+        },
+        error: (e) => {
+          setError(e instanceof Error ? e.message : "Subscription error");
+          setStatus("");
+          resetSendState();
+          answerUnsubRef.current?.();
+          answerUnsubRef.current = null;
+        },
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Send failed");
       setStatus("");
-    } finally {
-      setSending(false);
+      resetSendState();
     }
-  }, [questions, jobs, selectedId]);
+  }, [questions, jobs, selectedId, targetPath, clearStopTimer, resetSendState]);
 
   return (
     <details open style={{ marginTop: "10px", borderTop: "1px solid #e4e4e7", paddingTop: "8px" }}>
@@ -266,21 +327,52 @@ export default function ApplyBatchSection() {
         placeholder="Paste application questions here…"
         rows={4}
       />
-      <button
-        type="button"
-        className="btn-primary"
-        onClick={() => void handleSendQuestions()}
-        disabled={sending || !questions.trim() || jobs.length === 0}
-        style={{ marginTop: "6px" }}
-      >
-        {sending ? "Sending…" : "Send questions"}
-      </button>
+      <div className="inline-row">
+        <select
+          value={targetPath}
+          onChange={(e) => setTargetPath(e.target.value)}
+          disabled={sending || paths.length === 0}
+        >
+          {paths.map((p) => (
+            <option key={p} value={p === "Select target" ? "" : p}>
+              {p}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="btn-secondary btn-icon"
+          title="Refresh listening paths"
+          onClick={() => void refreshPaths()}
+          disabled={sending}
+        >
+          ↻
+        </button>
+        <button
+          type="button"
+          className={sending && canStop ? "btn-secondary" : "btn-primary"}
+          onClick={() => (sending && canStop ? handleStopSend() : void handleSendQuestions())}
+          disabled={
+            sending
+              ? !canStop
+              : !questions.trim() || jobs.length === 0 || !targetPath
+          }
+        >
+          {sending ? (canStop ? "Stop" : "Sending…") : "Send questions"}
+        </button>
+      </div>
       {status && (
         <p style={{ margin: "6px 0 0", fontSize: "11px", color: "#3f3f46", wordBreak: "break-word" }}>
           {status}
         </p>
       )}
       {error && <p className="error">{error}</p>}
+      {answer && (
+        <div style={{ marginTop: "8px" }}>
+          <label>Answer</label>
+          <textarea readOnly value={answer} rows={6} style={{ width: "100%", fontSize: "11px" }} />
+        </div>
+      )}
       <RelayListener />
     </details>
   );
