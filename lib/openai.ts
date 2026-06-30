@@ -15,13 +15,7 @@ export async function generateResumeContent(
   profile: ProfileData,
   job: AssociatedJob,
   systemPrompt: string
-): Promise<{
-  resume: ResumeData;
-  coverLetter: string;
-  interestStatement: string;
-  fullPrompt: string;
-  rawResponse: string;
-}> {
+): Promise<{ resume: ResumeData }> {
   const userContent = `
 Profile data:
 ${JSON.stringify(profile, null, 2)}
@@ -33,8 +27,6 @@ Job:
 - Description: ${job.description}
 - Link: ${job.link}
 `;
-
-  const fullPrompt = `[System]\n${systemPrompt}\n\n[User]\n${userContent}`;
 
   const openai = getOpenAI();
   const response = await openai.chat.completions.create({
@@ -49,18 +41,11 @@ Job:
 
   const raw = response.choices[0]?.message?.content;
   if (!raw) throw new Error("No content from OpenAI");
-  const parsed = JSON.parse(raw) as {
-    resume: ResumeData;
-    coverLetter: string;
-    interestStatement: string;
-  };
-  return {
-    resume: parsed.resume,
-    coverLetter: parsed.coverLetter ?? "",
-    interestStatement: parsed.interestStatement ?? "",
-    fullPrompt,
-    rawResponse: raw,
-  };
+  const parsed = JSON.parse(raw) as { resume: ResumeData };
+  if (!parsed.resume || typeof parsed.resume !== "object") {
+    throw new Error("OpenAI response missing resume object");
+  }
+  return { resume: parsed.resume };
 }
 
 const CANDIDATE_QA_SYSTEM = `You are answering interview or application questions as the candidate, based only on the provided resume and job context. Be concise, professional, and truthful. Do not invent information not present in the resume. If the resume does not contain enough to answer something, say so briefly. The user may send a single question or a batch of questions; answer all of them in one reply, keeping the same order and structure (e.g. number or separate paragraphs) so it is clear which answer goes with which question.`;

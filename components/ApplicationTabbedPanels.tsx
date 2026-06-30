@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from "react";
 import { ResumePreview } from "@/components/ResumePreview";
-import { downloadTextAsPdf } from "@/lib/pdf";
 import { downloadResumeAsDocx } from "@/lib/docx";
 import { buildCluelyApplicationPrompt } from "@/lib/cluelyPrompt";
 import { resumeDataToPlainText } from "@/lib/resumePlainText";
@@ -10,13 +9,7 @@ import { downloadTextFile, sanitizeFilenamePart } from "@/lib/downloadTextFile";
 import type { ResumeTemplateData } from "@/types";
 import type { ApplicationDetailModel, ResumeTemplateOption } from "@/components/applicationDetailTypes";
 
-export type ApplicationContentTab =
-  | "resume"
-  | "jd"
-  | "coverLetter"
-  | "interest"
-  | "prompt"
-  | "response";
+export type ApplicationContentTab = "resume" | "jd" | "prompt";
 
 interface ApplicationTabbedPanelsProps {
   application: ApplicationDetailModel;
@@ -39,7 +32,6 @@ export function ApplicationTabbedPanels({
 }: ApplicationTabbedPanelsProps) {
   const [downloadError, setDownloadError] = useState("");
   const [cluelyCopyState, setCluelyCopyState] = useState<"idle" | "copied" | "error">("idle");
-  const [genCopyState, setGenCopyState] = useState<"idle" | "copied" | "error">("idle");
 
   const selectedTemplate = templates.find((t) => t._id === selectedTemplateId);
   const cluelyPromptText = useMemo(() => {
@@ -145,45 +137,13 @@ export function ApplicationTabbedPanels({
     }
   };
 
-  const handleCopyGenerationPrompt = async () => {
-    if (!application.generationPrompt) return;
-    try {
-      await navigator.clipboard.writeText(application.generationPrompt);
-      setGenCopyState("copied");
-      setTimeout(() => setGenCopyState("idle"), 2000);
-    } catch {
-      setGenCopyState("error");
-      setTimeout(() => setGenCopyState("idle"), 2500);
-    }
-  };
-
-  const handleDownloadCoverLetterPdf = async () => {
-    setDownloadError("");
-    try {
-      await downloadTextAsPdf(
-        application.coverLetter,
-        `cover-letter-${application.associatedJob?.company ?? "cover"}.pdf`
-      );
-    } catch (e) {
-      setDownloadError(e instanceof Error ? e.message : "PDF download failed");
-    }
-  };
-
-  const tabs = (["resume", "jd", "coverLetter", "interest", "prompt", "response"] as const).map((tab) => ({
-    id: tab,
-    label:
-      tab === "resume"
-        ? "Resume"
-        : tab === "jd"
-          ? "JD"
-          : tab === "coverLetter"
-            ? "Cover Letter"
-            : tab === "interest"
-              ? "Interest Statement"
-              : tab === "prompt"
-                ? "Prompt"
-                : "Response",
-  }));
+  const tabs = (
+    [
+      { id: "resume" as const, label: "Resume" },
+      { id: "jd" as const, label: "JD" },
+      { id: "prompt" as const, label: "Cluely Prompt" },
+    ] as const
+  );
 
   return (
     <div className="rounded-lg border border-zinc-200 bg-white shadow dark:border-zinc-800 dark:bg-zinc-900">
@@ -272,90 +232,27 @@ export function ApplicationTabbedPanels({
             </div>
           </>
         )}
-        {activeTab === "coverLetter" && (
-          <>
-            <div className="mb-2">
+        {activeTab === "prompt" && (
+          <div className="rounded border border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800">
+            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-zinc-200 px-3 py-2 dark:border-zinc-700">
+              <div>
+                <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300">Cluely interview prompt</p>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  Master prompt through job description header, this job&apos;s JD, resume header, then plain-text
+                  resume (same structure as{" "}
+                  <code className="rounded bg-zinc-200 px-1 dark:bg-zinc-700">data/cluely.md</code>)
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={handleDownloadCoverLetterPdf}
-                className="rounded bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+                onClick={handleCopyCluelyPrompt}
+                className="shrink-0 rounded bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
               >
-                Download PDF
+                {cluelyCopyState === "copied" ? "Copied" : cluelyCopyState === "error" ? "Copy failed" : "Copy"}
               </button>
             </div>
-            <div className="whitespace-pre-wrap rounded border border-zinc-200 bg-zinc-50 p-4 font-sans text-sm dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100">
-              {application.coverLetter || "No cover letter."}
-            </div>
-          </>
-        )}
-        {activeTab === "interest" && (
-          <div className="whitespace-pre-wrap rounded border border-zinc-200 bg-zinc-50 p-4 font-sans text-sm dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100">
-            {application.interestStatement || "No interest statement."}
-          </div>
-        )}
-        {activeTab === "prompt" && (
-          <div className="space-y-6">
-            <div className="rounded border border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800">
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-zinc-200 px-3 py-2 dark:border-zinc-700">
-                <div>
-                  <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300">Cluely interview prompt</p>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Master prompt through job description header, this job&apos;s JD, resume header, then plain-text
-                    resume (same structure as{" "}
-                    <code className="rounded bg-zinc-200 px-1 dark:bg-zinc-700">data/cluely.md</code>)
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleCopyCluelyPrompt}
-                  className="shrink-0 rounded bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
-                >
-                  {cluelyCopyState === "copied" ? "Copied" : cluelyCopyState === "error" ? "Copy failed" : "Copy"}
-                </button>
-              </div>
-              <pre className="max-h-[50vh] overflow-auto whitespace-pre-wrap p-4 font-mono text-xs text-zinc-800 dark:text-zinc-200">
-                {cluelyPromptText}
-              </pre>
-            </div>
-            <div className="rounded border border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800">
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-zinc-200 px-3 py-2 dark:border-zinc-700">
-                <div>
-                  <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300">Resume generation prompt</p>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Full prompt stored when this application was generated (system + user)
-                  </p>
-                </div>
-                {application.generationPrompt ? (
-                  <button
-                    type="button"
-                    onClick={handleCopyGenerationPrompt}
-                    className="shrink-0 rounded border border-zinc-300 px-3 py-1.5 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-600 dark:hover:bg-zinc-800"
-                  >
-                    {genCopyState === "copied" ? "Copied" : genCopyState === "error" ? "Copy failed" : "Copy"}
-                  </button>
-                ) : null}
-              </div>
-              <pre className="max-h-[40vh] overflow-auto whitespace-pre-wrap p-4 font-mono text-xs text-zinc-800 dark:text-zinc-200">
-                {application.generationPrompt ?? "Not available (application was created before this feature)."}
-              </pre>
-            </div>
-          </div>
-        )}
-        {activeTab === "response" && (
-          <div className="rounded border border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800">
-            <p className="border-b border-zinc-200 px-3 py-2 text-xs font-medium text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
-              Raw AI response (JSON)
-            </p>
-            <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap p-4 font-mono text-xs text-zinc-800 dark:text-zinc-200">
-              {application.generationResponse
-                ? (() => {
-                    try {
-                      return JSON.stringify(JSON.parse(application.generationResponse), null, 2);
-                    } catch {
-                      return application.generationResponse;
-                    }
-                  })()
-                : "Not available (application was created before this feature)."}
+            <pre className="max-h-[70vh] overflow-auto whitespace-pre-wrap p-4 font-mono text-xs text-zinc-800 dark:text-zinc-200">
+              {cluelyPromptText}
             </pre>
           </div>
         )}

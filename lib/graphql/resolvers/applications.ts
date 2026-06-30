@@ -205,8 +205,6 @@ export const applicationMutationResolvers = {
         associatedProfile: profileOid,
         associatedJob: job,
         resume,
-        coverLetter: "",
-        interestStatement: "",
         status: normalizeStatus(status) ?? DEFAULT_APPLICATION_STATUS,
         bot: bot === true,
         createdAt: now,

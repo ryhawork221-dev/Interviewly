@@ -18,9 +18,79 @@ export const apolloClient = new ApolloClient({
       Prompt: { keyFields: ["_id"] },
       Interviewer: { keyFields: ["_id"] },
       User: { keyFields: ["_id"] },
+      Application: { keyFields: ["_id"] },
     },
   }),
 });
+
+const APPLICATION_FIELDS = `
+  _id
+  associatedProfile
+  associatedJob {
+    company
+    aboutCompany
+    title
+    description
+    link
+    originalLink
+  }
+  resume {
+    info {
+      name
+      title
+      location
+      email
+      phone
+      linkedin
+    }
+    summary
+    skills {
+      category
+      skills
+    }
+    education {
+      degree
+      major
+      school
+      startDate
+      endDate
+    }
+    experience {
+      title
+      company
+      startDate
+      endDate
+      location
+      descriptionLines
+    }
+    certifications {
+      name
+      issuer
+      date
+    }
+  }
+  createdAt
+  updatedAt
+  status
+  bot
+  templateId
+  schedulingInterviewId
+`;
+
+const APPLICATION_LIST_FIELDS = `
+  _id
+  associatedProfile
+  associatedJob {
+    company
+    title
+    link
+  }
+  createdAt
+  updatedAt
+  status
+  bot
+  schedulingInterviewId
+`;
 
 async function runQuery<T>(
   query: DocumentNode,
@@ -695,7 +765,7 @@ export async function loadApplications(vars: {
         $pageSize: Int
         $search: String
         $profileId: ID
-        $status: String
+        $status: ApplicationStatus
         $bot: Boolean
         $sortBy: String
         $sortOrder: String
@@ -710,7 +780,9 @@ export async function loadApplications(vars: {
           sortBy: $sortBy
           sortOrder: $sortOrder
         ) {
-          applications
+          applications {
+            ${APPLICATION_LIST_FIELDS}
+          }
           total
         }
       }
@@ -724,7 +796,9 @@ export async function loadApplication(id: string) {
   const data = await runQuery<{ application: Record<string, unknown> | null }>(
     gql`
       query Application($id: ID!) {
-        application(id: $id)
+        application(id: $id) {
+          ${APPLICATION_FIELDS}
+        }
       }
     `,
     { id }

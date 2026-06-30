@@ -313,8 +313,6 @@ export const extensionMutationResolvers = {
         associatedProfile: profileOid,
         associatedJob: job,
         resume,
-        coverLetter: "",
-        interestStatement: "",
         status: DEFAULT_APPLICATION_STATUS,
         bot: isBotSupportedJobUrl(originalLink || link),
         createdAt: now,

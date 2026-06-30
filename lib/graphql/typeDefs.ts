@@ -1,5 +1,82 @@
 export const typeDefs = /* GraphQL */ `
   scalar JSON
+  scalar DateTime
+
+  enum ApplicationStatus {
+    applying
+    applied
+    accepted
+    declined
+    cancelled
+  }
+
+  type PersonalInfo {
+    name: String!
+    title: String!
+    location: String!
+    email: String!
+    phone: String!
+    linkedin: String
+  }
+
+  type SkillCategory {
+    category: String!
+    skills: [String!]!
+  }
+
+  type Education {
+    degree: String!
+    major: String!
+    school: String!
+    startDate: String!
+    endDate: String!
+  }
+
+  type Experience {
+    title: String!
+    company: String!
+    startDate: String!
+    endDate: String!
+    location: String!
+    descriptionLines: [String!]!
+  }
+
+  type Certification {
+    name: String!
+    issuer: String!
+    date: String!
+  }
+
+  type Resume {
+    info: PersonalInfo!
+    summary: String!
+    skills: [SkillCategory!]!
+    education: [Education!]!
+    experience: [Experience!]!
+    certifications: [Certification!]!
+  }
+
+  type Job {
+    company: String!
+    aboutCompany: String
+    title: String!
+    description: String!
+    link: String
+    originalLink: String
+  }
+
+  type Application {
+    _id: ID!
+    associatedProfile: ID!
+    associatedJob: Job!
+    resume: Resume!
+    createdAt: DateTime!
+    updatedAt: DateTime!
+    status: ApplicationStatus!
+    bot: Boolean!
+    templateId: ID
+    schedulingInterviewId: ID
+  }
 
   type Profile {
     _id: ID!
@@ -58,7 +135,7 @@ export const typeDefs = /* GraphQL */ `
   }
 
   type ApplicationsPage {
-    applications: [JSON!]!
+    applications: [Application!]!
     total: Int!
   }
 
@@ -90,7 +167,7 @@ export const typeDefs = /* GraphQL */ `
     profileId: ID
     templateId: ID
     resume: JSON
-    status: String
+    status: ApplicationStatus
     bot: Boolean
   }
 
@@ -146,8 +223,8 @@ export const typeDefs = /* GraphQL */ `
     users(ids: [ID!]): [User!]!
     user(id: ID!): User
 
-    applications(page: Int, pageSize: Int, search: String, profileId: ID, status: String, bot: Boolean, sortBy: String, sortOrder: String): ApplicationsPage!
-    application(id: ID!): JSON
+    applications(page: Int, pageSize: Int, search: String, profileId: ID, status: ApplicationStatus, bot: Boolean, sortBy: String, sortOrder: String): ApplicationsPage!
+    application(id: ID!): Application
 
     interviews(
       page: Int
@@ -216,7 +293,7 @@ export const typeDefs = /* GraphQL */ `
 
     createApplication(input: ApplicationInput!): CreateResult!
     updateApplication(id: ID!, input: ApplicationInput!): MutationResult!
-    updateApplicationStatus(id: ID!, status: String, bot: Boolean): MutationResult!
+    updateApplicationStatus(id: ID!, status: ApplicationStatus, bot: Boolean): MutationResult!
     deleteApplication(id: ID!): MutationResult!
     generateResume(
       company: String

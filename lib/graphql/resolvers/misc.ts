@@ -83,7 +83,7 @@ export const miscMutationResolvers = {
       const defaultPromptDoc = await ctx.db.collection(collections.prompts).findOne({ default: true });
       const systemPrompt =
         defaultPromptDoc?.prompt ??
-        "You are a resume and cover letter writer. Tailor the resume and cover letter to the job.";
+        "You are a resume writer. Tailor the resume to the job.";
       const job: AssociatedJob = {
         company: company.trim(),
         aboutCompany: (aboutCompany ?? "").trim(),
@@ -91,19 +91,14 @@ export const miscMutationResolvers = {
         description: description.trim(),
         link: (link ?? "").trim(),
       };
-      const { resume, coverLetter, interestStatement, fullPrompt, rawResponse } =
-        await generateResumeContent(profileDoc.profile, job, systemPrompt);
+      const { resume } = await generateResumeContent(profileDoc.profile, job, systemPrompt);
       const now = new Date();
       const result = await ctx.db.collection(collections.applications).insertOne({
         associatedProfile: profileOid,
         associatedJob: job,
         resume,
-        coverLetter,
-        interestStatement,
         status: DEFAULT_APPLICATION_STATUS,
         bot: false,
-        generationPrompt: fullPrompt,
-        generationResponse: rawResponse,
         createdAt: now,
         updatedAt: now,
       });

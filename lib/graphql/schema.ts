@@ -1,7 +1,7 @@
 import { createSchema } from "graphql-yoga";
 import type { GraphQLContext } from "./context";
 import { typeDefs } from "./typeDefs";
-import { JSONScalar } from "./scalars";
+import { JSONScalar, DateTimeScalar } from "./scalars";
 import { buildReadResolvers, COLLECTION_CONFIGS } from "./collections";
 import { entityMutationResolvers, entityTypeResolvers } from "./resolvers/entities";
 import { applicationMutationResolvers, applicationQueryResolvers } from "./resolvers/applications";
@@ -23,6 +23,7 @@ export const schema = createSchema<GraphQLContext>({
   typeDefs,
   resolvers: {
     JSON: JSONScalar,
+    DateTime: DateTimeScalar,
     ...entityTypeResolvers,
     Query: {
       ...miscQueryResolvers,

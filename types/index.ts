@@ -267,18 +267,12 @@ export interface ApplicationDoc {
   /** Resume template used when this application was created. */
   templateId?: ObjectId;
   resume: ResumeData;
-  coverLetter: string;
-  interestStatement: string;
   /** Where the application sits in the user's pipeline. */
   status: ApplicationStatus;
   /** Whether this application was created by the bot/automation. */
   bot: boolean;
   createdAt: Date;
   updatedAt: Date;
-  /** Final prompt sent to AI (system + user) when generating this application */
-  generationPrompt?: string;
-  /** Raw AI response (JSON string) when generating this application */
-  generationResponse?: string;
 }
 
 /** One interview round / workflow row; links to an application. */

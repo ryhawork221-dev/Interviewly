@@ -26,6 +26,26 @@ function parseLiteral(ast: ValueNode, variables?: Record<string, unknown> | null
   }
 }
 
+/** ISO-8601 date/time string. */
+export const DateTimeScalar = new GraphQLScalarType({
+  name: "DateTime",
+  description: "ISO-8601 date/time",
+  serialize(value) {
+    if (value instanceof Date) return value.toISOString();
+    if (typeof value === "string") return value;
+    return null;
+  },
+  parseValue(value) {
+    if (value instanceof Date) return value.toISOString();
+    if (typeof value === "string") return value;
+    return null;
+  },
+  parseLiteral(ast) {
+    if (ast.kind === Kind.STRING) return ast.value;
+    return null;
+  },
+});
+
 /** Passthrough JSON scalar for arbitrary nested document shapes. */
 export const JSONScalar = new GraphQLScalarType({
   name: "JSON",

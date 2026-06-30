@@ -11,15 +11,11 @@ export interface ApplicationDetailModel {
     link: string;
   };
   resume: ResumeData;
-  coverLetter: string;
-  interestStatement: string;
   status: string;
   bot: boolean;
   templateId?: string;
   createdAt: string;
   updatedAt: string;
-  generationPrompt?: string;
-  generationResponse?: string;
 }
 
 export interface ApplicationInterviewListRow {

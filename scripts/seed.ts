@@ -93,12 +93,9 @@ const DEFAULT_TEMPLATE = `<!DOCTYPE html>
 </html>
 `;
 
-const DEFAULT_PROMPT = `You are an expert resume and cover letter writer. Given a candidate's profile and a job description, generate:
-1. A tailored resume (as JSON with keys: info, summary, skills, education, experience, certifications) that highlights relevant experience and skills for the job.
-2. A professional cover letter (plain text) that connects the candidate's background to the role.
-3. A brief interest statement (plain text) explaining why the candidate is interested in this company/role.
+const DEFAULT_PROMPT = `You are an expert resume writer. Given a candidate's profile and a job description, generate a tailored resume as JSON with keys: info, summary, skills, education, experience, certifications. Highlight relevant experience and skills for the job.
 
-Respond with valid JSON only: { "resume": ResumeData, "coverLetter": string, "interestStatement": string }`;
+Respond with valid JSON only: { "resume": ResumeData }`;
 
 async function seed() {
   const client = new MongoClient(MONGODB_URI!);
