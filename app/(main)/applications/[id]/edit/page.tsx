@@ -152,7 +152,7 @@ export default function EditApplicationPage() {
     if (!resumeDataForExport || !selectedTemplateId) return;
     setDownloadError("");
     try {
-      const res = await fetch("/api/export/resume-pdf", {
+      const res = await fetch("/api/file/download", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

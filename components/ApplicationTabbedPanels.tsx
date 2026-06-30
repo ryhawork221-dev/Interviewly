@@ -78,9 +78,12 @@ export function ApplicationTabbedPanels({
 
   const handleDownloadResumePdf = async () => {
     setDownloadError("");
+    if (!selectedTemplateId) {
+      setDownloadError("Select a template first.");
+      return;
+    }
     try {
-      const params = new URLSearchParams({ applicationId });
-      if (selectedTemplateId) params.set("templateId", selectedTemplateId);
+      const params = new URLSearchParams({ applicationId, templateId: selectedTemplateId });
       const res = await fetch(`/api/file/download?${params.toString()}`);
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));

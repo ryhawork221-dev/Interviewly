@@ -7,10 +7,88 @@ import { ObjectId } from "mongodb";
 import {
   applicationResumeDownloadFilename,
   generateApplicationResumePdf,
+  generateResumePdfBuffer,
   loadResumePdfAccessContext,
+  resolveTemplateById,
   ResumePdfError,
+  sanitizePdfFilename,
 } from "@/lib/generateResumePdf";
+import type { ResumeData } from "@/types";
 
+function pdfResponse(buffer: Buffer, filename: string) {
+  return new NextResponse(new Blob([new Uint8Array(buffer)], { type: "application/pdf" }), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `attachment; filename="${filename}"`,
+    },
+  });
+}
+
+function validateTemplateId(templateId: string | null | undefined): string {
+  if (!templateId || !ObjectId.isValid(templateId)) {
+    throw new ResumePdfError("Valid templateId is required", 400);
+  }
+  return templateId;
+}
+
+async function downloadFromApplication(
+  applicationId: string,
+  templateId: string,
+  email: string,
+  filename?: string
+) {
+  if (!ObjectId.isValid(applicationId)) {
+    throw new ResumePdfError("Valid applicationId is required", 400);
+  }
+
+  const db = await getDb();
+  const ctx = await loadResumePdfAccessContext(db, email);
+  if (!ctx) throw new ResumePdfError("User not found", 404);
+
+  const application = await db
+    .collection(collections.applications)
+    .findOne({ _id: new ObjectId(applicationId) });
+  if (!application) throw new ResumePdfError("Application not found", 404);
+
+  const pdfBuffer = await generateApplicationResumePdf(db, application, ctx, templateId);
+  const downloadName =
+    filename?.trim() || applicationResumeDownloadFilename(application);
+  return pdfResponse(pdfBuffer, sanitizePdfFilename(downloadName));
+}
+
+async function downloadFromResume(
+  resume: ResumeData,
+  templateId: string,
+  email: string,
+  filename?: string
+) {
+  if (!resume || typeof resume !== "object") {
+    throw new ResumePdfError("Resume object is required", 400);
+  }
+
+  const db = await getDb();
+  const ctx = await loadResumePdfAccessContext(db, email);
+  if (!ctx) throw new ResumePdfError("User not found", 404);
+
+  const templateString = await resolveTemplateById(db, templateId, ctx);
+  const pdfBuffer = await generateResumePdfBuffer(resume, templateString);
+  const downloadName = filename?.trim() || "resume";
+  return pdfResponse(pdfBuffer, sanitizePdfFilename(downloadName));
+}
+
+function handleError(e: unknown) {
+  if (e instanceof ResumePdfError) {
+    return NextResponse.json({ error: e.message }, { status: e.status });
+  }
+  console.error("Resume PDF download failed:", e);
+  return NextResponse.json(
+    { error: e instanceof Error ? e.message : "PDF generation failed" },
+    { status: 500 }
+  );
+}
+
+/** Saved application: ?applicationId=...&templateId=... */
 export async function GET(request: Request) {
   try {
     const session = await getServerSession(authOptions);
@@ -20,42 +98,69 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const applicationId = searchParams.get("applicationId");
-    const templateId = searchParams.get("templateId");
+    const templateId = validateTemplateId(searchParams.get("templateId"));
 
-    if (!applicationId || !ObjectId.isValid(applicationId)) {
-      return NextResponse.json({ error: "Valid applicationId is required" }, { status: 400 });
+    if (!applicationId) {
+      return NextResponse.json(
+        { error: "applicationId is required for GET (use POST with resume for draft JSON)" },
+        { status: 400 }
+      );
     }
-    if (templateId && !ObjectId.isValid(templateId)) {
-      return NextResponse.json({ error: "Invalid templateId" }, { status: 400 });
-    }
 
-    const db = await getDb();
-    const ctx = await loadResumePdfAccessContext(db, session.user.email);
-    if (!ctx) return NextResponse.json({ error: "User not found" }, { status: 404 });
-
-    const application = await db
-      .collection(collections.applications)
-      .findOne({ _id: new ObjectId(applicationId) });
-    if (!application) return NextResponse.json({ error: "Application not found" }, { status: 404 });
-
-    const pdfBuffer = await generateApplicationResumePdf(db, application, ctx, templateId);
-    const filename = applicationResumeDownloadFilename(application);
-
-    return new NextResponse(new Blob([new Uint8Array(pdfBuffer)], { type: "application/pdf" }), {
-      status: 200,
-      headers: {
-        "Content-Type": "application/pdf",
-        "Content-Disposition": `attachment; filename="${filename}"`,
-      },
-    });
+    return await downloadFromApplication(applicationId, templateId, session.user.email);
   } catch (e) {
-    if (e instanceof ResumePdfError) {
-      return NextResponse.json({ error: e.message }, { status: e.status });
+    return handleError(e);
+  }
+}
+
+/**
+ * Draft resume JSON or saved application.
+ * Body: { templateId, applicationId?, resume?, filename? }
+ * Exactly one of applicationId or resume is required.
+ */
+export async function POST(request: Request) {
+  try {
+    const session = await getServerSession(authOptions);
+    if (!session?.user?.email) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    console.error("Resume PDF download failed:", e);
-    return NextResponse.json(
-      { error: e instanceof Error ? e.message : "PDF generation failed" },
-      { status: 500 }
-    );
+
+    const body = await request.json();
+    const { applicationId, resume, templateId: templateIdParam, filename } = body as {
+      applicationId?: string;
+      resume?: ResumeData;
+      templateId?: string;
+      filename?: string;
+    };
+
+    const templateId = validateTemplateId(templateIdParam);
+    const hasApplicationId = typeof applicationId === "string" && applicationId.length > 0;
+    const hasResume = resume != null && typeof resume === "object";
+
+    if (hasApplicationId && hasResume) {
+      return NextResponse.json(
+        { error: "Provide either applicationId or resume, not both" },
+        { status: 400 }
+      );
+    }
+    if (!hasApplicationId && !hasResume) {
+      return NextResponse.json(
+        { error: "Either applicationId or resume is required" },
+        { status: 400 }
+      );
+    }
+
+    if (hasApplicationId) {
+      return await downloadFromApplication(
+        applicationId!,
+        templateId,
+        session.user.email,
+        filename
+      );
+    }
+
+    return await downloadFromResume(resume!, templateId, session.user.email, filename);
+  } catch (e) {
+    return handleError(e);
   }
 }
