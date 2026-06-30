@@ -291,7 +291,7 @@ export const dashboardQueryResolvers = {
       db
         .collection(collections.profiles)
         .find(profileQuery)
-        .project({ _id: 1, "profile.info.name": 1, detailLink: 1 })
+        .project({ _id: 1, "profile.info.name": 1, detail: 1, detailLink: 1 })
         .toArray(),
       db.collection(collections.interviews).aggregate(interviewerMetricsPipeline).toArray(),
       db.collection(collections.interviewers).find({}).project({ _id: 1, name: 1 }).toArray(),
@@ -334,11 +334,15 @@ export const dashboardQueryResolvers = {
         const total = APPLICATION_STATUSES.reduce((acc, s) => acc + counts[s], 0) + other;
         const name =
           (doc as { profile?: { info?: { name?: string } } }).profile?.info?.name?.trim() || id;
-        const detailLink = (doc as { detailLink?: string }).detailLink;
+        const detailDoc = (doc as { detail?: { link?: string } }).detail;
+        const legacyLink = (doc as { detailLink?: string }).detailLink;
+        const detailLink =
+          detailDoc?.link?.trim() ||
+          (typeof legacyLink === "string" ? legacyLink.trim() : "");
         return {
           profileId: id,
           name,
-          detailLink: typeof detailLink === "string" ? detailLink : "",
+          detailLink,
           counts,
           other,
           total,

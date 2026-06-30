@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { normalizeProfileBody, normalizeProfileDetail } from "@/lib/profileJson";
 import { ObjectId, type Document, type WithId } from "mongodb";
 import { collections } from "@/lib/db";
 import type { GraphQLContext } from "../context";
@@ -35,11 +36,12 @@ const common = {
 export const entityTypeResolvers = {
   Profile: {
     ...common,
-    name: (doc: Doc) =>
-      String((doc.profile as { info?: { name?: string } } | undefined)?.info?.name ?? ""),
-    profile: (doc: Doc) => doc.profile ?? null,
-    detailLink: (doc: Doc) =>
-      typeof doc.detailLink === "string" ? doc.detailLink : null,
+    profile: (doc: Doc) => normalizeProfileBody(doc.profile),
+    detail: (doc: Doc) => {
+      const normalized = normalizeProfileDetail(doc.detail, doc.detailLink);
+      const hasValue = Object.values(normalized).some((v) => v != null && String(v).trim() !== "");
+      return hasValue ? normalized : null;
+    },
   },
   Template: {
     ...common,
@@ -86,7 +88,7 @@ async function reloadById(ctx: GraphQLContext, collection: string, id: ObjectId)
 export const entityMutationResolvers = {
   // Profiles
   createProfile: requireAdmin(
-    async (_p: unknown, args: { profile?: unknown; detailLink?: string }, ctx: GraphQLContext) => {
+    async (_p: unknown, args: { profile?: unknown; detail?: unknown }, ctx: GraphQLContext) => {
       const now = new Date();
       const doc = {
         profile: args.profile ?? {
@@ -97,8 +99,8 @@ export const entityMutationResolvers = {
           experience: [],
           certifications: [],
         },
-        ...(typeof args.detailLink === "string" && args.detailLink.trim()
-          ? { detailLink: args.detailLink.trim() }
+        ...(args.detail && typeof args.detail === "object"
+          ? { detail: args.detail }
           : {}),
         createdAt: now,
         updatedAt: now,
@@ -110,16 +112,16 @@ export const entityMutationResolvers = {
   updateProfile: requireAdmin(
     async (
       _p: unknown,
-      args: { id: string; profile?: unknown; detailLink?: string },
+      args: { id: string; profile?: unknown; detail?: unknown },
       ctx: GraphQLContext
     ) => {
       const oid = requireValidId(args.id);
       const hasProfile = args.profile !== undefined;
-      const hasDetailLink = typeof args.detailLink === "string";
-      if (!hasProfile && !hasDetailLink) throw badRequest("Nothing to update");
+      const hasDetail = args.detail !== undefined;
+      if (!hasProfile && !hasDetail) throw badRequest("Nothing to update");
       const $set: Record<string, unknown> = { updatedAt: new Date() };
       if (hasProfile) $set.profile = args.profile;
-      if (hasDetailLink) $set.detailLink = (args.detailLink as string).trim();
+      if (hasDetail) $set.detail = args.detail;
       const result = await ctx.db
         .collection(collections.profiles)
         .updateOne({ _id: oid }, { $set });

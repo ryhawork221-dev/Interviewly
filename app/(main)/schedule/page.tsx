@@ -28,7 +28,7 @@ export default function SchedulePage() {
   const router = useRouter();
   const [rows, setRows] = useState<ScheduleRow[]>([]);
   const [profiles, setProfiles] = useState<
-    { _id: string; detailLink?: string; profile: { info: { name: string } } }[]
+    { _id: string; detailLink?: string; profileName: string }[]
   >([]);
   const [loading, setLoading] = useState(true);
 
@@ -52,7 +52,7 @@ export default function SchedulePage() {
     loadProfileOptions().then(setProfiles).catch(() => {});
   }, []);
 
-  const profileMap = Object.fromEntries(profiles.map((p) => [p._id, p.profile?.info?.name ?? p._id]));
+  const profileMap = Object.fromEntries(profiles.map((p) => [p._id, p.profileName || p._id]));
   const profileDetailLinks = useMemo(
     () => Object.fromEntries(profiles.map((p) => [p._id, p.detailLink ?? ""])),
     [profiles]

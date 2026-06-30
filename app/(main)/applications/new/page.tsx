@@ -34,7 +34,7 @@ interface Template {
 
 export default function NewApplicationPage() {
   const router = useRouter();
-  const [profiles, setProfiles] = useState<{ _id: string; profile: { info: { name: string } } }[]>([]);
+  const [profiles, setProfiles] = useState<{ _id: string; profileName: string }[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [company, setCompany] = useState("");
   const [title, setTitle] = useState("");
@@ -260,7 +260,7 @@ export default function NewApplicationPage() {
                 <option value="">Select profile</option>
                 {profiles.map((p) => (
                   <option key={p._id} value={p._id}>
-                    {p.profile?.info?.name ?? p._id}
+                    {p.profileName || p._id}
                   </option>
                 ))}
               </select>

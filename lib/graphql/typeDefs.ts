@@ -56,6 +56,20 @@ export const typeDefs = /* GraphQL */ `
     certifications: [Certification!]!
   }
 
+  type ProfileDetail {
+    firstName: String!
+    lastName: String!
+    addressLine1: String!
+    city: String!
+    state: String!
+    zipCode: String!
+    county: String!
+    phone: String!
+    email: String!
+    link: String
+    linkedin: String
+  }
+
   type Job {
     company: String!
     aboutCompany: String
@@ -80,11 +94,10 @@ export const typeDefs = /* GraphQL */ `
 
   type Profile {
     _id: ID!
-    name: String!
-    profile: JSON
-    detailLink: String
-    createdAt: String
-    updatedAt: String
+    profile: Resume!
+    detail: ProfileDetail
+    createdAt: DateTime!
+    updatedAt: DateTime!
   }
 
   type Template {
@@ -251,8 +264,8 @@ export const typeDefs = /* GraphQL */ `
   }
 
   type Mutation {
-    createProfile(profile: JSON, detailLink: String): CreateResult!
-    updateProfile(id: ID!, profile: JSON, detailLink: String): MutationResult!
+    createProfile(profile: JSON, detail: JSON): CreateResult!
+    updateProfile(id: ID!, profile: JSON, detail: JSON): MutationResult!
     deleteProfile(id: ID!): MutationResult!
 
     createTemplate(name: String, template: String, default: Boolean): CreateResult!

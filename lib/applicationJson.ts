@@ -76,7 +76,7 @@ function normalizeCertification(item: unknown) {
   };
 }
 
-function normalizeResume(resume: unknown) {
+export function normalizeResumeBody(resume: unknown) {
   const r = (resume && typeof resume === "object" ? resume : {}) as Record<string, unknown>;
   return {
     info: normalizePersonalInfo(r.info),
@@ -112,7 +112,7 @@ export function serializeApplication(doc: WithId<Document>) {
     _id: doc._id.toString(),
     associatedProfile: oidToString(doc.associatedProfile),
     associatedJob: normalizeJob(doc.associatedJob),
-    resume: normalizeResume(doc.resume),
+    resume: normalizeResumeBody(doc.resume),
     createdAt: toIso(doc.createdAt),
     updatedAt: toIso(doc.updatedAt),
     status: typeof doc.status === "string" ? doc.status : "applying",

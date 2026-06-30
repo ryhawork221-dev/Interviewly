@@ -23,6 +23,42 @@ export const apolloClient = new ApolloClient({
   }),
 });
 
+const RESUME_FIELDS = `
+  info {
+    name
+    title
+    location
+    email
+    phone
+    linkedin
+  }
+  summary
+  skills {
+    category
+    skills
+  }
+  education {
+    degree
+    major
+    school
+    startDate
+    endDate
+  }
+  experience {
+    title
+    company
+    startDate
+    endDate
+    location
+    descriptionLines
+  }
+  certifications {
+    name
+    issuer
+    date
+  }
+`;
+
 const APPLICATION_FIELDS = `
   _id
   associatedProfile
@@ -35,39 +71,7 @@ const APPLICATION_FIELDS = `
     originalLink
   }
   resume {
-    info {
-      name
-      title
-      location
-      email
-      phone
-      linkedin
-    }
-    summary
-    skills {
-      category
-      skills
-    }
-    education {
-      degree
-      major
-      school
-      startDate
-      endDate
-    }
-    experience {
-      title
-      company
-      startDate
-      endDate
-      location
-      descriptionLines
-    }
-    certifications {
-      name
-      issuer
-      date
-    }
+    ${RESUME_FIELDS}
   }
   createdAt
   updatedAt
@@ -111,18 +115,47 @@ async function runMutation<T>(
 
 // ----- Profiles -----
 
+const PROFILE_DETAIL_FIELDS = `
+  firstName
+  lastName
+  addressLine1
+  city
+  state
+  zipCode
+  county
+  phone
+  email
+  link
+  linkedin
+`;
+
+const PROFILE_FIELDS = `
+  _id
+  profile {
+    ${RESUME_FIELDS}
+  }
+  detail {
+    ${PROFILE_DETAIL_FIELDS}
+  }
+  createdAt
+  updatedAt
+`;
+
 export interface ProfileOption {
   _id: string;
   detailLink?: string;
-  profile: { info: { name: string } };
+  profileName: string;
 }
 
 const PROFILE_OPTIONS = gql`
   query ProfileOptions {
     profiles {
       _id
-      name
-      detailLink
+      detail {
+        firstName
+        lastName
+        link
+      }
     }
   }
 `;
@@ -130,22 +163,33 @@ const PROFILE_OPTIONS = gql`
 /** Compact profile selector data (id + display name + link only). */
 export async function loadProfileOptions(): Promise<ProfileOption[]> {
   const data = await runQuery<{
-    profiles: { _id: string; name: string; detailLink?: string }[];
+    profiles: {
+      _id: string;
+      detail?: { firstName?: string; lastName?: string; link?: string | null } | null;
+    }[];
   }>(PROFILE_OPTIONS, undefined, "cache-first");
   return data.profiles.map((p) => ({
     _id: p._id,
-    detailLink: p.detailLink ?? "",
-    profile: { info: { name: p.name } },
+    detailLink: p.detail?.link?.trim() ?? "",
+    profileName: [p.detail?.firstName, p.detail?.lastName].filter(Boolean).join(" ").trim(),
   }));
 }
 
-/** Profiles with full embedded data + timestamps for the admin management table. */
+/** Profiles with detail + timestamps for the admin management table. */
 export async function loadProfilesAdmin() {
   const data = await runQuery<{
     profiles: {
       _id: string;
-      profile: Record<string, unknown>;
-      detailLink?: string;
+      detail?: {
+        firstName?: string;
+        lastName?: string;
+        city?: string;
+        state?: string;
+        phone?: string;
+        email?: string;
+        link?: string | null;
+        linkedin?: string | null;
+      } | null;
       createdAt: string;
       updatedAt: string;
     }[];
@@ -154,8 +198,9 @@ export async function loadProfilesAdmin() {
       query ProfilesAdmin {
         profiles {
           _id
-          profile
-          detailLink
+          detail {
+            ${PROFILE_DETAIL_FIELDS}
+          }
           createdAt
           updatedAt
         }
@@ -168,11 +213,7 @@ export async function loadProfilesAdmin() {
 const PROFILE_FULL = gql`
   query Profile($id: ID!) {
     profile(id: $id) {
-      _id
-      profile
-      detailLink
-      createdAt
-      updatedAt
+      ${PROFILE_FIELDS}
     }
   }
 `;
@@ -182,7 +223,7 @@ export async function loadProfile(id: string) {
     profile: {
       _id: string;
       profile: Record<string, unknown>;
-      detailLink?: string;
+      detail?: Record<string, unknown> | null;
       createdAt: string;
       updatedAt: string;
     } | null;
@@ -190,11 +231,11 @@ export async function loadProfile(id: string) {
   return data.profile;
 }
 
-export async function createProfile(input: { profile?: unknown; detailLink?: string }) {
+export async function createProfile(input: { profile?: unknown; detail?: unknown }) {
   const data = await runMutation<{ createProfile: { id: string } }>(
     gql`
-      mutation CreateProfile($profile: JSON, $detailLink: String) {
-        createProfile(profile: $profile, detailLink: $detailLink) {
+      mutation CreateProfile($profile: JSON, $detail: JSON) {
+        createProfile(profile: $profile, detail: $detail) {
           id
         }
       }
@@ -204,11 +245,11 @@ export async function createProfile(input: { profile?: unknown; detailLink?: str
   return data.createProfile;
 }
 
-export async function updateProfile(input: { id: string; profile?: unknown; detailLink?: string }) {
+export async function updateProfile(input: { id: string; profile?: unknown; detail?: unknown }) {
   await runMutation(
     gql`
-      mutation UpdateProfile($id: ID!, $profile: JSON, $detailLink: String) {
-        updateProfile(id: $id, profile: $profile, detailLink: $detailLink) {
+      mutation UpdateProfile($id: ID!, $profile: JSON, $detail: JSON) {
+        updateProfile(id: $id, profile: $profile, detail: $detail) {
           ok
         }
       }

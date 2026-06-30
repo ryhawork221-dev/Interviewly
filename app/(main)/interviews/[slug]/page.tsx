@@ -54,7 +54,7 @@ interface InterviewerOption {
 interface Profile {
   _id: string;
   detailLink?: string;
-  profile: { info: { name: string } };
+  profileName: string;
 }
 
 export default function InterviewDetailPage() {
@@ -277,7 +277,7 @@ export default function InterviewDetailPage() {
   if (!data || !application) return null;
 
   const profileMap = Object.fromEntries(
-    profiles.map((p) => [p._id, p.profile?.info?.name ?? p._id])
+    profiles.map((p) => [p._id, p.profileName || p._id])
   );
   const profileDetailLinks = Object.fromEntries(
     profiles.map((p) => [p._id, p.detailLink ?? ""])

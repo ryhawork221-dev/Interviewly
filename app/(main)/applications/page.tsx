@@ -50,7 +50,7 @@ export default function ApplicationsPage() {
   const [applications, setApplications] = useState<Application[]>([]);
   const [total, setTotal] = useState(0);
   const [profiles, setProfiles] = useState<
-    { _id: string; detailLink?: string; profile: { info: { name: string } } }[]
+    { _id: string; detailLink?: string; profileName: string }[]
   >([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
@@ -104,7 +104,7 @@ export default function ApplicationsPage() {
       });
   }, [page, pageSize, searchParam, profileFilter, statusFilter]);
 
-  const profileMap = Object.fromEntries(profiles.map((p) => [p._id, p.profile?.info?.name ?? p._id]));
+  const profileMap = Object.fromEntries(profiles.map((p) => [p._id, p.profileName || p._id]));
   const profileDetailLinks = useMemo(
     () => Object.fromEntries(profiles.map((p) => [p._id, p.detailLink ?? ""])),
     [profiles]
@@ -278,7 +278,7 @@ export default function ApplicationsPage() {
             <option value="">All profiles</option>
             {profiles.map((p) => (
               <option key={p._id} value={p._id}>
-                {p.profile?.info?.name ?? p._id}
+                {p.profileName || p._id}
               </option>
             ))}
           </select>

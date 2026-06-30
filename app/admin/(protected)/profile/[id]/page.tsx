@@ -9,7 +9,7 @@ import { loadProfile, updateProfile } from "@/lib/graphql/api";
 interface ProfileDoc {
   _id: string;
   profile: Record<string, unknown>;
-  detailLink?: string;
+  detail?: Record<string, unknown> | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -25,8 +25,6 @@ export default function EditProfilePage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [detailLink, setDetailLink] = useState("");
-  const [savingLink, setSavingLink] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -34,10 +32,13 @@ export default function EditProfilePage() {
       .then((data) => {
         if (data) {
           setProfile(data as unknown as ProfileDoc);
-          const str = JSON.stringify({ profile: data.profile }, null, 2);
+          const str = JSON.stringify(
+            { profile: data.profile ?? {}, detail: data.detail ?? {} },
+            null,
+            2
+          );
           setEditedJson(str);
           setOriginalJson(str);
-          setDetailLink(typeof data.detailLink === "string" ? data.detailLink : "");
         }
         setLoading(false);
       })
@@ -46,27 +47,13 @@ export default function EditProfilePage() {
 
   const hasChanges = editedJson !== originalJson;
 
-  const saveDetailLinkOnly = async () => {
-    if (!id || !profile) return;
-    setError("");
-    setSavingLink(true);
-    try {
-      await updateProfile({ id, profile: profile.profile, detailLink: detailLink.trim() });
-      setProfile((p) => (p ? { ...p, detailLink: detailLink.trim() } : p));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Save failed");
-    } finally {
-      setSavingLink(false);
-    }
-  };
-
   const handleSave = async () => {
     if (!id || locked) return;
     setError("");
-    let parsed: { profile?: unknown };
+    let parsed: { profile?: unknown; detail?: unknown };
     try {
       parsed = JSON.parse(editedJson);
-    } catch (e) {
+    } catch {
       setError("Invalid JSON");
       return;
     }
@@ -76,10 +63,20 @@ export default function EditProfilePage() {
     }
     setSaving(true);
     try {
-      await updateProfile({ id, profile: parsed.profile, detailLink: detailLink.trim() });
+      await updateProfile({
+        id,
+        profile: parsed.profile,
+        detail: parsed.detail ?? {},
+      });
       setOriginalJson(editedJson);
       setProfile((p) =>
-        p ? { ...p, profile: parsed.profile as Record<string, unknown>, detailLink: detailLink.trim() } : p
+        p
+          ? {
+              ...p,
+              profile: parsed.profile as Record<string, unknown>,
+              detail: (parsed.detail ?? {}) as Record<string, unknown>,
+            }
+          : p
       );
       setSaving(false);
     } catch (err) {
@@ -107,9 +104,7 @@ export default function EditProfilePage() {
         </Link>
       </div>
       <div className="mb-4 flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">
-          Edit Profile
-        </h1>
+        <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">Edit Profile</h1>
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -130,40 +125,7 @@ export default function EditProfilePage() {
         </div>
       </div>
       {error && <p className="mb-2 text-sm text-red-600 dark:text-red-400">{error}</p>}
-      <div className="mb-4 rounded-lg border border-zinc-200 bg-zinc-50/80 p-4 dark:border-zinc-700 dark:bg-zinc-800/50">
-        <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-          Detail link
-        </label>
-        <p className="mb-2 text-xs text-zinc-500 dark:text-zinc-400">
-          URL opened when the profile name is shown as a link in application and interview tables (optional).
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="url"
-            value={detailLink}
-            onChange={(e) => setDetailLink(e.target.value)}
-            placeholder="https://…"
-            className="min-w-[16rem] flex-1 rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
-          />
-          <button
-            type="button"
-            disabled={
-              savingLink ||
-              detailLink.trim() === (typeof profile.detailLink === "string" ? profile.detailLink : "").trim()
-            }
-            onClick={() => void saveDetailLinkOnly()}
-            className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm font-medium hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-600 dark:bg-zinc-900 dark:hover:bg-zinc-800"
-          >
-            {savingLink ? "Saving…" : "Save link"}
-          </button>
-        </div>
-      </div>
-      <JsonEditor
-        value={editedJson}
-        onChange={setEditedJson}
-        readOnly={locked}
-        height="70vh"
-      />
+      <JsonEditor value={editedJson} onChange={setEditedJson} readOnly={locked} height="70vh" />
     </div>
   );
 }

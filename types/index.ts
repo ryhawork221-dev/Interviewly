@@ -39,11 +39,25 @@ export interface CertificationItem {
   summary: string;
 }
 
+export interface ProfileDetailData {
+  firstName: string;
+  lastName: string;
+  addressLine1: string;
+  city: string;
+  state: string;
+  zipCode: string;
+  county: string;
+  phone: string;
+  email: string;
+  link?: string;
+  linkedin?: string;
+}
+
 export interface ProfileData {
   info: ProfileInfo;
   summary: string;
   skills: SkillCategory[];
-  education: EducationItem[];
+  education: ResumeEducationItem[];
   experience: ExperienceItem[];
   certifications: CertificationItem[];
 }
@@ -51,8 +65,7 @@ export interface ProfileData {
 export interface Profile {
   _id: ObjectId;
   profile: ProfileData;
-  /** Optional URL (e.g. portfolio) shown as the profile name link in tables. */
-  detailLink?: string;
+  detail?: ProfileDetailData;
   createdAt: Date;
   updatedAt: Date;
 }

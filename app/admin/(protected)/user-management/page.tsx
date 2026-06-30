@@ -28,7 +28,7 @@ interface User {
 
 interface Profile {
   _id: string;
-  profile: { info: { name: string } };
+  profileName: string;
 }
 
 interface Template {
@@ -107,7 +107,7 @@ export default function UserManagementPage() {
     () =>
       profiles.map((p) => ({
         id: String(p._id),
-        label: p.profile?.info?.name ?? String(p._id),
+        label: p.profileName || String(p._id),
       })),
     [profiles]
   );

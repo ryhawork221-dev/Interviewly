@@ -294,7 +294,7 @@ export default function InterviewsPage() {
   const router = useRouter();
   const [interviews, setInterviews] = useState<InterviewRow[]>([]);
   const [profiles, setProfiles] = useState<
-    { _id: string; detailLink?: string; profile: { info: { name: string } } }[]
+    { _id: string; detailLink?: string; profileName: string }[]
   >([]);
   const [interviewers, setInterviewers] = useState<{ _id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
@@ -361,7 +361,7 @@ export default function InterviewsPage() {
       .catch(() => {});
   }, []);
 
-  const profileMap = Object.fromEntries(profiles.map((p) => [p._id, p.profile?.info?.name ?? p._id]));
+  const profileMap = Object.fromEntries(profiles.map((p) => [p._id, p.profileName || p._id]));
   const profileDetailLinks = useMemo(
     () => Object.fromEntries(profiles.map((p) => [p._id, p.detailLink ?? ""])),
     [profiles]

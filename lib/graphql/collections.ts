@@ -111,9 +111,8 @@ export const COLLECTION_CONFIGS = {
     accessField: "accessibleProfiles",
     sort: { updatedAt: -1 },
     projectionMap: {
-      name: "profile.info.name",
       profile: "profile",
-      detailLink: "detailLink",
+      detail: "detail",
       createdAt: "createdAt",
       updatedAt: "updatedAt",
     },

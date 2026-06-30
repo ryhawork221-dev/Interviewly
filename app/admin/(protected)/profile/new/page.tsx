@@ -48,7 +48,10 @@ export default function NewProfilePage() {
     }
     setSaving(true);
     try {
-      await createProfile({ profile: parsed.profile, detailLink: detailLink.trim() });
+      await createProfile({
+        profile: parsed.profile,
+        ...(detailLink.trim() ? { detail: { link: detailLink.trim() } } : {}),
+      });
       router.push("/admin/profile-management");
       router.refresh();
     } catch (err) {

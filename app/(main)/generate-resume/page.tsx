@@ -6,7 +6,7 @@ import { generateResume, loadProfileOptions } from "@/lib/graphql/api";
 
 interface Profile {
   _id: string;
-  profile: { info: { name: string } };
+  profileName: string;
 }
 
 export default function GenerateResumePage() {
@@ -132,7 +132,7 @@ export default function GenerateResumePage() {
             <option value="">Select profile</option>
             {profiles.map((p) => (
               <option key={p._id} value={p._id}>
-                {p.profile?.info?.name ?? p._id}
+                {p.profileName || p._id}
               </option>
             ))}
           </select>

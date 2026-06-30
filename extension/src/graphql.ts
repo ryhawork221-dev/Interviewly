@@ -67,21 +67,29 @@ export async function gqlCheckAuth(): Promise<boolean> {
 
 /** Compact profile options for the side panel selector (id + name only). */
 export async function gqlProfiles(): Promise<ExtensionProfile[]> {
-  const res = await extensionApollo.query<{ profiles: { _id: string; name: string }[] }>({
+  const res = await extensionApollo.query<{
+    profiles: { _id: string; detail?: { firstName?: string; lastName?: string } | null }[];
+  }>({
     query: gql`
       query ProfileOptions {
         profiles {
           _id
-          name
+          detail {
+            firstName
+            lastName
+          }
         }
       }
     `,
     fetchPolicy: "network-only",
   });
-  return (res.data?.profiles ?? []).map((p) => ({
-    _id: p._id,
-    profile: { info: { name: p.name } },
-  }));
+  return (res.data?.profiles ?? []).map((p) => {
+    const name = [p.detail?.firstName, p.detail?.lastName].filter(Boolean).join(" ").trim();
+    return {
+      _id: p._id,
+      profile: { info: { name } },
+    };
+  });
 }
 
 /** Compact template options for the side panel selector (id + name only). */
