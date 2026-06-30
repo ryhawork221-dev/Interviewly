@@ -195,6 +195,7 @@ async function seed() {
       const result = await templatesCol.insertOne({
         name: "Default Resume",
         template: DEFAULT_TEMPLATE,
+        default: true,
         createdAt: now,
         updatedAt: now,
       });

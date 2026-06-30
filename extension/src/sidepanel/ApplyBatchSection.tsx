@@ -1,164 +1,124 @@
 import { useCallback, useState } from "react";
 import { fetchWithAuth } from "../api";
-import { jobDescriptionFromRecord } from "../relayPrompt";
+import {
+  gqlApplyBatchApplications,
+  gqlDeleteApplication,
+  gqlMarkApplicationApplied,
+  type ApplyBatchApplication,
+} from "../graphql";
 import RelayListener from "./RelayListener";
 
-export interface BatchJobItem {
-  index: number;
-  profileName: string;
-  link: string;
-  company: string;
-  title: string;
-  jobJsonFile: string;
-  pdfOriginalName: string | null;
-  pdfRenamedTo: string | null;
-  pdfValidated: boolean;
-  pdfRenameSkippedReason: string | null;
-  job: Record<string, unknown>;
-  disabled?: boolean;
-}
-
-interface BatchJobsResponse {
-  success: boolean;
-  batchKey: string;
-  jobs: BatchJobItem[];
-  error?: string;
-}
-
-function jobKey(job: Pick<BatchJobItem, "profileName" | "link">, batchKey: string) {
-  return `${batchKey}|${job.profileName}|${job.link}`;
-}
-
 export default function ApplyBatchSection() {
-  const [batchKey, setBatchKey] = useState("");
-  const [jobs, setJobs] = useState<BatchJobItem[]>([]);
-  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const [jobs, setJobs] = useState<ApplyBatchApplication[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [questions, setQuestions] = useState("");
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
-  const [deletingKey, setDeletingKey] = useState<string | null>(null);
+  const [actingId, setActingId] = useState<string | null>(null);
 
-  const selectFirstActive = useCallback((list: BatchJobItem[]) => {
-    const first = list.find((j) => !j.disabled);
-    setSelectedIndex(first?.index ?? null);
+  const selectFirst = useCallback((list: ApplyBatchApplication[]) => {
+    setSelectedId(list[0]?.applicationId ?? null);
   }, []);
 
-  const loadJobs = useCallback(
-    async (renamePdfs: boolean, cleanupJobs?: BatchJobItem[]) => {
-      setError("");
-      setLoading(true);
-      setStatus(renamePdfs ? "Preparing batch & validating PDFs…" : "Loading jobs…");
-      try {
-        const toCleanup =
-          cleanupJobs
-            ?.map((j) => ({
-              batchKey,
-              profileName: j.profileName,
-              link: j.link,
-              jobJsonFile: j.jobJsonFile || undefined,
-              pdfRenamedTo: j.pdfRenamedTo,
-            }))
-            .filter(() => Boolean(batchKey)) ?? [];
-
-        const res = await fetchWithAuth("/api/extension/batch-jobs", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            count: 5,
-            rename: renamePdfs,
-            cleanupJobs: toCleanup.length > 0 ? toCleanup : undefined,
-          }),
-        });
-        const data = (await res.json()) as BatchJobsResponse;
-        if (!res.ok || !data.success) {
-          throw new Error(data.error ?? "Failed to load batch jobs");
+  const removeJob = useCallback(
+    (applicationId: string) => {
+      setJobs((prev) => {
+        const next = prev.filter((j) => j.applicationId !== applicationId);
+        if (selectedId === applicationId) {
+          setSelectedId(next[0]?.applicationId ?? null);
         }
-        setBatchKey(data.batchKey);
-        setJobs(data.jobs.map((j) => ({ ...j, disabled: false })));
-        selectFirstActive(data.jobs);
-        const renamed = data.jobs.filter((j) => j.pdfRenamedTo).length;
-        const validated = data.jobs.filter((j) => j.pdfValidated).length;
-        const cleaned = toCleanup.length;
-        setStatus(
-          `Batch ${data.batchKey} · ${data.jobs.length} job(s) · ${validated} PDF(s) validated · ${renamed} renamed` +
-            (cleaned > 0 ? ` · cleaned ${cleaned} previous` : "")
-        );
-        return data;
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : "Failed";
-        setError(msg);
-        setStatus("");
-        return null;
-      } finally {
-        setLoading(false);
-      }
+        return next;
+      });
     },
-    [batchKey, selectFirstActive]
+    [selectedId]
   );
 
+  const loadJobs = useCallback(async () => {
+    setError("");
+    setLoading(true);
+    setStatus("Loading applications…");
+    try {
+      const list = await gqlApplyBatchApplications();
+      setJobs(list);
+      selectFirst(list);
+      setStatus(list.length ? `Loaded ${list.length} job(s)` : "No applying jobs found");
+      return list;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Failed to load";
+      setError(msg);
+      setStatus("");
+      setJobs([]);
+      setSelectedId(null);
+      return [];
+    } finally {
+      setLoading(false);
+    }
+  }, [selectFirst]);
+
   const handleOpen = useCallback(async () => {
-    const previousJobs = jobs.length > 0 ? jobs : undefined;
-    const data = await loadJobs(true, previousJobs);
-    if (!data?.jobs.length) return;
+    const list = await loadJobs();
+    if (!list.length) return;
 
     setStatus("Opening job tabs…");
-    for (const job of data.jobs) {
-      await chrome.tabs.create({ url: job.link, active: false });
+    for (const job of list) {
+      const url = job.originalLink || job.link;
+      if (url) await chrome.tabs.create({ url, active: false });
     }
-    setStatus(
-      `Opened ${data.jobs.length} tab(s) · batch ${data.batchKey} · PDFs renamed where validated`
-    );
-  }, [loadJobs, jobs]);
 
-  const handleDelete = useCallback(
-    async (job: BatchJobItem) => {
-      if (job.disabled || !batchKey) return;
-      const key = jobKey(job, batchKey);
-      setDeletingKey(key);
+    setStatus("Generating resumes…");
+    try {
+      const applicationIds = list.map((job) => job.applicationId);
+      const filenames = list.map((_, i) => `${i + 1}.pdf`);
+      const res = await fetchWithAuth("/api/file/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ applicationIds, filenames, bot: false }),
+      });
+      const data = (await res.json()) as { success?: boolean; paths?: string[]; error?: string };
+      if (!res.ok || !data.success) {
+        throw new Error(data.error ?? "Resume export failed");
+      }
+      setStatus(`Opened ${list.length} tab(s) · exported ${data.paths?.length ?? 0} resume(s)`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Resume export failed");
+      setStatus(`Opened ${list.length} tab(s) · resume export failed`);
+    }
+  }, [loadJobs]);
+
+  const handleMarkApplied = useCallback(
+    async (job: ApplyBatchApplication) => {
+      setActingId(job.applicationId);
       setError("");
       try {
-        const res = await fetchWithAuth("/api/extension/batch-jobs", {
-          method: "DELETE",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            batchKey,
-            profileName: job.profileName,
-            link: job.link,
-          }),
-        });
-        const data = (await res.json()) as {
-          success?: boolean;
-          error?: string;
-          deletedApplicationId?: string | null;
-        };
-        if (!res.ok || !data.success) {
-          throw new Error(data.error ?? "Delete failed");
-        }
+        await gqlMarkApplicationApplied(job.applicationId);
+        removeJob(job.applicationId);
+        setStatus(`Marked applied · ${job.company}`);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Mark applied failed");
+      } finally {
+        setActingId(null);
+      }
+    },
+    [removeJob]
+  );
 
-        setJobs((prev) => {
-          const next = prev.map((j) =>
-            j.index === job.index ? { ...j, disabled: true } : j
-          );
-          if (selectedIndex === job.index) {
-            const first = next.find((j) => !j.disabled);
-            setSelectedIndex(first?.index ?? null);
-          }
-          return next;
-        });
-        setStatus(
-          data.deletedApplicationId
-            ? `Removed ${job.company || "job"} from DB (link, PDF, job JSON kept)`
-            : `No DB application found for ${job.company || "job"} (row disabled)`
-        );
+  const handleDelete = useCallback(
+    async (job: ApplyBatchApplication) => {
+      setActingId(job.applicationId);
+      setError("");
+      try {
+        await gqlDeleteApplication(job.applicationId);
+        removeJob(job.applicationId);
+        setStatus(`Deleted · ${job.company}`);
       } catch (e) {
         setError(e instanceof Error ? e.message : "Delete failed");
       } finally {
-        setDeletingKey(null);
+        setActingId(null);
       }
     },
-    [batchKey, selectedIndex]
+    [removeJob]
   );
 
   const handleSendQuestions = useCallback(async () => {
@@ -167,20 +127,11 @@ export default function ApplyBatchSection() {
       setError("Enter questions first.");
       return;
     }
-    const selected = jobs.find((j) => j.index === selectedIndex && !j.disabled);
+    const selected = jobs.find((j) => j.applicationId === selectedId);
     if (!selected) {
-      setError("Select an active job first.");
+      setError("Select a job first.");
       return;
     }
-    const jobRecord = selected.job ?? {};
-    const description = jobDescriptionFromRecord(jobRecord);
-    const title =
-      selected.title ||
-      (typeof jobRecord.title === "string" ? jobRecord.title.trim() : "");
-    const company =
-      selected.company ||
-      (typeof jobRecord.company === "string" ? jobRecord.company.trim() : "");
-    const profile = jobRecord.profile ?? null;
 
     setSending(true);
     setError("");
@@ -191,13 +142,11 @@ export default function ApplyBatchSection() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           questions: text,
-          jobIndex: selected.index,
-          batchKey: batchKey || null,
-          company,
-          title,
-          description,
-          profile,
-          link: selected.link,
+          company: selected.company,
+          title: selected.title,
+          description: selected.description,
+          profile: selected.resume,
+          link: selected.originalLink || selected.link,
         }),
       });
       const data = (await res.json()) as { success?: boolean; error?: string };
@@ -206,7 +155,7 @@ export default function ApplyBatchSection() {
       }
       setQuestions("");
       setStatus(
-        `Sent for ${company || "job"} — enable Listen in the ChatGPT profile to submit`
+        `Sent for ${selected.company || "job"} — enable Listen in the ChatGPT profile to submit`
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Send failed");
@@ -214,7 +163,7 @@ export default function ApplyBatchSection() {
     } finally {
       setSending(false);
     }
-  }, [questions, jobs, selectedIndex, batchKey]);
+  }, [questions, jobs, selectedId]);
 
   return (
     <details open style={{ marginTop: "10px", borderTop: "1px solid #e4e4e7", paddingTop: "8px" }}>
@@ -222,107 +171,87 @@ export default function ApplyBatchSection() {
         Apply batch (5 jobs)
       </summary>
       <p style={{ margin: "0 0 6px", fontSize: "11px", color: "#71717a" }}>
-        Opens the next 5 links from the latest batch in data/links.json. Delete removes the DB application only
-        and disables the row (link, PDF, and job JSON are kept). Opening again removes only 1.pdf–5.pdf and those
-        links from links.json, then loads the next 5.
+        Loads the 5 earliest applications with status applying (non-bot), opens their original job
+        links, and lets you mark applied or delete each row.
       </p>
-      <div style={{ display: "flex", gap: "6px", marginBottom: "6px" }}>
-        <button type="button" className="btn-primary" onClick={handleOpen} disabled={loading} style={{ flex: 1 }}>
-          {loading ? "Working…" : "Open 5 jobs"}
-        </button>
-        <button
-          type="button"
-          className="btn-secondary"
-          onClick={() => void loadJobs(false)}
-          disabled={loading}
-          style={{ flex: 1 }}
-        >
-          Refresh list
-        </button>
-      </div>
-      {batchKey && (
-        <p style={{ margin: "4px 0 6px", fontSize: "11px", color: "#3f3f46" }}>
-          Batch: <strong>{batchKey}</strong>
-        </p>
-      )}
+      <button
+        type="button"
+        className="btn-primary"
+        onClick={() => void handleOpen()}
+        disabled={loading}
+        style={{ width: "100%", marginBottom: "8px" }}
+      >
+        {loading ? "Working…" : "Open 5 jobs"}
+      </button>
       {jobs.length > 0 && (
         <ul style={{ margin: "0 0 8px", padding: 0, listStyle: "none" }}>
           {jobs.map((job) => {
-            const isSelected = !job.disabled && selectedIndex === job.index;
-            const pdfLabel = job.pdfOriginalName ?? "—";
-            const pdfHint = job.disabled
-              ? " (DB removed)"
-              : job.pdfRenamedTo
-                ? ` → ${job.pdfRenamedTo}`
-                : job.pdfRenameSkippedReason
-                  ? ` (${job.pdfRenameSkippedReason})`
-                  : job.pdfValidated
-                    ? ""
-                    : " (not validated)";
-            const rowKey = `${batchKey}-${job.index}-${job.link}`;
-            const isDeleting = deletingKey === jobKey(job, batchKey);
+            const isSelected = selectedId === job.applicationId;
+            const isActing = actingId === job.applicationId;
+            const jobUrl = job.originalLink || job.link;
 
             return (
-              <li key={rowKey} style={{ marginBottom: "4px" }}>
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "stretch",
-                    gap: "4px",
-                    opacity: job.disabled ? 0.45 : 1,
-                  }}
-                >
+              <li key={job.applicationId} style={{ marginBottom: "6px" }}>
+                <div style={{ display: "flex", alignItems: "stretch", gap: "4px" }}>
                   <label
                     style={{
                       flex: 1,
-                      display: "flex",
-                      alignItems: "flex-start",
-                      gap: "6px",
-                      padding: "6px",
+                      display: "block",
+                      padding: "6px 8px",
                       borderRadius: "4px",
                       border: isSelected ? "2px solid #2563eb" : "1px solid #e4e4e7",
-                      background: job.disabled ? "#f4f4f5" : isSelected ? "#eff6ff" : "#fff",
-                      cursor: job.disabled ? "not-allowed" : "pointer",
+                      background: isSelected ? "#eff6ff" : "#fff",
+                      cursor: "pointer",
                       fontSize: "11px",
                     }}
                   >
-                    <input
-                      type="radio"
-                      name="apply-batch-job"
-                      checked={isSelected}
-                      disabled={job.disabled}
-                      onChange={() => !job.disabled && setSelectedIndex(job.index)}
-                      style={{ marginTop: "2px", width: "auto" }}
-                    />
-                    <span style={{ textDecoration: job.disabled ? "line-through" : undefined }}>
-                      <strong>{job.index}</strong> — {job.company || "Unknown company"} —{" "}
-                      <span style={{ color: "#52525b" }}>{pdfLabel}</span>
-                      {pdfHint && (
-                        <span
-                          style={{
-                            color: job.disabled ? "#71717a" : job.pdfRenamedTo ? "#16a34a" : "#b45309",
-                            fontSize: "10px",
-                          }}
-                        >
-                          {pdfHint}
-                        </span>
-                      )}
-                    </span>
+                    <div style={{ display: "flex", alignItems: "flex-start", gap: "6px" }}>
+                      <input
+                        type="radio"
+                        name="apply-batch-job"
+                        checked={isSelected}
+                        onChange={() => setSelectedId(job.applicationId)}
+                        style={{ marginTop: "3px", width: "auto", flexShrink: 0 }}
+                      />
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, marginBottom: "2px" }}>
+                          {job.company || "Unknown company"} — {job.profileName}
+                        </div>
+                        {jobUrl ? (
+                          <a
+                            href={jobUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            style={{ color: "#2563eb", textDecoration: "underline", wordBreak: "break-word" }}
+                          >
+                            {job.title || jobUrl}
+                          </a>
+                        ) : (
+                          <span>{job.title || "No title"}</span>
+                        )}
+                      </div>
+                    </div>
                   </label>
                   <button
                     type="button"
                     className="btn-secondary"
-                    title="Remove DB application; keeps link, PDF(s), and job JSON"
-                    disabled={job.disabled || isDeleting || loading}
-                    onClick={() => void handleDelete(job)}
-                    style={{
-                      padding: "4px 8px",
-                      minWidth: "32px",
-                      fontSize: "14px",
-                      lineHeight: 1,
-                    }}
+                    title="Mark applied"
+                    disabled={isActing || loading}
+                    onClick={() => void handleMarkApplied(job)}
+                    style={{ padding: "4px 8px", minWidth: "32px", fontSize: "14px", lineHeight: 1 }}
                   >
-                    {isDeleting ? "…" : "🗑"}
+                    {isActing ? "…" : "✓"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    title="Delete application"
+                    disabled={isActing || loading}
+                    onClick={() => void handleDelete(job)}
+                    style={{ padding: "4px 8px", minWidth: "32px", fontSize: "14px", lineHeight: 1 }}
+                  >
+                    {isActing ? "…" : "🗑"}
                   </button>
                 </div>
               </li>
@@ -340,14 +269,16 @@ export default function ApplyBatchSection() {
       <button
         type="button"
         className="btn-primary"
-        onClick={handleSendQuestions}
-        disabled={sending || !questions.trim() || jobs.every((j) => j.disabled)}
+        onClick={() => void handleSendQuestions()}
+        disabled={sending || !questions.trim() || jobs.length === 0}
         style={{ marginTop: "6px" }}
       >
         {sending ? "Sending…" : "Send questions"}
       </button>
       {status && (
-        <p style={{ margin: "6px 0 0", fontSize: "11px", color: "#3f3f46", wordBreak: "break-word" }}>{status}</p>
+        <p style={{ margin: "6px 0 0", fontSize: "11px", color: "#3f3f46", wordBreak: "break-word" }}>
+          {status}
+        </p>
       )}
       {error && <p className="error">{error}</p>}
       <RelayListener />

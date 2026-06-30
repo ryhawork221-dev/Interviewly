@@ -79,9 +79,9 @@ export function ApplicationTabbedPanels({
   const handleDownloadResumePdf = async () => {
     setDownloadError("");
     try {
-      const res = await fetch(
-        `/api/applications/${applicationId}/resume-pdf?templateId=${encodeURIComponent(selectedTemplateId || "")}`
-      );
+      const params = new URLSearchParams({ applicationId });
+      if (selectedTemplateId) params.set("templateId", selectedTemplateId);
+      const res = await fetch(`/api/file/download?${params.toString()}`);
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         throw new Error((err as { error?: string }).error || "PDF download failed");

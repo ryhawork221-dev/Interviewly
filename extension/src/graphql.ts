@@ -225,3 +225,103 @@ export async function gqlExtensionImportJobJson(input: {
     throw new Error(gqlErrorMessage(err, "Import failed"));
   }
 }
+
+export interface ApplyBatchApplication {
+  applicationId: string;
+  company: string;
+  title: string;
+  link: string;
+  originalLink: string;
+  profileId: string;
+  profileName: string;
+  description: string;
+  resume: unknown;
+}
+
+function mapApplyBatchApplication(
+  app: Record<string, unknown>,
+  profileNameById: Map<string, string>
+): ApplyBatchApplication {
+  const job = (app.associatedJob ?? {}) as Record<string, unknown>;
+  const profileId = String(app.associatedProfile ?? "");
+  const link = String(job.link ?? "");
+  return {
+    applicationId: String(app._id ?? ""),
+    company: String(job.company ?? ""),
+    title: String(job.title ?? ""),
+    link,
+    originalLink: String(job.originalLink ?? link),
+    profileId,
+    profileName: profileNameById.get(profileId) ?? "Unknown profile",
+    description: String(job.description ?? ""),
+    resume: app.resume ?? null,
+  };
+}
+
+/** Earliest applying, non-bot applications for the apply-batch panel. */
+export async function gqlApplyBatchApplications(): Promise<ApplyBatchApplication[]> {
+  const [appsRes, profiles] = await Promise.all([
+    extensionApollo.query<{
+      applications: { applications: Record<string, unknown>[] };
+    }>({
+      query: gql`
+        query ApplyBatchApplications {
+          applications(
+            page: 1
+            pageSize: 5
+            status: "applying"
+            bot: false
+            sortBy: "createdAt"
+            sortOrder: "asc"
+          ) {
+            applications
+          }
+        }
+      `,
+      fetchPolicy: "network-only",
+    }),
+    gqlProfiles(),
+  ]);
+
+  const profileNameById = new Map(
+    profiles.map((p) => [p._id, p.profile?.info?.name ?? p._id])
+  );
+  const rows = appsRes.data?.applications?.applications ?? [];
+  return rows.map((app) => mapApplyBatchApplication(app, profileNameById));
+}
+
+export async function gqlMarkApplicationApplied(applicationId: string): Promise<void> {
+  try {
+    const res = await extensionApollo.mutate<{ updateApplicationStatus: { ok: boolean } }>({
+      mutation: gql`
+        mutation MarkApplicationApplied($id: ID!) {
+          updateApplicationStatus(id: $id, status: "applied") {
+            ok
+          }
+        }
+      `,
+      variables: { id: applicationId },
+    });
+    if (!res.data?.updateApplicationStatus?.ok) throw new Error("Update failed");
+  } catch (err) {
+    throw new Error(gqlErrorMessage(err, "Mark applied failed"));
+  }
+}
+
+export async function gqlDeleteApplication(applicationId: string): Promise<void> {
+  try {
+    const res = await extensionApollo.mutate<{ deleteApplication: { ok: boolean } }>({
+      mutation: gql`
+        mutation DeleteApplication($id: ID!) {
+          deleteApplication(id: $id) {
+            ok
+          }
+        }
+      `,
+      variables: { id: applicationId },
+    });
+    if (!res.data?.deleteApplication?.ok) throw new Error("Delete failed");
+  } catch (err) {
+    throw new Error(gqlErrorMessage(err, "Delete failed"));
+  }
+}

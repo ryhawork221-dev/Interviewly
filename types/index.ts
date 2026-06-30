@@ -94,6 +94,7 @@ export interface TemplateDoc {
   _id?: ObjectId;
   name: string;
   template: string;
+  default?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }

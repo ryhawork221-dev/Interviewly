@@ -30,7 +30,16 @@ export const applicationQueryResolvers = {
   applications: requireAuth(
     async (
       _p: unknown,
-      args: { page?: number; pageSize?: number; search?: string; profileId?: string; status?: string },
+      args: {
+        page?: number;
+        pageSize?: number;
+        search?: string;
+        profileId?: string;
+        status?: string;
+        bot?: boolean;
+        sortBy?: string;
+        sortOrder?: string;
+      },
       ctx: GraphQLContext
     ) => {
       const page = Math.max(1, args.page ?? 1);
@@ -38,6 +47,8 @@ export const applicationQueryResolvers = {
       const searchQuery = (args.search ?? "").trim();
       const profileIdParam = (args.profileId ?? "").trim();
       const statusParam = normalizeStatus((args.status ?? "").trim());
+      const sortBy = (args.sortBy ?? "updatedAt").trim() === "createdAt" ? "createdAt" : "updatedAt";
+      const sortOrder = (args.sortOrder ?? "desc").trim().toLowerCase() === "asc" ? 1 : -1;
 
       const { profileIds } = await loadAppAccess(ctx);
       const parts: Record<string, unknown>[] = [];
@@ -68,6 +79,12 @@ export const applicationQueryResolvers = {
 
       if (statusParam) {
         parts.push({ status: statusParam });
+      }
+
+      if (args.bot === true) {
+        parts.push({ bot: true });
+      } else if (args.bot === false) {
+        parts.push({ bot: { $ne: true } });
       }
 
       const filter: Record<string, unknown> =
@@ -111,7 +128,7 @@ export const applicationQueryResolvers = {
           },
         },
         { $project: { _schedIv: 0 } },
-        { $sort: { updatedAt: -1 } },
+        { $sort: { [sortBy]: sortOrder } },
         { $skip: skip },
         { $limit: pageSize },
       ];

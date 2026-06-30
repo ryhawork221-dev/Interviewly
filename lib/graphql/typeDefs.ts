@@ -14,6 +14,7 @@ export const typeDefs = /* GraphQL */ `
     _id: ID!
     name: String!
     template: String
+    default: Boolean
     createdAt: String
     updatedAt: String
   }
@@ -145,7 +146,7 @@ export const typeDefs = /* GraphQL */ `
     users(ids: [ID!]): [User!]!
     user(id: ID!): User
 
-    applications(page: Int, pageSize: Int, search: String, profileId: ID, status: String): ApplicationsPage!
+    applications(page: Int, pageSize: Int, search: String, profileId: ID, status: String, bot: Boolean, sortBy: String, sortOrder: String): ApplicationsPage!
     application(id: ID!): JSON
 
     interviews(
@@ -177,8 +178,8 @@ export const typeDefs = /* GraphQL */ `
     updateProfile(id: ID!, profile: JSON, detailLink: String): MutationResult!
     deleteProfile(id: ID!): MutationResult!
 
-    createTemplate(name: String, template: String): CreateResult!
-    updateTemplate(id: ID!, name: String, template: String): MutationResult!
+    createTemplate(name: String, template: String, default: Boolean): CreateResult!
+    updateTemplate(id: ID!, name: String, template: String, default: Boolean): MutationResult!
     deleteTemplate(id: ID!): MutationResult!
 
     createPrompt(name: String, prompt: String, default: Boolean): CreateResult!

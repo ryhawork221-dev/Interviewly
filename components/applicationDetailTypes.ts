@@ -15,6 +15,7 @@ export interface ApplicationDetailModel {
   interestStatement: string;
   status: string;
   bot: boolean;
+  templateId?: string;
   createdAt: string;
   updatedAt: string;
   generationPrompt?: string;

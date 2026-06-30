@@ -125,6 +125,7 @@ export const COLLECTION_CONFIGS = {
     projectionMap: {
       name: "name",
       template: "template",
+      default: "default",
       createdAt: "createdAt",
       updatedAt: "updatedAt",
     },

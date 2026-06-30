@@ -206,13 +206,13 @@ export async function loadTemplatesWithContent(): Promise<
   return data.templates;
 }
 
-/** Templates with content + timestamps for the admin management table. */
+/** Templates with timestamps for the admin management table. */
 export async function loadTemplatesAdmin() {
   const data = await runQuery<{
     templates: {
       _id: string;
       name: string;
-      template: string;
+      default?: boolean;
       createdAt: string;
       updatedAt: string;
     }[];
@@ -222,7 +222,7 @@ export async function loadTemplatesAdmin() {
         templates {
           _id
           name
-          template
+          default
           createdAt
           updatedAt
         }
@@ -258,11 +258,11 @@ export async function loadTemplate(id: string) {
   return data.template;
 }
 
-export async function createTemplate(input: { name?: string; template?: string }) {
+export async function createTemplate(input: { name?: string; template?: string; default?: boolean }) {
   const data = await runMutation<{ createTemplate: { id: string } }>(
     gql`
-      mutation CreateTemplate($name: String, $template: String) {
-        createTemplate(name: $name, template: $template) {
+      mutation CreateTemplate($name: String, $template: String, $default: Boolean) {
+        createTemplate(name: $name, template: $template, default: $default) {
           id
         }
       }
@@ -272,11 +272,16 @@ export async function createTemplate(input: { name?: string; template?: string }
   return data.createTemplate;
 }
 
-export async function updateTemplate(input: { id: string; name?: string; template?: string }) {
+export async function updateTemplate(input: {
+  id: string;
+  name?: string;
+  template?: string;
+  default?: boolean;
+}) {
   await runMutation(
     gql`
-      mutation UpdateTemplate($id: ID!, $name: String, $template: String) {
-        updateTemplate(id: $id, name: $name, template: $template) {
+      mutation UpdateTemplate($id: ID!, $name: String, $template: String, $default: Boolean) {
+        updateTemplate(id: $id, name: $name, template: $template, default: $default) {
           ok
         }
       }
@@ -677,18 +682,33 @@ export async function loadApplications(vars: {
   search?: string;
   profileId?: string;
   status?: string;
+  bot?: boolean;
+  sortBy?: string;
+  sortOrder?: string;
 }) {
   const data = await runQuery<{
     applications: { applications: Record<string, unknown>[]; total: number };
   }>(
     gql`
-      query Applications($page: Int, $pageSize: Int, $search: String, $profileId: ID, $status: String) {
+      query Applications(
+        $page: Int
+        $pageSize: Int
+        $search: String
+        $profileId: ID
+        $status: String
+        $bot: Boolean
+        $sortBy: String
+        $sortOrder: String
+      ) {
         applications(
           page: $page
           pageSize: $pageSize
           search: $search
           profileId: $profileId
           status: $status
+          bot: $bot
+          sortBy: $sortBy
+          sortOrder: $sortOrder
         ) {
           applications
           total

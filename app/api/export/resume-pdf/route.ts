@@ -2,11 +2,14 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { collections } from "@/lib/db";
-import { ObjectId } from "mongodb";
-import { compileResumeTemplate, buildResumeTemplateData } from "@/lib/handlebars";
-import { renderResumeHtmlToPdf } from "@/lib/resumePdf";
-import type { ResumeTemplateData, ResumeData } from "@/types";
+import {
+  generateResumePdfBuffer,
+  loadResumePdfAccessContext,
+  resolveTemplateById,
+  ResumePdfError,
+  sanitizePdfFilename,
+} from "@/lib/generateResumePdf";
+import type { ResumeData } from "@/types";
 
 export async function POST(request: Request) {
   try {
@@ -23,37 +26,20 @@ export async function POST(request: Request) {
     if (!resume || typeof resume !== "object") {
       return NextResponse.json({ error: "Resume object is required" }, { status: 400 });
     }
-    if (!templateIdParam || !ObjectId.isValid(templateIdParam)) {
+    if (!templateIdParam) {
       return NextResponse.json({ error: "Valid templateId is required" }, { status: 400 });
     }
 
     const db = await getDb();
-    const user = await db.collection(collections.users).findOne({
-      email: session.user.email,
-    });
-    if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
+    const ctx = await loadResumePdfAccessContext(db, session.user.email);
+    if (!ctx) return NextResponse.json({ error: "User not found" }, { status: 404 });
 
-    const userAdmin = (user as { isAdmin?: boolean }).isAdmin;
-    const userTemplateIds = ((user as { accessibleTemplates?: ObjectId[] }).accessibleTemplates ?? []) as ObjectId[];
-    const requestedId = new ObjectId(templateIdParam);
-    if (!userAdmin && !userTemplateIds.some((tid) => tid.toString() === requestedId.toString())) {
-      return NextResponse.json({ error: "Forbidden: template not accessible" }, { status: 403 });
-    }
-
-    const templateDoc = await db.collection(collections.templates).findOne({ _id: requestedId });
-    if (!templateDoc || !(templateDoc as { template?: string }).template) {
-      return NextResponse.json({ error: "Template not found" }, { status: 404 });
-    }
-
-    const templateString = (templateDoc as unknown as { template: string }).template;
-    const templateData: ResumeTemplateData = resume;
-    const data = buildResumeTemplateData(templateData);
-    const htmlContent = compileResumeTemplate(templateString, data);
-    const pdfBuffer = await renderResumeHtmlToPdf(htmlContent);
-    const baseName = typeof filename === "string" && filename.trim()
-      ? filename.trim().replace(/\.pdf$/i, "")
-      : "resume";
-    const safeName = `${baseName.replace(/[^a-zA-Z0-9-_]/g, "-")}.pdf`;
+    const templateString = await resolveTemplateById(db, templateIdParam, ctx);
+    const pdfBuffer = await generateResumePdfBuffer(resume, templateString);
+    const safeName = sanitizePdfFilename(
+      typeof filename === "string" ? filename : "resume",
+      "resume"
+    );
 
     return new NextResponse(new Blob([new Uint8Array(pdfBuffer)], { type: "application/pdf" }), {
       status: 200,
@@ -63,6 +49,9 @@ export async function POST(request: Request) {
       },
     });
   } catch (e) {
+    if (e instanceof ResumePdfError) {
+      return NextResponse.json({ error: e.message }, { status: e.status });
+    }
     console.error("Export resume PDF failed:", e);
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "PDF generation failed" },

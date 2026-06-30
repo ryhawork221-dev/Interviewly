@@ -1,8 +1,77 @@
+import fs from "fs";
+import os from "os";
+import path from "path";
+
 /**
  * Shared HTML → PDF pipeline for resume templates (Puppeteer).
  * Fixes multi-page gaps caused by page-break-inside: avoid on large experience blocks,
  * double margins, and missing print media emulation.
  */
+
+function ensurePuppeteerCacheDir(): void {
+  if (!process.env.PUPPETEER_CACHE_DIR) {
+    process.env.PUPPETEER_CACHE_DIR = path.join(os.homedir(), ".cache", "puppeteer");
+  }
+}
+
+function findChromeInPuppeteerCache(): string | undefined {
+  const cacheRoot = process.env.PUPPETEER_CACHE_DIR ?? path.join(os.homedir(), ".cache", "puppeteer");
+  const chromeRoot = path.join(cacheRoot, "chrome");
+  if (!fs.existsSync(chromeRoot)) return undefined;
+
+  const entries = fs.readdirSync(chromeRoot, { withFileTypes: true });
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const candidate = path.join(chromeRoot, entry.name, "chrome-win64", "chrome.exe");
+    if (fs.existsSync(candidate)) return candidate;
+    const linuxCandidate = path.join(chromeRoot, entry.name, "chrome-linux64", "chrome");
+    if (fs.existsSync(linuxCandidate)) return linuxCandidate;
+    const macCandidate = path.join(
+      chromeRoot,
+      entry.name,
+      "chrome-mac-arm64",
+      "Google Chrome for Testing.app",
+      "Contents",
+      "MacOS",
+      "Google Chrome for Testing"
+    );
+    if (fs.existsSync(macCandidate)) return macCandidate;
+  }
+  return undefined;
+}
+
+function findSystemChrome(): string | undefined {
+  const candidates: string[] = [];
+  if (process.platform === "win32") {
+    const localAppData = process.env.LOCALAPPDATA;
+    if (localAppData) {
+      candidates.push(path.join(localAppData, "Google", "Chrome", "Application", "chrome.exe"));
+    }
+    candidates.push(
+      "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe"
+    );
+  } else if (process.platform === "darwin") {
+    candidates.push(
+      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+      "/Applications/Chromium.app/Contents/MacOS/Chromium"
+    );
+  } else {
+    candidates.push("/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser");
+  }
+  return candidates.find((p) => fs.existsSync(p));
+}
+
+async function resolveChromeExecutable(puppeteer: typeof import("puppeteer")): Promise<string | undefined> {
+  ensurePuppeteerCacheDir();
+  try {
+    const bundled = puppeteer.default.executablePath();
+    if (bundled && fs.existsSync(bundled)) return bundled;
+  } catch {
+    // Fall through to manual discovery.
+  }
+  return findChromeInPuppeteerCache() ?? findSystemChrome();
+}
 
 const RESUME_PDF_PRINT_CSS = `<style id="interviewly-pdf-print">
 @page {
@@ -70,8 +139,15 @@ export function prepareResumeHtmlForPdf(html: string): string {
 export async function renderResumeHtmlToPdf(html: string): Promise<Buffer> {
   const fullHtml = prepareResumeHtmlForPdf(html);
   const puppeteer = await import("puppeteer");
+  const executablePath = await resolveChromeExecutable(puppeteer);
+  if (!executablePath) {
+    throw new Error(
+      "Chrome not found for PDF export. Run `npx puppeteer browsers install chrome` or install Google Chrome."
+    );
+  }
   const browser = await puppeteer.default.launch({
     headless: true,
+    executablePath,
     args: ["--no-sandbox", "--disable-setuid-sandbox"],
   });
   try {

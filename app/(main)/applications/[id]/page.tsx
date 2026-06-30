@@ -54,10 +54,16 @@ export default function ApplicationDetailPage() {
     if (!id) return;
     Promise.all([loadApplication(id), loadTemplatesWithContent(), loadProfileOptions()])
       .then(([app, tmpls, profs]) => {
-        setApplication(app as unknown as ApplicationDetailModel);
+        const appModel = app as unknown as ApplicationDetailModel;
+        setApplication(appModel);
         setTemplates(tmpls as ResumeTemplateOption[]);
         setProfiles(profs);
-        if (tmpls.length && !selectedTemplateId) setSelectedTemplateId(tmpls[0]._id);
+        const tmplList = tmpls as ResumeTemplateOption[];
+        if (appModel.templateId && tmplList.some((t) => t._id === appModel.templateId)) {
+          setSelectedTemplateId(appModel.templateId);
+        } else if (tmplList.length) {
+          setSelectedTemplateId(tmplList[0]._id);
+        }
         setLoading(false);
       })
       .catch(() => setLoading(false));

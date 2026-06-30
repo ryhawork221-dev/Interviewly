@@ -3,42 +3,21 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
-import Handlebars from "handlebars";
-import { DUMMY_RESUME } from "@/lib/dummyResume";
-import { buildResumeTemplateData } from "@/lib/handlebars";
-import { deleteTemplate, loadTemplatesAdmin } from "@/lib/graphql/api";
+import { deleteTemplate, loadTemplatesAdmin, updateTemplate } from "@/lib/graphql/api";
 
 interface Template {
   _id: string;
   name: string;
-  template: string;
+  default?: boolean;
   createdAt: string;
   updatedAt: string;
-}
-
-function PreviewCell({ template }: { template: string }) {
-  const data = buildResumeTemplateData(DUMMY_RESUME);
-  let html = "";
-  try {
-    const compiled = Handlebars.compile(template);
-    html = compiled(data);
-  } catch {
-    html = "<p>Invalid template</p>";
-  }
-  return (
-    <iframe
-      title="preview"
-      className="h-24 w-full border-0 bg-white"
-      srcDoc={html}
-      sandbox="allow-same-origin"
-    />
-  );
 }
 
 export default function ResumeTemplateManagementPage() {
   const router = useRouter();
   const [templates, setTemplates] = useState<Template[]>([]);
   const [loading, setLoading] = useState(true);
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
 
   useEffect(() => {
     loadTemplatesAdmin()
@@ -57,6 +36,23 @@ export default function ResumeTemplateManagementPage() {
       setTemplates((prev) => prev.filter((t) => t._id !== id));
     } catch {
       // ignore
+    }
+  };
+
+  const handleDefaultChange = async (template: Template, checked: boolean) => {
+    setUpdatingId(template._id);
+    try {
+      await updateTemplate({ id: template._id, default: checked });
+      setTemplates((prev) =>
+        prev.map((t) => ({
+          ...t,
+          default: checked ? t._id === template._id : t._id === template._id ? false : t.default,
+        }))
+      );
+    } catch {
+      // ignore
+    } finally {
+      setUpdatingId(null);
     }
   };
 
@@ -87,7 +83,7 @@ export default function ResumeTemplateManagementPage() {
           <thead className="border-b border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800">
             <tr>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Name</th>
-              <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100 w-48">Preview</th>
+              <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Default</th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Created</th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Updated</th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Actions</th>
@@ -103,8 +99,14 @@ export default function ResumeTemplateManagementPage() {
                 <td className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">
                   {template.name}
                 </td>
-                <td className="px-4 py-3 w-48">
-                  <PreviewCell template={template.template} />
+                <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(template.default)}
+                    disabled={updatingId === template._id}
+                    onChange={(e) => void handleDefaultChange(template, e.target.checked)}
+                    aria-label={`Default template: ${template.name}`}
+                  />
                 </td>
                 <td className="px-4 py-3 text-zinc-600 dark:text-zinc-400">
                   {template.createdAt

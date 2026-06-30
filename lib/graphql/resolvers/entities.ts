@@ -45,6 +45,7 @@ export const entityTypeResolvers = {
     ...common,
     name: (doc: Doc) => String(doc.name ?? ""),
     template: (doc: Doc) => (typeof doc.template === "string" ? doc.template : ""),
+    default: (doc: Doc) => Boolean(doc.default),
   },
   Prompt: {
     ...common,
@@ -137,30 +138,43 @@ export const entityMutationResolvers = {
 
   // Templates
   createTemplate: requireAdmin(
-    async (_p: unknown, args: { name?: string; template?: string }, ctx: GraphQLContext) => {
+    async (
+      _p: unknown,
+      args: { name?: string; template?: string; default?: boolean },
+      ctx: GraphQLContext
+    ) => {
       const now = new Date();
-      const result = await ctx.db.collection(collections.templates).insertOne({
+      const doc = {
         name: args.name ?? "New Template",
         template: args.template ?? "",
+        default: Boolean(args.default),
         createdAt: now,
         updatedAt: now,
-      });
+      };
+      if (doc.default) {
+        await ctx.db.collection(collections.templates).updateMany({}, { $set: { default: false } });
+      }
+      const result = await ctx.db.collection(collections.templates).insertOne(doc);
       return { id: result.insertedId.toString() };
     }
   ),
   updateTemplate: requireAdmin(
     async (
       _p: unknown,
-      args: { id: string; name?: string; template?: string },
+      args: { id: string; name?: string; template?: string; default?: boolean },
       ctx: GraphQLContext
     ) => {
       const oid = requireValidId(args.id);
+      if (args.default === true) {
+        await ctx.db.collection(collections.templates).updateMany({}, { $set: { default: false } });
+      }
+      const update: Record<string, unknown> = { updatedAt: new Date() };
+      if (args.name !== undefined) update.name = args.name;
+      if (args.template !== undefined) update.template = args.template;
+      if (args.default !== undefined) update.default = Boolean(args.default);
       const result = await ctx.db
         .collection(collections.templates)
-        .updateOne(
-          { _id: oid },
-          { $set: { name: args.name, template: args.template, updatedAt: new Date() } }
-        );
+        .updateOne({ _id: oid }, { $set: update });
       if (result.matchedCount === 0) throw notFound("Template not found");
       return { ok: true };
     }
