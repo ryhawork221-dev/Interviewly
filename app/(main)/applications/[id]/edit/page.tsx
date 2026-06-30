@@ -7,6 +7,12 @@ import { ResumePreview } from "@/components/ResumePreview";
 import { JsonEditor } from "@/components/JsonEditor";
 import { downloadResumeAsDocx } from "@/lib/docx";
 import type { ResumeTemplateData } from "@/types";
+import {
+  loadApplication,
+  loadProfileOptions,
+  loadTemplatesWithContent,
+  updateApplication,
+} from "@/lib/graphql/api";
 
 const DEFAULT_RESUME_JSON = `{
   "info": {
@@ -75,13 +81,9 @@ export default function EditApplicationPage() {
 
   useEffect(() => {
     if (!id) return;
-    Promise.all([
-      fetch(`/api/applications/${id}`).then((r) => r.json()),
-      fetch("/api/profiles").then((r) => r.json()),
-      fetch("/api/templates").then((r) => r.json()),
-    ])
+    Promise.all([loadApplication(id), loadProfileOptions(), loadTemplatesWithContent()])
       .then(([app, profs, tmpls]) => {
-        setApplication(app);
+        setApplication(app as unknown as Application);
         setProfiles(profs);
         setTemplates(tmpls);
         if (tmpls.length) setSelectedTemplateId(tmpls[0]._id);
@@ -205,37 +207,27 @@ export default function EditApplicationPage() {
     }
     setSaveLoading(true);
     try {
-      const res = await fetch(`/api/applications/${id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          company: company.trim(),
-          title: title.trim(),
-          description: jd.trim(),
-          link: link.trim(),
-          aboutCompany: aboutCompany.trim(),
-          profileId,
-          resume: {
-            info: parsedResume.info,
-            summary: parsedResume.summary ?? "",
-            skills: parsedResume.skills ?? [],
-            education: parsedResume.education ?? [],
-            experience: parsedResume.experience ?? [],
-            projects: parsedResume.projects ?? [],
-            certifications: parsedResume.certifications ?? [],
-          },
-        }),
+      await updateApplication(id, {
+        company: company.trim(),
+        title: title.trim(),
+        description: jd.trim(),
+        link: link.trim(),
+        aboutCompany: aboutCompany.trim(),
+        profileId,
+        resume: {
+          info: parsedResume.info,
+          summary: parsedResume.summary ?? "",
+          skills: parsedResume.skills ?? [],
+          education: parsedResume.education ?? [],
+          experience: parsedResume.experience ?? [],
+          projects: parsedResume.projects ?? [],
+          certifications: parsedResume.certifications ?? [],
+        },
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setSaveError(data.error ?? "Failed to save application");
-        setSaveLoading(false);
-        return;
-      }
       router.push(`/applications/${id}`);
       router.refresh();
-    } catch {
-      setSaveError("Something went wrong.");
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "Failed to save application");
     }
     setSaveLoading(false);
   };

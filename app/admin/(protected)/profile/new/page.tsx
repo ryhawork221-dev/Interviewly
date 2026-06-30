@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { JsonEditor } from "@/components/JsonEditor";
+import { createProfile } from "@/lib/graphql/api";
 
 const DEFAULT_PROFILE = {
   profile: {
@@ -47,21 +48,11 @@ export default function NewProfilePage() {
     }
     setSaving(true);
     try {
-      const res = await fetch("/api/profiles/new", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...parsed, detailLink: detailLink.trim() }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error ?? "Create failed");
-        setSaving(false);
-        return;
-      }
+      await createProfile({ profile: parsed.profile, detailLink: detailLink.trim() });
       router.push("/admin/profile-management");
       router.refresh();
-    } catch {
-      setError("Create failed");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Create failed");
       setSaving(false);
     }
   };

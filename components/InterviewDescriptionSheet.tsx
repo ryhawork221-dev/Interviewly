@@ -5,9 +5,9 @@ import { JobTitleLink } from "@/components/JobTitleLink";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { ProfileNameLink } from "@/components/ProfileNameLink";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
+import { updateInterview } from "@/lib/graphql/api";
 import {
   INTERVIEW_WORKFLOW_LABELS,
-  applicationStageLabel,
   type InterviewDetails,
   type InterviewWorkflowStatus,
 } from "@/types";
@@ -17,7 +17,6 @@ export type InterviewDescriptionSheetRow = {
   associatedApplication: string;
   associatedProfile: string;
   associatedJob: { company: string; title: string; link: string } | null;
-  stage?: string;
   status?: InterviewWorkflowStatus;
   interview?: InterviewDetails | null;
 };
@@ -65,18 +64,13 @@ export function InterviewDescriptionSheet({
     setError("");
     try {
       const slug = interviewDetailSlug(row.associatedApplication, row._id);
-      const res = await fetch(`/api/interviews/${encodeURIComponent(slug)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          interview: {
-            ...(iv ?? {}),
-            description: draft.trim(),
-          },
-        }),
+      await updateInterview({
+        slug,
+        interview: {
+          ...(iv ?? {}),
+          description: draft.trim(),
+        },
       });
-      const j = await res.json();
-      if (!res.ok) throw new Error((j as { error?: string }).error || "Save failed");
       onSaved(draft.trim());
       setEditing(false);
     } catch (e) {
@@ -156,14 +150,6 @@ export function InterviewDescriptionSheet({
               {row.status ? INTERVIEW_WORKFLOW_LABELS[row.status] : "—"}
             </dd>
           </div>
-          {row.stage ? (
-            <div className="col-span-2">
-              <dt className="text-zinc-500 dark:text-zinc-400">Stage</dt>
-              <dd className="font-medium text-zinc-800 dark:text-zinc-200">
-                {applicationStageLabel(row.stage)}
-              </dd>
-            </div>
-          ) : null}
         </dl>
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">

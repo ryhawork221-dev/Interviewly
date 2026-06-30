@@ -1,0 +1,52 @@
+import { createSchema } from "graphql-yoga";
+import type { GraphQLContext } from "./context";
+import { typeDefs } from "./typeDefs";
+import { JSONScalar } from "./scalars";
+import { buildReadResolvers, COLLECTION_CONFIGS } from "./collections";
+import { entityMutationResolvers, entityTypeResolvers } from "./resolvers/entities";
+import { applicationMutationResolvers, applicationQueryResolvers } from "./resolvers/applications";
+import { interviewMutationResolvers, interviewQueryResolvers } from "./resolvers/interviews";
+import { dashboardQueryResolvers } from "./resolvers/dashboard";
+import { miscMutationResolvers, miscQueryResolvers } from "./resolvers/misc";
+import {
+  extensionMutationResolvers,
+  extensionQueryResolvers,
+} from "./resolvers/extension";
+
+const profiles = buildReadResolvers(COLLECTION_CONFIGS.profiles);
+const templates = buildReadResolvers(COLLECTION_CONFIGS.templates);
+const prompts = buildReadResolvers(COLLECTION_CONFIGS.prompts);
+const interviewers = buildReadResolvers(COLLECTION_CONFIGS.interviewers);
+const users = buildReadResolvers(COLLECTION_CONFIGS.users);
+
+export const schema = createSchema<GraphQLContext>({
+  typeDefs,
+  resolvers: {
+    JSON: JSONScalar,
+    ...entityTypeResolvers,
+    Query: {
+      ...miscQueryResolvers,
+      profiles: profiles.list,
+      profile: profiles.byId,
+      templates: templates.list,
+      template: templates.byId,
+      prompts: prompts.list,
+      prompt: prompts.byId,
+      interviewers: interviewers.list,
+      interviewer: interviewers.byId,
+      users: users.list,
+      user: users.byId,
+      ...applicationQueryResolvers,
+      ...interviewQueryResolvers,
+      ...dashboardQueryResolvers,
+      ...extensionQueryResolvers,
+    },
+    Mutation: {
+      ...entityMutationResolvers,
+      ...applicationMutationResolvers,
+      ...interviewMutationResolvers,
+      ...miscMutationResolvers,
+      ...extensionMutationResolvers,
+    },
+  },
+});

@@ -1,0 +1,334 @@
+import { ObjectId, type Document, type WithId } from "mongodb";
+import { collections } from "@/lib/db";
+import { serializeApplication } from "@/lib/applicationJson";
+import {
+  APPLICATION_STATUSES,
+  DEFAULT_APPLICATION_STATUS,
+  type ApplicationStatus,
+  type AssociatedJob,
+  type ResumeData,
+} from "@/types";
+import type { GraphQLContext } from "../context";
+import { badRequest, forbidden, notFound } from "../errors";
+import { requireAuth } from "../middleware";
+
+const APPLICATION_STATUS_SET = new Set<string>(APPLICATION_STATUSES);
+
+function normalizeStatus(value: unknown): ApplicationStatus | null {
+  if (typeof value !== "string") return null;
+  return APPLICATION_STATUS_SET.has(value) ? (value as ApplicationStatus) : null;
+}
+
+async function loadAppAccess(ctx: GraphQLContext) {
+  const user = await ctx.loadUser();
+  if (!user) throw notFound("User not found");
+  const profileIds = (user.accessibleProfiles || []) as ObjectId[];
+  return { profileIds };
+}
+
+export const applicationQueryResolvers = {
+  applications: requireAuth(
+    async (
+      _p: unknown,
+      args: { page?: number; pageSize?: number; search?: string; profileId?: string; status?: string },
+      ctx: GraphQLContext
+    ) => {
+      const page = Math.max(1, args.page ?? 1);
+      const pageSize = Math.min(100, Math.max(1, args.pageSize ?? 10));
+      const searchQuery = (args.search ?? "").trim();
+      const profileIdParam = (args.profileId ?? "").trim();
+      const statusParam = normalizeStatus((args.status ?? "").trim());
+
+      const { profileIds } = await loadAppAccess(ctx);
+      const parts: Record<string, unknown>[] = [];
+
+      if (!ctx.isAdmin) {
+        if (!profileIds.length) return { applications: [], total: 0 };
+        if (profileIdParam && ObjectId.isValid(profileIdParam)) {
+          const pid = new ObjectId(profileIdParam);
+          if (!profileIds.some((id) => id.equals(pid))) return { applications: [], total: 0 };
+          parts.push({ associatedProfile: pid });
+        } else {
+          parts.push({ associatedProfile: { $in: profileIds } });
+        }
+      } else if (profileIdParam && ObjectId.isValid(profileIdParam)) {
+        parts.push({ associatedProfile: new ObjectId(profileIdParam) });
+      }
+
+      if (searchQuery) {
+        const re = new RegExp(searchQuery.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+        parts.push({
+          $or: [
+            { "associatedJob.company": re },
+            { "associatedJob.title": re },
+            { "associatedJob.link": re },
+          ],
+        });
+      }
+
+      if (statusParam) {
+        parts.push({ status: statusParam });
+      }
+
+      const filter: Record<string, unknown> =
+        parts.length === 0 ? {} : parts.length === 1 ? parts[0]! : { $and: parts };
+
+      const coll = ctx.db.collection(collections.applications);
+      const skip = (page - 1) * pageSize;
+
+      const pipeline: Document[] = [
+        { $match: filter },
+        {
+          $lookup: {
+            from: collections.interviews,
+            let: { aid: "$_id" },
+            pipeline: [
+              {
+                $match: {
+                  $expr: {
+                    $and: [
+                      { $eq: ["$associatedApplication", "$$aid"] },
+                      { $eq: ["$status", "scheduling"] },
+                    ],
+                  },
+                },
+              },
+              { $limit: 1 },
+              { $project: { _id: 1 } },
+            ],
+            as: "_schedIv",
+          },
+        },
+        {
+          $addFields: {
+            schedulingInterviewId: {
+              $cond: [
+                { $gt: [{ $size: "$_schedIv" }, 0] },
+                { $toString: { $arrayElemAt: ["$_schedIv._id", 0] } },
+                null,
+              ],
+            },
+          },
+        },
+        { $project: { _schedIv: 0 } },
+        { $sort: { updatedAt: -1 } },
+        { $skip: skip },
+        { $limit: pageSize },
+      ];
+
+      const [rows, total] = await Promise.all([
+        coll.aggregate(pipeline).toArray(),
+        coll.countDocuments(filter),
+      ]);
+
+      return {
+        applications: rows.map((doc) => serializeApplication(doc as WithId<Document>)),
+        total,
+      };
+    }
+  ),
+
+  application: requireAuth(
+    async (_p: unknown, args: { id: string }, ctx: GraphQLContext) => {
+      if (!ObjectId.isValid(args.id)) throw badRequest("Invalid ID");
+      const oid = new ObjectId(args.id);
+      const { profileIds } = await loadAppAccess(ctx);
+      const application = await ctx.db.collection(collections.applications).findOne({ _id: oid });
+      if (!application) throw notFound("Application not found");
+      const profileId = application.associatedProfile as ObjectId;
+      if (!ctx.isAdmin && !profileIds.some((pid) => pid.toString() === profileId.toString())) {
+        throw forbidden();
+      }
+      return serializeApplication(application as WithId<Document>);
+    }
+  ),
+};
+
+interface ApplicationInput {
+  company?: string;
+  title?: string;
+  description?: string;
+  link?: string;
+  originalLink?: string;
+  aboutCompany?: string;
+  profileId?: string;
+  templateId?: string;
+  resume?: ResumeData;
+  status?: string;
+  bot?: boolean;
+}
+
+export const applicationMutationResolvers = {
+  createApplication: requireAuth(
+    async (_p: unknown, args: { input: ApplicationInput }, ctx: GraphQLContext) => {
+      const { company, title, description, link, originalLink, aboutCompany, profileId, templateId, resume, status, bot } =
+        args.input;
+      if (!company?.trim() || !title?.trim()) {
+        throw badRequest("Company and job title are required");
+      }
+      if (!profileId || !ObjectId.isValid(profileId)) throw badRequest("Valid profile is required");
+      if (!resume || typeof resume !== "object") throw badRequest("Resume (JSON object) is required");
+      const profileOid = new ObjectId(profileId);
+      const { profileIds } = await loadAppAccess(ctx);
+      if (!ctx.isAdmin && !profileIds.some((id) => id.toString() === profileId)) {
+        throw forbidden("You do not have access to this profile");
+      }
+      const profileDoc = await ctx.db.collection(collections.profiles).findOne({ _id: profileOid });
+      if (!profileDoc) throw notFound("Profile not found");
+      const job: AssociatedJob = {
+        company: company.trim(),
+        aboutCompany: (aboutCompany ?? "").trim(),
+        title: title.trim(),
+        description: (description ?? "").trim(),
+        link: (link ?? "").trim(),
+        originalLink: (originalLink ?? link ?? "").trim() || undefined,
+      };
+      const now = new Date();
+      const appDoc: Record<string, unknown> = {
+        associatedProfile: profileOid,
+        associatedJob: job,
+        resume,
+        coverLetter: "",
+        interestStatement: "",
+        status: normalizeStatus(status) ?? DEFAULT_APPLICATION_STATUS,
+        bot: bot === true,
+        createdAt: now,
+        updatedAt: now,
+      };
+      if (templateId && ObjectId.isValid(templateId)) {
+        appDoc.templateId = new ObjectId(templateId);
+      }
+      const result = await ctx.db.collection(collections.applications).insertOne(appDoc);
+      return { id: result.insertedId.toString() };
+    }
+  ),
+
+  updateApplication: requireAuth(
+    async (_p: unknown, args: { id: string; input: ApplicationInput }, ctx: GraphQLContext) => {
+      if (!ObjectId.isValid(args.id)) throw badRequest("Invalid ID");
+      const oid = new ObjectId(args.id);
+      const user = await ctx.loadUser();
+      if (!user) throw notFound("User not found");
+      const application = await ctx.db.collection(collections.applications).findOne({ _id: oid });
+      if (!application) throw notFound("Application not found");
+      const profileId = application.associatedProfile as ObjectId;
+      const profileIds = (user.accessibleProfiles ?? []) as ObjectId[];
+      if (!ctx.isAdmin && !profileIds.some((pid) => pid.toString() === profileId.toString())) {
+        throw forbidden();
+      }
+
+      const {
+        company,
+        title,
+        description,
+        link,
+        originalLink,
+        aboutCompany,
+        profileId: newProfileId,
+        templateId,
+        resume,
+        status,
+        bot,
+      } = args.input;
+      if (!company?.trim() || !title?.trim()) {
+        throw badRequest("Company and job title are required");
+      }
+      if (!resume || typeof resume !== "object") throw badRequest("Resume (JSON object) is required");
+
+      const job: AssociatedJob = {
+        company: company.trim(),
+        aboutCompany: (aboutCompany ?? "").trim(),
+        title: title.trim(),
+        description: (description ?? "").trim(),
+        link: (link ?? "").trim(),
+        originalLink: (originalLink ?? link ?? "").trim() || undefined,
+      };
+
+      const update: {
+        associatedJob: AssociatedJob;
+        resume: ResumeData;
+        updatedAt: Date;
+        associatedProfile?: ObjectId;
+        templateId?: ObjectId;
+        status?: ApplicationStatus;
+        bot?: boolean;
+      } = { associatedJob: job, resume, updatedAt: new Date() };
+
+      if (status !== undefined) {
+        const normalized = normalizeStatus(status);
+        if (!normalized) throw badRequest("Invalid status");
+        update.status = normalized;
+      }
+      if (bot !== undefined) {
+        update.bot = bot === true;
+      }
+
+      if (templateId && ObjectId.isValid(templateId)) {
+        update.templateId = new ObjectId(templateId);
+      }
+
+      if (newProfileId && ObjectId.isValid(newProfileId)) {
+        if (!ctx.isAdmin && !profileIds.some((id) => id.toString() === newProfileId)) {
+          throw forbidden("You do not have access to this profile");
+        }
+        update.associatedProfile = new ObjectId(newProfileId);
+      }
+
+      await ctx.db.collection(collections.applications).updateOne({ _id: oid }, { $set: update });
+      return { ok: true };
+    }
+  ),
+
+  updateApplicationStatus: requireAuth(
+    async (
+      _p: unknown,
+      args: { id: string; status?: string; bot?: boolean },
+      ctx: GraphQLContext
+    ) => {
+      if (!ObjectId.isValid(args.id)) throw badRequest("Invalid ID");
+      const oid = new ObjectId(args.id);
+      const { profileIds } = await loadAppAccess(ctx);
+      const application = await ctx.db.collection(collections.applications).findOne({ _id: oid });
+      if (!application) throw notFound("Application not found");
+      const profileId = application.associatedProfile as ObjectId;
+      if (!ctx.isAdmin && !profileIds.some((pid) => pid.toString() === profileId.toString())) {
+        throw forbidden();
+      }
+
+      const update: { updatedAt: Date; status?: ApplicationStatus; bot?: boolean } = {
+        updatedAt: new Date(),
+      };
+      if (args.status !== undefined) {
+        const normalized = normalizeStatus(args.status);
+        if (!normalized) throw badRequest("Invalid status");
+        update.status = normalized;
+      }
+      if (args.bot !== undefined) {
+        update.bot = args.bot === true;
+      }
+      if (update.status === undefined && update.bot === undefined) {
+        throw badRequest("Nothing to update");
+      }
+
+      await ctx.db.collection(collections.applications).updateOne({ _id: oid }, { $set: update });
+      return { ok: true };
+    }
+  ),
+
+  deleteApplication: requireAuth(
+    async (_p: unknown, args: { id: string }, ctx: GraphQLContext) => {
+      if (!ObjectId.isValid(args.id)) throw badRequest("Invalid ID");
+      const oid = new ObjectId(args.id);
+      const { profileIds } = await loadAppAccess(ctx);
+      const application = await ctx.db.collection(collections.applications).findOne({ _id: oid });
+      if (!application) throw notFound("Application not found");
+      const profileId = application.associatedProfile as ObjectId;
+      if (!ctx.isAdmin && !profileIds.some((pid) => pid.toString() === profileId.toString())) {
+        throw forbidden();
+      }
+      await ctx.db.collection(collections.interviews).deleteMany({ associatedApplication: oid });
+      await ctx.db.collection(collections.applications).deleteOne({ _id: oid });
+      return { ok: true };
+    }
+  ),
+};

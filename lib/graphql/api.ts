@@ -1,0 +1,989 @@
+"use client";
+
+import {
+  ApolloClient,
+  HttpLink,
+  InMemoryCache,
+  gql,
+  type DocumentNode,
+  type FetchPolicy,
+} from "@apollo/client";
+
+export const apolloClient = new ApolloClient({
+  link: new HttpLink({ uri: "/api/graphql", credentials: "include" }),
+  cache: new InMemoryCache({
+    typePolicies: {
+      Profile: { keyFields: ["_id"] },
+      Template: { keyFields: ["_id"] },
+      Prompt: { keyFields: ["_id"] },
+      Interviewer: { keyFields: ["_id"] },
+      User: { keyFields: ["_id"] },
+    },
+  }),
+});
+
+async function runQuery<T>(
+  query: DocumentNode,
+  variables?: Record<string, unknown>,
+  fetchPolicy: FetchPolicy = "network-only"
+): Promise<T> {
+  const res = await apolloClient.query<T>({ query, variables, fetchPolicy });
+  return res.data as T;
+}
+
+async function runMutation<T>(
+  mutation: DocumentNode,
+  variables?: Record<string, unknown>
+): Promise<T> {
+  const res = await apolloClient.mutate<T>({ mutation, variables });
+  return res.data as T;
+}
+
+// ----- Profiles -----
+
+export interface ProfileOption {
+  _id: string;
+  detailLink?: string;
+  profile: { info: { name: string } };
+}
+
+const PROFILE_OPTIONS = gql`
+  query ProfileOptions {
+    profiles {
+      _id
+      name
+      detailLink
+    }
+  }
+`;
+
+/** Compact profile selector data (id + display name + link only). */
+export async function loadProfileOptions(): Promise<ProfileOption[]> {
+  const data = await runQuery<{
+    profiles: { _id: string; name: string; detailLink?: string }[];
+  }>(PROFILE_OPTIONS, undefined, "cache-first");
+  return data.profiles.map((p) => ({
+    _id: p._id,
+    detailLink: p.detailLink ?? "",
+    profile: { info: { name: p.name } },
+  }));
+}
+
+/** Profiles with full embedded data + timestamps for the admin management table. */
+export async function loadProfilesAdmin() {
+  const data = await runQuery<{
+    profiles: {
+      _id: string;
+      profile: Record<string, unknown>;
+      detailLink?: string;
+      createdAt: string;
+      updatedAt: string;
+    }[];
+  }>(
+    gql`
+      query ProfilesAdmin {
+        profiles {
+          _id
+          profile
+          detailLink
+          createdAt
+          updatedAt
+        }
+      }
+    `
+  );
+  return data.profiles;
+}
+
+const PROFILE_FULL = gql`
+  query Profile($id: ID!) {
+    profile(id: $id) {
+      _id
+      profile
+      detailLink
+      createdAt
+      updatedAt
+    }
+  }
+`;
+
+export async function loadProfile(id: string) {
+  const data = await runQuery<{
+    profile: {
+      _id: string;
+      profile: Record<string, unknown>;
+      detailLink?: string;
+      createdAt: string;
+      updatedAt: string;
+    } | null;
+  }>(PROFILE_FULL, { id });
+  return data.profile;
+}
+
+export async function createProfile(input: { profile?: unknown; detailLink?: string }) {
+  const data = await runMutation<{ createProfile: { id: string } }>(
+    gql`
+      mutation CreateProfile($profile: JSON, $detailLink: String) {
+        createProfile(profile: $profile, detailLink: $detailLink) {
+          id
+        }
+      }
+    `,
+    input
+  );
+  return data.createProfile;
+}
+
+export async function updateProfile(input: { id: string; profile?: unknown; detailLink?: string }) {
+  await runMutation(
+    gql`
+      mutation UpdateProfile($id: ID!, $profile: JSON, $detailLink: String) {
+        updateProfile(id: $id, profile: $profile, detailLink: $detailLink) {
+          ok
+        }
+      }
+    `,
+    input
+  );
+}
+
+export async function deleteProfile(id: string) {
+  await runMutation(
+    gql`
+      mutation DeleteProfile($id: ID!) {
+        deleteProfile(id: $id) {
+          ok
+        }
+      }
+    `,
+    { id }
+  );
+}
+
+// ----- Templates -----
+
+export interface TemplateOption {
+  _id: string;
+  name: string;
+}
+
+const TEMPLATE_OPTIONS = gql`
+  query TemplateOptions {
+    templates {
+      _id
+      name
+    }
+  }
+`;
+
+/** Compact template selector data (id + name only). */
+export async function loadTemplateOptions(): Promise<TemplateOption[]> {
+  const data = await runQuery<{ templates: TemplateOption[] }>(
+    TEMPLATE_OPTIONS,
+    undefined,
+    "cache-first"
+  );
+  return data.templates;
+}
+
+const TEMPLATES_WITH_CONTENT = gql`
+  query TemplatesWithContent {
+    templates {
+      _id
+      name
+      template
+    }
+  }
+`;
+
+/** Templates including HTML body — only for live preview / PDF rendering pages. */
+export async function loadTemplatesWithContent(): Promise<
+  { _id: string; name: string; template: string }[]
+> {
+  const data = await runQuery<{
+    templates: { _id: string; name: string; template: string }[];
+  }>(TEMPLATES_WITH_CONTENT, undefined, "cache-first");
+  return data.templates;
+}
+
+/** Templates with content + timestamps for the admin management table. */
+export async function loadTemplatesAdmin() {
+  const data = await runQuery<{
+    templates: {
+      _id: string;
+      name: string;
+      template: string;
+      createdAt: string;
+      updatedAt: string;
+    }[];
+  }>(
+    gql`
+      query TemplatesAdmin {
+        templates {
+          _id
+          name
+          template
+          createdAt
+          updatedAt
+        }
+      }
+    `
+  );
+  return data.templates;
+}
+
+export async function loadTemplate(id: string) {
+  const data = await runQuery<{
+    template: {
+      _id: string;
+      name: string;
+      template: string;
+      createdAt: string;
+      updatedAt: string;
+    } | null;
+  }>(
+    gql`
+      query Template($id: ID!) {
+        template(id: $id) {
+          _id
+          name
+          template
+          createdAt
+          updatedAt
+        }
+      }
+    `,
+    { id }
+  );
+  return data.template;
+}
+
+export async function createTemplate(input: { name?: string; template?: string }) {
+  const data = await runMutation<{ createTemplate: { id: string } }>(
+    gql`
+      mutation CreateTemplate($name: String, $template: String) {
+        createTemplate(name: $name, template: $template) {
+          id
+        }
+      }
+    `,
+    input
+  );
+  return data.createTemplate;
+}
+
+export async function updateTemplate(input: { id: string; name?: string; template?: string }) {
+  await runMutation(
+    gql`
+      mutation UpdateTemplate($id: ID!, $name: String, $template: String) {
+        updateTemplate(id: $id, name: $name, template: $template) {
+          ok
+        }
+      }
+    `,
+    input
+  );
+}
+
+export async function deleteTemplate(id: string) {
+  await runMutation(
+    gql`
+      mutation DeleteTemplate($id: ID!) {
+        deleteTemplate(id: $id) {
+          ok
+        }
+      }
+    `,
+    { id }
+  );
+}
+
+// ----- Prompts -----
+
+export async function loadPrompts() {
+  const data = await runQuery<{
+    prompts: {
+      _id: string;
+      name: string;
+      prompt: string;
+      default: boolean;
+      createdAt: string;
+      updatedAt: string;
+    }[];
+  }>(
+    gql`
+      query Prompts {
+        prompts {
+          _id
+          name
+          prompt
+          default
+          createdAt
+          updatedAt
+        }
+      }
+    `
+  );
+  return data.prompts;
+}
+
+export async function loadPrompt(id: string) {
+  const data = await runQuery<{
+    prompt: { _id: string; name: string; prompt: string; default: boolean } | null;
+  }>(
+    gql`
+      query Prompt($id: ID!) {
+        prompt(id: $id) {
+          _id
+          name
+          prompt
+          default
+        }
+      }
+    `,
+    { id }
+  );
+  return data.prompt;
+}
+
+export async function loadDefaultPrompt() {
+  const data = await runQuery<{
+    defaultPrompt: { _id: string; name: string; prompt: string } | null;
+  }>(
+    gql`
+      query DefaultPrompt {
+        defaultPrompt {
+          _id
+          name
+          prompt
+        }
+      }
+    `
+  );
+  return data.defaultPrompt;
+}
+
+export async function createPrompt(input: { name?: string; prompt?: string; default?: boolean }) {
+  const data = await runMutation<{ createPrompt: { id: string } }>(
+    gql`
+      mutation CreatePrompt($name: String, $prompt: String, $default: Boolean) {
+        createPrompt(name: $name, prompt: $prompt, default: $default) {
+          id
+        }
+      }
+    `,
+    input
+  );
+  return data.createPrompt;
+}
+
+export async function updatePrompt(input: {
+  id: string;
+  name?: string;
+  prompt?: string;
+  default?: boolean;
+}) {
+  await runMutation(
+    gql`
+      mutation UpdatePrompt($id: ID!, $name: String, $prompt: String, $default: Boolean) {
+        updatePrompt(id: $id, name: $name, prompt: $prompt, default: $default) {
+          ok
+        }
+      }
+    `,
+    input
+  );
+}
+
+export async function deletePrompt(id: string) {
+  await runMutation(
+    gql`
+      mutation DeletePrompt($id: ID!) {
+        deletePrompt(id: $id) {
+          ok
+        }
+      }
+    `,
+    { id }
+  );
+}
+
+// ----- Interviewers -----
+
+export interface InterviewerFull {
+  _id: string;
+  name: string;
+  email: string;
+  location: string;
+  linkedin: string;
+  phone: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function loadInterviewerOptions() {
+  const data = await runQuery<{ interviewers: { _id: string; name: string }[] }>(
+    gql`
+      query InterviewerOptions {
+        interviewers {
+          _id
+          name
+        }
+      }
+    `,
+    undefined,
+    "cache-first"
+  );
+  return data.interviewers;
+}
+
+export async function loadInterviewers(): Promise<InterviewerFull[]> {
+  const data = await runQuery<{ interviewers: InterviewerFull[] }>(
+    gql`
+      query Interviewers {
+        interviewers {
+          _id
+          name
+          email
+          location
+          linkedin
+          phone
+          createdAt
+          updatedAt
+        }
+      }
+    `
+  );
+  return data.interviewers;
+}
+
+export async function loadInterviewer(id: string) {
+  const data = await runQuery<{ interviewer: InterviewerFull | null }>(
+    gql`
+      query Interviewer($id: ID!) {
+        interviewer(id: $id) {
+          _id
+          name
+          email
+          location
+          linkedin
+          phone
+          createdAt
+          updatedAt
+        }
+      }
+    `,
+    { id }
+  );
+  return data.interviewer;
+}
+
+export async function createInterviewer(input: {
+  name?: string;
+  email?: string;
+  location?: string;
+  linkedin?: string;
+  phone?: string;
+}): Promise<InterviewerFull> {
+  const data = await runMutation<{ createInterviewer: InterviewerFull }>(
+    gql`
+      mutation CreateInterviewer(
+        $name: String
+        $email: String
+        $location: String
+        $linkedin: String
+        $phone: String
+      ) {
+        createInterviewer(
+          name: $name
+          email: $email
+          location: $location
+          linkedin: $linkedin
+          phone: $phone
+        ) {
+          _id
+          name
+          email
+          location
+          linkedin
+          phone
+          createdAt
+          updatedAt
+        }
+      }
+    `,
+    input
+  );
+  return data.createInterviewer;
+}
+
+export async function updateInterviewer(input: {
+  id: string;
+  name?: string;
+  email?: string;
+  location?: string;
+  linkedin?: string;
+  phone?: string;
+}): Promise<InterviewerFull> {
+  const data = await runMutation<{ updateInterviewer: InterviewerFull }>(
+    gql`
+      mutation UpdateInterviewer(
+        $id: ID!
+        $name: String
+        $email: String
+        $location: String
+        $linkedin: String
+        $phone: String
+      ) {
+        updateInterviewer(
+          id: $id
+          name: $name
+          email: $email
+          location: $location
+          linkedin: $linkedin
+          phone: $phone
+        ) {
+          _id
+          name
+          email
+          location
+          linkedin
+          phone
+          createdAt
+          updatedAt
+        }
+      }
+    `,
+    input
+  );
+  return data.updateInterviewer;
+}
+
+export async function deleteInterviewer(id: string) {
+  await runMutation(
+    gql`
+      mutation DeleteInterviewer($id: ID!) {
+        deleteInterviewer(id: $id) {
+          ok
+        }
+      }
+    `,
+    { id }
+  );
+}
+
+// ----- Users -----
+
+export async function loadUsers() {
+  const data = await runQuery<{ users: Record<string, unknown>[] }>(
+    gql`
+      query Users {
+        users {
+          _id
+          email
+          banned
+          isAdmin
+          accessibleProfiles
+          accessibleTemplates
+          accessibleInterviewers
+          createdAt
+          updatedAt
+        }
+      }
+    `
+  );
+  return data.users;
+}
+
+export async function createUser(input: {
+  email: string;
+  password: string;
+  banned?: boolean;
+  isAdmin?: boolean;
+}) {
+  const data = await runMutation<{ createUser: Record<string, unknown> }>(
+    gql`
+      mutation CreateUser($email: String!, $password: String!, $banned: Boolean, $isAdmin: Boolean) {
+        createUser(email: $email, password: $password, banned: $banned, isAdmin: $isAdmin) {
+          _id
+          email
+          banned
+          isAdmin
+          accessibleProfiles
+          accessibleTemplates
+          accessibleInterviewers
+          createdAt
+          updatedAt
+        }
+      }
+    `,
+    input
+  );
+  return data.createUser;
+}
+
+export async function updateUser(input: {
+  id: string;
+  banned?: boolean;
+  isAdmin?: boolean;
+  accessibleProfiles?: string[];
+  accessibleTemplates?: string[];
+  accessibleInterviewers?: string[];
+}) {
+  await runMutation(
+    gql`
+      mutation UpdateUser(
+        $id: ID!
+        $banned: Boolean
+        $isAdmin: Boolean
+        $accessibleProfiles: [ID!]
+        $accessibleTemplates: [ID!]
+        $accessibleInterviewers: [ID!]
+      ) {
+        updateUser(
+          id: $id
+          banned: $banned
+          isAdmin: $isAdmin
+          accessibleProfiles: $accessibleProfiles
+          accessibleTemplates: $accessibleTemplates
+          accessibleInterviewers: $accessibleInterviewers
+        ) {
+          ok
+        }
+      }
+    `,
+    input
+  );
+}
+
+export async function deleteUser(id: string) {
+  await runMutation(
+    gql`
+      mutation DeleteUser($id: ID!) {
+        deleteUser(id: $id) {
+          ok
+        }
+      }
+    `,
+    { id }
+  );
+}
+
+// ----- Applications -----
+
+export async function loadApplications(vars: {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  profileId?: string;
+  status?: string;
+}) {
+  const data = await runQuery<{
+    applications: { applications: Record<string, unknown>[]; total: number };
+  }>(
+    gql`
+      query Applications($page: Int, $pageSize: Int, $search: String, $profileId: ID, $status: String) {
+        applications(
+          page: $page
+          pageSize: $pageSize
+          search: $search
+          profileId: $profileId
+          status: $status
+        ) {
+          applications
+          total
+        }
+      }
+    `,
+    vars
+  );
+  return data.applications;
+}
+
+export async function loadApplication(id: string) {
+  const data = await runQuery<{ application: Record<string, unknown> | null }>(
+    gql`
+      query Application($id: ID!) {
+        application(id: $id)
+      }
+    `,
+    { id }
+  );
+  return data.application;
+}
+
+export interface ApplicationInput {
+  company?: string;
+  title?: string;
+  description?: string;
+  link?: string;
+  aboutCompany?: string;
+  profileId?: string;
+  resume?: unknown;
+}
+
+export async function createApplication(input: ApplicationInput) {
+  const data = await runMutation<{ createApplication: { id: string } }>(
+    gql`
+      mutation CreateApplication($input: ApplicationInput!) {
+        createApplication(input: $input) {
+          id
+        }
+      }
+    `,
+    { input }
+  );
+  return data.createApplication;
+}
+
+export async function updateApplication(id: string, input: ApplicationInput) {
+  await runMutation(
+    gql`
+      mutation UpdateApplication($id: ID!, $input: ApplicationInput!) {
+        updateApplication(id: $id, input: $input) {
+          ok
+        }
+      }
+    `,
+    { id, input }
+  );
+}
+
+export async function updateApplicationStatus(
+  id: string,
+  vars: { status?: string; bot?: boolean }
+) {
+  await runMutation(
+    gql`
+      mutation UpdateApplicationStatus($id: ID!, $status: String, $bot: Boolean) {
+        updateApplicationStatus(id: $id, status: $status, bot: $bot) {
+          ok
+        }
+      }
+    `,
+    { id, ...vars }
+  );
+}
+
+export async function deleteApplication(id: string) {
+  await runMutation(
+    gql`
+      mutation DeleteApplication($id: ID!) {
+        deleteApplication(id: $id) {
+          ok
+        }
+      }
+    `,
+    { id }
+  );
+}
+
+export async function generateResume(input: {
+  company: string;
+  title: string;
+  aboutCompany?: string;
+  description: string;
+  link?: string;
+  profileId: string;
+}) {
+  const data = await runMutation<{ generateResume: { id: string } }>(
+    gql`
+      mutation GenerateResume(
+        $company: String
+        $title: String
+        $aboutCompany: String
+        $description: String
+        $link: String
+        $profileId: ID
+      ) {
+        generateResume(
+          company: $company
+          title: $title
+          aboutCompany: $aboutCompany
+          description: $description
+          link: $link
+          profileId: $profileId
+        ) {
+          id
+        }
+      }
+    `,
+    input
+  );
+  return data.generateResume;
+}
+
+// ----- Interviews -----
+
+export async function loadInterviews(vars: {
+  page?: number;
+  pageSize?: number;
+  applicationId?: string;
+  scheduleOnly?: boolean;
+  interviewsTab?: boolean;
+}) {
+  const data = await runQuery<{
+    interviews: { interviews: Record<string, unknown>[]; total: number };
+  }>(
+    gql`
+      query Interviews(
+        $page: Int
+        $pageSize: Int
+        $applicationId: ID
+        $scheduleOnly: Boolean
+        $interviewsTab: Boolean
+      ) {
+        interviews(
+          page: $page
+          pageSize: $pageSize
+          applicationId: $applicationId
+          scheduleOnly: $scheduleOnly
+          interviewsTab: $interviewsTab
+        ) {
+          interviews
+          total
+        }
+      }
+    `,
+    vars
+  );
+  return data.interviews;
+}
+
+export async function loadInterview(slug: string) {
+  const data = await runQuery<{ interview: Record<string, unknown> | null }>(
+    gql`
+      query Interview($slug: String!) {
+        interview(slug: $slug)
+      }
+    `,
+    { slug }
+  );
+  return data.interview;
+}
+
+export async function loadInterviewsTodayCount() {
+  const data = await runQuery<{ interviewsTodayCount: { count: number; dayKey: string } }>(
+    gql`
+      query InterviewsTodayCount {
+        interviewsTodayCount {
+          count
+          dayKey
+        }
+      }
+    `
+  );
+  return data.interviewsTodayCount;
+}
+
+export async function createInterview(applicationId: string) {
+  const data = await runMutation<{ createInterview: { slug: string; id: string } }>(
+    gql`
+      mutation CreateInterview($applicationId: ID!) {
+        createInterview(applicationId: $applicationId)
+      }
+    `,
+    { applicationId }
+  );
+  return data.createInterview;
+}
+
+export async function updateInterview(vars: {
+  slug: string;
+  status?: string;
+  scheduleQueueMode?: string | null;
+  interview?: Record<string, unknown> | null;
+  reschedule?: boolean;
+}) {
+  const data = await runMutation<{ updateInterview: Record<string, unknown> }>(
+    gql`
+      mutation UpdateInterview(
+        $slug: String!
+        $status: String
+        $scheduleQueueMode: String
+        $interview: JSON
+        $reschedule: Boolean
+      ) {
+        updateInterview(
+          slug: $slug
+          status: $status
+          scheduleQueueMode: $scheduleQueueMode
+          interview: $interview
+          reschedule: $reschedule
+        )
+      }
+    `,
+    vars
+  );
+  return data.updateInterview;
+}
+
+export async function deleteInterview(slug: string) {
+  await runMutation(
+    gql`
+      mutation DeleteInterview($slug: String!) {
+        deleteInterview(slug: $slug) {
+          ok
+        }
+      }
+    `,
+    { slug }
+  );
+}
+
+// ----- Dashboard -----
+
+export async function loadDashboardStats(vars: {
+  from?: string;
+  to?: string;
+  period?: string;
+  interviewer?: string;
+  interviewTiming?: string;
+}) {
+  const data = await runQuery<{ dashboardStats: Record<string, unknown> }>(
+    gql`
+      query DashboardStats(
+        $from: String
+        $to: String
+        $period: String
+        $interviewer: String
+        $interviewTiming: String
+      ) {
+        dashboardStats(
+          from: $from
+          to: $to
+          period: $period
+          interviewer: $interviewer
+          interviewTiming: $interviewTiming
+        )
+      }
+    `,
+    vars
+  );
+  return data.dashboardStats;
+}
+
+// ----- Banned companies -----
+
+export async function loadBannedCompanies(): Promise<string[]> {
+  const data = await runQuery<{ bannedCompanies: string[] }>(
+    gql`
+      query BannedCompanies {
+        bannedCompanies
+      }
+    `
+  );
+  return data.bannedCompanies;
+}
+
+export async function setBannedCompanies(companies: string[]): Promise<string[]> {
+  const data = await runMutation<{ setBannedCompanies: string[] }>(
+    gql`
+      mutation SetBannedCompanies($companies: [String!]!) {
+        setBannedCompanies(companies: $companies)
+      }
+    `,
+    { companies }
+  );
+  return data.setBannedCompanies;
+}

@@ -2,8 +2,6 @@
 
 import { InterviewSlotPicker } from "@/components/InterviewSlotPicker";
 import {
-  APPLICATION_STAGE_LABELS,
-  APPLICATION_STAGES,
   INTERVIEW_WORKFLOW_LABELS,
   INTERVIEW_WORKFLOW_STATUSES,
   SCHEDULE_QUEUE_LABELS,
@@ -15,7 +13,6 @@ import {
 
 export interface InterviewPanelPayload {
   _id: string;
-  stage: string;
   status: InterviewWorkflowStatus;
   scheduleQueueMode?: ScheduleQueueMode | null;
   interview: InterviewDetails | null;
@@ -33,7 +30,7 @@ interface InterviewSchedulingPanelProps {
   saveOk: boolean;
   saving: boolean;
   rescheduling?: boolean;
-  patchField: (key: "stage" | "status" | "scheduleQueueMode", value: string | InterviewWorkflowStatus | ScheduleQueueMode | null) => void;
+  patchField: (key: "status" | "scheduleQueueMode", value: string | InterviewWorkflowStatus | ScheduleQueueMode | null) => void;
   patchInterview: (partial: Partial<InterviewDetails>) => void;
   onSave: () => void;
   /** When set, shown for scheduled interviews to move back to the Schedule tab. */
@@ -66,20 +63,6 @@ export function InterviewSchedulingPanel({
 
       <div className="mt-4 space-y-4">
         <div className="space-y-3">
-          <label className="block text-sm">
-            <span className="mb-1 block font-medium text-zinc-700 dark:text-zinc-300">Hiring stage</span>
-            <select
-              value={data.stage}
-              onChange={(e) => patchField("stage", e.target.value)}
-              className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
-            >
-              {APPLICATION_STAGES.map((s) => (
-                <option key={s} value={s}>
-                  {APPLICATION_STAGE_LABELS[s]}
-                </option>
-              ))}
-            </select>
-          </label>
           <label className="block text-sm">
             <span className="mb-1 block font-medium text-zinc-700 dark:text-zinc-300">Interview status</span>
             <select

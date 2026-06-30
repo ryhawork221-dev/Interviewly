@@ -1,6 +1,15 @@
 import { useEffect, useState, useCallback, useRef } from "react";
-import { getBaseUrl, setBaseUrl, fetchWithAuth, checkAuth } from "../api";
+import { getBaseUrl, setBaseUrl, checkAuth } from "../api";
+import {
+  gqlExtensionCheckApplication,
+  gqlExtensionImportJobJson,
+  gqlExtensionPendingJobJson,
+  gqlExtensionStoreJob,
+  gqlProfiles,
+  gqlTemplates,
+} from "../graphql";
 import { flattenJobLinksFromJson } from "../flattenJobLinks";
+import { parseAndValidateResumeFromCode } from "../parseResumeJson";
 import ApplyBatchSection from "./ApplyBatchSection";
 // import { downloadCoverLetterPdf } from "../coverLetterPdf";
 
@@ -20,33 +29,13 @@ interface Template {
 //   templateId: string;
 // }
 
-interface CheckResult {
-  companyExists: boolean;
-  linkExists: boolean;
-  profileUsedForCompany: boolean;
-  companyExistsInStore?: boolean;
-  profileUsedForCompanyInStore?: boolean;
-  companyBanned?: boolean;
-}
-
-interface AutoNextResponse {
-  success: boolean;
-  remaining: number;
-  data: Record<string, unknown> | null;
-  error?: string;
-}
-
-interface AutoUpdateResponse {
-  success: boolean;
-  error?: string;
-}
-
 type ExtractJobRes = {
   ok: boolean;
   company?: string;
   title?: string;
   description?: string;
   link?: string;
+  originalLink?: string;
   error?: string;
 };
 
@@ -138,12 +127,10 @@ export default function App() {
   const [title, setTitle] = useState("");
   const [jd, setJd] = useState("");
   const [link, setLink] = useState("");
+  const [originalLink, setOriginalLink] = useState("");
   const [error, setError] = useState("");
   // const [loading, setLoading] = useState(false);
   // const [lastResult, setLastResult] = useState<LastResult | null>(null);
-  const [companyExists, setCompanyExists] = useState(false);
-  const [companyExistsInStore, setCompanyExistsInStore] = useState(false);
-  const [linkExists, setLinkExists] = useState(false);
   const [profileUsedForCompany, setProfileUsedForCompany] = useState(false);
   const [profileUsedForCompanyInStore, setProfileUsedForCompanyInStore] = useState(false);
   const [companyBanned, setCompanyBanned] = useState(false);
@@ -152,8 +139,6 @@ export default function App() {
   // const [chatLoading, setChatLoading] = useState(false);
   const [storeLoading, setStoreLoading] = useState(false);
   const [autoInitialPrompt, setAutoInitialPrompt] = useState("");
-  const [autoNextPath, setAutoNextPath] = useState("/api/extension/job-json/next");
-  const [autoUpdatePath, setAutoUpdatePath] = useState("/api/extension/job-json/update");
   const [autoBatchSize, setAutoBatchSize] = useState("10");
   const [autoDelayBeforePollMs, setAutoDelayBeforePollMs] = useState("2000");
   const [autoDelayAfterDoneMs, setAutoDelayAfterDoneMs] = useState("1200");
@@ -200,12 +185,16 @@ export default function App() {
     setTitle("");
     setJd("");
     setLink("");
+    setOriginalLink("");
   }, []);
 
   const useCurrentLink = useCallback(async () => {
     const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
     const url = tabs[0]?.url;
-    if (url) setLink(url);
+    if (url) {
+      setLink(url);
+      setOriginalLink(url);
+    }
   }, []);
 
   const autoFillFromActiveTab = useCallback(async () => {
@@ -226,6 +215,7 @@ export default function App() {
         title?: string;
         description?: string;
         link?: string;
+        originalLink?: string;
         error?: string;
       };
 
@@ -255,6 +245,10 @@ export default function App() {
       if (res.description?.trim()) setJd(res.description.trim());
       const linkVal = res.link?.trim() ? res.link.trim() : url;
       if (linkVal) setLink(linkVal);
+      const originalVal = res.originalLink?.trim()
+        ? res.originalLink.trim()
+        : linkVal;
+      if (originalVal) setOriginalLink(originalVal);
 
       setAutoFillStatus("Done");
       setTimeout(() => setAutoFillStatus(""), 2000);
@@ -299,19 +293,14 @@ export default function App() {
     const ok = await checkAuth();
     setLoggedIn(ok);
     if (ok) {
-      const [profRes, tplRes] = await Promise.all([
-        fetchWithAuth("/api/profiles"),
-        fetchWithAuth("/api/templates"),
-      ]);
-      if (profRes.ok) {
-        const data = await profRes.json();
-        setProfiles(data);
-        if (data.length && !profileId) setProfileId(data[0]._id);
-      }
-      if (tplRes.ok) {
-        const data = await tplRes.json();
-        setTemplates(data);
-        if (data.length && !templateId) setTemplateId(data[0]._id);
+      try {
+        const [profData, tplData] = await Promise.all([gqlProfiles(), gqlTemplates()]);
+        setProfiles(profData);
+        if (profData.length && !profileId) setProfileId(profData[0]._id);
+        setTemplates(tplData);
+        if (tplData.length && !templateId) setTemplateId(tplData[0]._id);
+      } catch {
+        // leave selectors empty on failure
       }
     }
   }, [profileId, templateId]);
@@ -329,16 +318,12 @@ export default function App() {
     chrome.storage.local.get(
       [
         "autoInitialPrompt",
-        "autoNextPath",
-        "autoUpdatePath",
         "autoBatchSize",
         "autoDelayBeforePollMs",
         "autoDelayAfterDoneMs",
       ],
       (data) => {
         if (typeof data.autoInitialPrompt === "string") setAutoInitialPrompt(data.autoInitialPrompt);
-        if (typeof data.autoNextPath === "string") setAutoNextPath(data.autoNextPath);
-        if (typeof data.autoUpdatePath === "string") setAutoUpdatePath(data.autoUpdatePath);
         if (typeof data.autoBatchSize === "string") setAutoBatchSize(data.autoBatchSize);
         if (typeof data.autoDelayBeforePollMs === "string") setAutoDelayBeforePollMs(data.autoDelayBeforePollMs);
         if (typeof data.autoDelayAfterDoneMs === "string") setAutoDelayAfterDoneMs(data.autoDelayAfterDoneMs);
@@ -377,16 +362,12 @@ export default function App() {
   useEffect(() => {
     chrome.storage.local.set({
       autoInitialPrompt,
-      autoNextPath,
-      autoUpdatePath,
       autoBatchSize,
       autoDelayBeforePollMs,
       autoDelayAfterDoneMs,
     });
   }, [
     autoInitialPrompt,
-    autoNextPath,
-    autoUpdatePath,
     autoBatchSize,
     autoDelayBeforePollMs,
     autoDelayAfterDoneMs,
@@ -439,41 +420,27 @@ export default function App() {
   const runCheck = useCallback(async () => {
     const companyTrim = company.trim();
     const linkTrim = link.trim();
-    if (!companyTrim && !linkTrim && !profileId) {
-      setCompanyExists(false);
-      setCompanyExistsInStore(false);
-      setLinkExists(false);
+    if (!companyTrim && !linkTrim) {
+      setProfileUsedForCompany(false);
+      setProfileUsedForCompanyInStore(false);
+      setCompanyBanned(false);
+      return;
+    }
+    if (!companyTrim) {
       setProfileUsedForCompany(false);
       setProfileUsedForCompanyInStore(false);
       setCompanyBanned(false);
       return;
     }
     try {
-      const params = new URLSearchParams();
-      if (companyTrim) params.set("company", companyTrim);
-      if (linkTrim) params.set("link", linkTrim);
-      if (profileId) params.set("profileId", profileId);
-      const res = await fetchWithAuth(`/api/applications/check?${params.toString()}`);
-      if (res.ok) {
-        const data = (await res.json()) as CheckResult;
-        setCompanyExists(data.companyExists ?? false);
-        setCompanyExistsInStore(data.companyExistsInStore ?? false);
-        setLinkExists(data.linkExists ?? false);
-        setProfileUsedForCompany(data.profileUsedForCompany ?? false);
-        setProfileUsedForCompanyInStore(data.profileUsedForCompanyInStore ?? false);
-        setCompanyBanned(data.companyBanned ?? false);
-      } else {
-        setCompanyExists(false);
-        setCompanyExistsInStore(false);
-        setLinkExists(false);
-        setProfileUsedForCompany(false);
-        setProfileUsedForCompanyInStore(false);
-        setCompanyBanned(false);
-      }
+      const data = await gqlExtensionCheckApplication({
+        company: companyTrim,
+        profileId: profileId || undefined,
+      });
+      setProfileUsedForCompany(data.profileUsedForCompany ?? false);
+      setProfileUsedForCompanyInStore(data.profileUsedForCompanyInStore ?? false);
+      setCompanyBanned(data.companyBanned ?? false);
     } catch {
-      setCompanyExists(false);
-      setCompanyExistsInStore(false);
-      setLinkExists(false);
       setProfileUsedForCompany(false);
       setProfileUsedForCompanyInStore(false);
       setCompanyBanned(false);
@@ -611,30 +578,22 @@ export default function App() {
     }
     setStoreLoading(true);
     try {
-      const res = await fetchWithAuth("/api/extension/store", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          company: company.trim(),
-          title: title.trim(),
-          jd: jd.trim(),
-          link: link.trim(),
-          about: about.trim(),
-          profileId: profileId || undefined,
-          templateId: templateId || undefined,
-          skipGoogleSheet: true,
-        }),
+      await gqlExtensionStoreJob({
+        company: company.trim(),
+        title: title.trim(),
+        jd: jd.trim(),
+        link: link.trim(),
+        originalLink: originalLink.trim() || link.trim(),
+        about: about.trim(),
+        profileId: profileId || undefined,
+        templateId: templateId || undefined,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError((data as { error?: string }).error ?? "Store failed");
-        return;
-      }
       setCompany("");
       setAbout("");
       setTitle("");
       setJd("");
       setLink("");
+      setOriginalLink("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Store failed");
     } finally {
@@ -723,6 +682,9 @@ export default function App() {
         const title = (res.title ?? "").trim();
         const jd = (res.description ?? "").trim();
         const linkVal = ((res.link?.trim() ? res.link.trim() : "") || pageUrl || jobUrl).trim();
+        const originalLinkVal = (
+          (res.originalLink?.trim() ? res.originalLink.trim() : "") || linkVal
+        ).trim();
 
         if (!company || !title || !jd || !linkVal) {
           skipped += 1;
@@ -731,24 +693,20 @@ export default function App() {
         }
 
         setLinkQueueStatus(`[${i + 1}/${linkQueueUrls.length}] Storing…`);
-        const storeRes = await fetchWithAuth("/api/extension/store", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
+        try {
+          await gqlExtensionStoreJob({
             company,
             title,
             jd,
             link: linkVal,
+            originalLink: originalLinkVal,
             about: "",
             profileId: profileIdRef.current || undefined,
             templateId: templateIdRef.current || undefined,
-            skipGoogleSheet: true,
-          }),
-        });
-        const storeData = (await storeRes.json()) as { error?: string };
-        if (!storeRes.ok) {
+          });
+        } catch (storeErr) {
           skipped += 1;
-          const errMsg = storeData.error ?? "Store failed";
+          const errMsg = storeErr instanceof Error ? storeErr.message : "Store failed";
           setLinkQueueError(errMsg);
           setLinkQueueStatus(`[${i + 1}/${linkQueueUrls.length}] Skipped · ${errMsg}`);
           continue;
@@ -849,8 +807,6 @@ export default function App() {
     setAutoLastError("");
     setAutoStatus("Finding chatgpt.com tab...");
 
-    const nextPath = autoNextPath.trim();
-    const updatePath = autoUpdatePath.trim();
     const batchSize = Math.max(1, Number.parseInt(autoBatchSize, 10) || 10);
     const delayBeforePoll = Math.max(0, Number.parseInt(autoDelayBeforePollMs, 10) || 2000);
     const delayAfterDone = Math.max(0, Number.parseInt(autoDelayAfterDoneMs, 10) || 1200);
@@ -895,11 +851,7 @@ export default function App() {
         }
 
         setAutoStatus("Fetching next JSON...");
-        const nextRes = await fetchWithAuth(nextPath);
-        const nextData = (await nextRes.json()) as AutoNextResponse;
-        if (!nextRes.ok || !nextData.success) {
-          throw new Error(nextData.error || "Failed to fetch next JSON data.");
-        }
+        const nextData = await gqlExtensionPendingJobJson();
 
         setAutoRemaining(nextData.remaining ?? null);
         if (!nextData.data || nextData.remaining <= 0) {
@@ -937,29 +889,28 @@ export default function App() {
         const codeText = (submitRes.code || "").trim();
         setAutoLastCodePreview(codeText.slice(0, 300));
         if (!codeText) {
-          setAutoStatus("No code returned, skipping update...");
+          setAutoStatus("No resume returned, skipping import...");
           await new Promise((resolve) => setTimeout(resolve, 500));
           continue;
         }
 
-        setAutoStatus("Updating server...");
-        const updateRes = await fetchWithAuth(updatePath, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            json: jsonText,
-            data: nextData.data,
-            code: codeText,
-          }),
-        });
-        const updateData = (await updateRes.json()) as AutoUpdateResponse;
-        if (!updateRes.ok || !updateData.success) {
-          throw new Error(updateData.error || "Failed to update processed JSON.");
+        const validated = parseAndValidateResumeFromCode(codeText);
+        if ("error" in validated) {
+          setAutoLastError(validated.error);
+          setAutoStatus(`Invalid resume · ${validated.error}`);
+          await new Promise((resolve) => setTimeout(resolve, 800));
+          continue;
         }
+
+        setAutoStatus("Saving application...");
+        await gqlExtensionImportJobJson({
+          data: nextData.data,
+          resume: validated.resume,
+        });
 
         processedInCurrentChat += 1;
         setAutoProcessed((value) => value + 1);
-        setAutoStatus("Processed one JSON");
+        setAutoStatus(`Imported${nextData.filename ? ` · ${nextData.filename}` : ""}`);
       }
     } catch (err) {
       setAutoLastError(err instanceof Error ? err.message : "Auto run failed");
@@ -973,8 +924,6 @@ export default function App() {
     autoDelayAfterDoneMs,
     autoDelayBeforePollMs,
     autoInitialPrompt,
-    autoNextPath,
-    autoUpdatePath,
     getChatGptTab,
     sendMessageToTab,
   ]);
@@ -1046,204 +995,216 @@ export default function App() {
   return (
     <div>
       <h2 style={{ margin: "0 0 6px", fontSize: "13px" }}>Interviewly</h2>
-      <p style={{ margin: "0 0 8px", fontSize: "11px", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
-        <button type="button" className="link-style" onClick={clearForm}>
-          Clear form
-        </button>
-      </p>
-      <form onSubmit={(e) => e.preventDefault()}>
-        <div style={{ marginBottom: "6px" }}>
-          <label>Profile</label>
-          <select
-            value={profileId}
-            onChange={(e) => setProfileId(e.target.value)}
-            style={{
-              borderColor: profileUsedForCompany || profileUsedForCompanyInStore ? "#dc2626" : undefined,
-              borderWidth: profileUsedForCompany || profileUsedForCompanyInStore ? 2 : undefined,
-            }}
-          >
-            <option value="">Select profile</option>
-            {profiles.map((p) => (
-              <option key={p._id} value={p._id}>
-                {p.profile?.info?.name ?? p._id}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div style={{ marginBottom: "6px" }}>
-          <label>Resume theme</label>
-          <select value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
-            <option value="">Select theme</option>
-            {templates.map((t) => (
-              <option key={t._id} value={t._id}>
-                {t.name ?? t._id}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div style={{ marginBottom: "6px" }}>
-          <label>Com *</label>
-          <input
-            type="text"
-            value={company}
-            onChange={(e) => setCompany(e.target.value)}
-            required
-            placeholder="Company name"
-            style={{
-              borderColor: companyExists || companyExistsInStore ? "#dc2626" : undefined,
-              borderWidth: companyExists || companyExistsInStore ? 2 : undefined,
-            }}
-          />
-          {companyBanned && (
-            <p style={{ margin: "4px 0 0", fontSize: "11px", color: "#71717a" }}>
-              Banned company — duplicate check skipped for this name.
-            </p>
-          )}
-        </div>
-        <div style={{ marginBottom: "6px", display: "none" }}>
-          <label>about</label>
-          <textarea
-            value={about}
-            onChange={(e) => setAbout(e.target.value)}
-            placeholder="About company"
-            rows={1}
-          />
-        </div>
-        <div style={{ marginBottom: "6px" }}>
-          <label>Title *</label>
-          <input
-            type="text"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            required
-            placeholder="Job title"
-          />
-        </div>
-        <div style={{ marginBottom: "6px" }}>
-          <label>
-            JD *
+      <details className="panel-section" open style={{ marginTop: 0, borderTop: "none", paddingTop: 0 }}>
+        <summary style={{ margin: "0 0 6px", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}>
+          Auto-fill form
+        </summary>
+        <form onSubmit={(e) => e.preventDefault()}>
+          <div className="compact-row">
+            <div>
+              <label>Profile</label>
+              <select
+                value={profileId}
+                onChange={(e) => setProfileId(e.target.value)}
+                style={{
+                  borderColor: profileUsedForCompany || profileUsedForCompanyInStore ? "#dc2626" : undefined,
+                  borderWidth: profileUsedForCompany || profileUsedForCompanyInStore ? 2 : undefined,
+                }}
+              >
+                <option value="">Select profile</option>
+                {profiles.map((p) => (
+                  <option key={p._id} value={p._id}>
+                    {p.profile?.info?.name ?? p._id}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label>Resume theme</label>
+              <select value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
+                <option value="">Select theme</option>
+                {templates.map((t) => (
+                  <option key={t._id} value={t._id}>
+                    {t.name ?? t._id}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="compact-row">
+            <div>
+              <label>Com *</label>
+              <input
+                type="text"
+                value={company}
+                onChange={(e) => setCompany(e.target.value)}
+                required
+                placeholder="Company"
+                style={{
+                  borderColor:
+                    profileUsedForCompany || profileUsedForCompanyInStore ? "#dc2626" : undefined,
+                  borderWidth: profileUsedForCompany || profileUsedForCompanyInStore ? 2 : undefined,
+                }}
+              />
+              {companyBanned && (
+                <p style={{ margin: "2px 0 0", fontSize: "10px", color: "#71717a" }}>
+                  Banned — duplicate check skipped.
+                </p>
+              )}
+            </div>
+            <div>
+              <label>Title *</label>
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                required
+                placeholder="Job title"
+              />
+            </div>
+          </div>
+          <div style={{ display: "none" }}>
+            <textarea value={about} onChange={(e) => setAbout(e.target.value)} rows={1} />
+          </div>
+          <div className="compact-row">
+            <div>
+              <label>
+                Link *
+                <button type="button" className="link-style" onClick={useCurrentLink} style={{ marginLeft: "4px" }}>
+                  use tab
+                </button>
+              </label>
+              <input
+                type="url"
+                value={link}
+                onChange={(e) => setLink(e.target.value)}
+                required
+                placeholder="Job link"
+              />
+            </div>
+            <div>
+              <label>Original link</label>
+              <input
+                type="url"
+                value={originalLink}
+                onChange={(e) => setOriginalLink(e.target.value)}
+                placeholder="ATS / employer link"
+              />
+            </div>
+          </div>
+          <div style={{ marginBottom: "6px" }}>
+            <label>
+              JD *
+              <button
+                type="button"
+                onClick={highlightKeywordsOnActiveTab}
+                style={{ marginLeft: "6px", background: "none", border: "none", padding: 0, cursor: "pointer", fontSize: "11px", color: "#2563eb", textDecoration: "underline" }}
+                title="Scan active tab and highlight keywords"
+              >
+                check
+              </button>
+              {(pageNegativeCount !== null || pagePositiveCount !== null) && (
+                <span style={{ marginLeft: "6px", fontSize: "11px", fontWeight: "normal", color: "#71717a" }}>
+                  (neg: <span style={{ color: "#dc2626" }}>{pageNegativeCount ?? 0}</span>, pos:{" "}
+                  <span style={{ color: "#16a34a" }}>{pagePositiveCount ?? 0}</span>)
+                </span>
+              )}
+              {highlightStatus && <span style={{ marginLeft: "6px", fontSize: "11px", color: "#71717a" }}>{highlightStatus}</span>}
+            </label>
+            <textarea
+              value={jd}
+              onChange={(e) => setJd(e.target.value)}
+              required
+              placeholder="Job description"
+              rows={3}
+              style={{
+                borderColor: jdNegativeCount > 0 ? "#dc2626" : jdPositiveCount > 0 ? "#16a34a" : undefined,
+                borderWidth: jdNegativeCount > 0 || jdPositiveCount > 0 ? 2 : undefined,
+              }}
+            />
+          </div>
+          <div className="compact-actions">
             <button
               type="button"
-              onClick={highlightKeywordsOnActiveTab}
-              style={{ marginLeft: "6px", background: "none", border: "none", padding: 0, cursor: "pointer", fontSize: "11px", color: "#2563eb", textDecoration: "underline" }}
-              title="Scan active tab and highlight positive/negative keywords"
+              className="btn-secondary"
+              onClick={autoFillFromActiveTab}
+              title="Clears the form, then fills from the active tab"
             >
-              check
+              Auto-fill
             </button>
-            {(pageNegativeCount !== null || pagePositiveCount !== null) && (
-              <span style={{ marginLeft: "6px", fontSize: "11px", fontWeight: "normal", color: "#71717a" }}>
-                (negative: <span style={{ color: "#dc2626" }}>{pageNegativeCount ?? 0}</span>, positive: <span style={{ color: "#16a34a" }}>{pagePositiveCount ?? 0}</span>)
-              </span>
-            )}
-            {highlightStatus && <span style={{ marginLeft: "6px", fontSize: "11px", color: "#71717a" }}>{highlightStatus}</span>}
-          </label>
-          <textarea
-            value={jd}
-            onChange={(e) => setJd(e.target.value)}
-            required
-            placeholder="Job description"
-            rows={3}
-            style={{
-              borderColor: jdNegativeCount > 0 ? "#dc2626" : jdPositiveCount > 0 ? "#16a34a" : undefined,
-              borderWidth: jdNegativeCount > 0 || jdPositiveCount > 0 ? 2 : undefined,
-            }}
-          />
-        </div>
-        <div style={{ marginBottom: "6px" }}>
-          <label>
-            Link *
-            <button type="button" className="link-style" onClick={useCurrentLink} style={{ marginLeft: "6px" }}>
-              use this link
+            <button type="button" className="btn-secondary" onClick={clearForm}>
+              Clear form
             </button>
-          </label>
-          <input
-            type="url"
-            value={link}
-            onChange={(e) => setLink(e.target.value)}
-            required
-            placeholder="Job link"
-            style={{
-              borderColor: linkExists ? "#dc2626" : undefined,
-              borderWidth: linkExists ? 2 : undefined,
-            }}
-          />
-        </div>
-        <div className="fill-by-row">
+            {autoFillStatus && <span style={{ fontSize: "11px", color: "#71717a" }}>{autoFillStatus}</span>}
+          </div>
+          {error && <p className="error">{error}</p>}
           <button
             type="button"
-            className="link-style"
-            onClick={autoFillFromActiveTab}
-            title="Clears the form, then fills from the active tab (JobRight, Indeed, dice.com/job-detail/…, simplyhired.com/job/…, diversityjobs.com/career/…, jobs.workable.com/…, …)"
+            className="btn-primary"
+            disabled={storeLoading || !company.trim() || !title.trim() || !jd.trim() || !link.trim()}
+            onClick={handleStore}
+            style={{ marginBottom: "8px" }}
           >
-            Auto-fill
+            {storeLoading ? "Storing…" : "Store to app"}
           </button>
-          {autoFillStatus && <span>{autoFillStatus}</span>}
-        </div>
-        {error && <p className="error">{error}</p>}
-        {/* Generate Resume button hidden for now */}
-        {/* <button type="submit" className="btn-primary" disabled={loading}>...</button> */}
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={storeLoading || !company.trim() || !title.trim() || !jd.trim() || !link.trim()}
-          onClick={handleStore}
-        >
-          {storeLoading ? "Storing…" : "Store to app"}
-        </button>
-      </form>
-      <details style={{ marginTop: "10px", borderTop: "1px solid #e4e4e7", paddingTop: "8px" }}>
-        <summary style={{ margin: "0 0 6px", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}>
-          Job links queue
-        </summary>
-        <p style={{ margin: "0 0 6px", fontSize: "11px", color: "#71717a" }}>
-          Load a JSON file (batch → name → links). Opens each tab focused, auto-fills from supported job sites, stores to the
-          app, then closes the tab. Select profile/theme above before starting.
-        </p>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginBottom: "6px", alignItems: "center" }}>
-          <button type="button" className="btn-secondary" onClick={() => jobLinksFileInputRef.current?.click()}>
-            Choose JSON file
-          </button>
-          <input
-            ref={jobLinksFileInputRef}
-            type="file"
-            accept=".json,application/json"
-            style={{ display: "none" }}
-            onChange={onJobLinksFileChange}
-          />
-          <span style={{ fontSize: "11px", color: "#3f3f46" }}>{linkQueueUrls.length} in queue</span>
-        </div>
-        <div style={{ marginBottom: "6px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px" }}>
-          <div>
-            <label style={{ fontSize: "11px" }}>Wait after load (ms)</label>
-            <input
-              type="number"
-              min={0}
-              value={linkQueuePostLoadMs}
-              onChange={(e) => setLinkQueuePostLoadMs(e.target.value)}
-            />
+
+          <div style={{ borderTop: "1px solid #e4e4e7", paddingTop: "8px" }}>
+            <p style={{ margin: "0 0 6px", fontSize: "11px", color: "#71717a" }}>
+              Job links queue — load a JSON file, then run auto-fill + store for each link.
+            </p>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginBottom: "6px", alignItems: "center" }}>
+              <button type="button" className="btn-secondary" onClick={() => jobLinksFileInputRef.current?.click()}>
+                Choose JSON file
+              </button>
+              <input
+                ref={jobLinksFileInputRef}
+                type="file"
+                accept=".json,application/json"
+                style={{ display: "none" }}
+                onChange={onJobLinksFileChange}
+              />
+              {linkQueueUrls.length > 0 && (
+                <span style={{ fontSize: "11px", color: "#3f3f46" }}>{linkQueueUrls.length} in queue</span>
+              )}
+            </div>
+            {linkQueueUrls.length > 0 && (
+              <>
+                <div style={{ marginBottom: "6px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px" }}>
+                  <div>
+                    <label style={{ fontSize: "11px" }}>Wait after load (ms)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={linkQueuePostLoadMs}
+                      onChange={(e) => setLinkQueuePostLoadMs(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: "11px" }}>Page load timeout (ms)</label>
+                    <input
+                      type="number"
+                      min={5000}
+                      value={linkQueueLoadTimeoutMs}
+                      onChange={(e) => setLinkQueueLoadTimeoutMs(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="compact-actions">
+                  <button type="button" className="btn-primary" onClick={runLinkQueue} disabled={linkQueueRunning}>
+                    {linkQueueRunning ? "Running…" : "Start queue"}
+                  </button>
+                  <button type="button" className="btn-secondary" onClick={stopLinkQueue} disabled={!linkQueueRunning}>
+                    Stop
+                  </button>
+                </div>
+              </>
+            )}
+            {linkQueueStatus && (
+              <p style={{ margin: "4px 0 0", fontSize: "11px", color: "#3f3f46", wordBreak: "break-word" }}>{linkQueueStatus}</p>
+            )}
+            {linkQueueError && <p className="error">{linkQueueError}</p>}
           </div>
-          <div>
-            <label style={{ fontSize: "11px" }}>Page load timeout (ms)</label>
-            <input
-              type="number"
-              min={5000}
-              value={linkQueueLoadTimeoutMs}
-              onChange={(e) => setLinkQueueLoadTimeoutMs(e.target.value)}
-            />
-          </div>
-        </div>
-        <div style={{ display: "flex", gap: "6px", marginBottom: "6px" }}>
-          <button type="button" className="btn-primary" onClick={runLinkQueue} disabled={linkQueueRunning} style={{ flex: 1 }}>
-            {linkQueueRunning ? "Running…" : "Start queue"}
-          </button>
-          <button type="button" className="btn-secondary" onClick={stopLinkQueue} disabled={!linkQueueRunning} style={{ flex: 1 }}>
-            Stop
-          </button>
-        </div>
-        {linkQueueStatus && (
-          <p style={{ margin: "4px 0 0", fontSize: "11px", color: "#3f3f46", wordBreak: "break-word" }}>{linkQueueStatus}</p>
-        )}
-        {linkQueueError && <p className="error">{linkQueueError}</p>}
+        </form>
       </details>
       <ApplyBatchSection />
       {/*
@@ -1264,7 +1225,7 @@ export default function App() {
       <p style={{ marginTop: "6px", fontSize: "10px", color: "#71717a" }}>
         Ctrl+Delete Auto-fill · Ctrl+Insert Store · Ctrl+Q Check webpage
       </p>
-      <details style={{ marginTop: "8px", borderTop: "1px solid #e4e4e7", paddingTop: "8px" }}>
+      <details className="panel-section">
         <summary style={{ margin: "0 0 6px", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}>
           ChatGPT Auto Script
         </summary>
@@ -1275,24 +1236,6 @@ export default function App() {
             onChange={(e) => setAutoInitialPrompt(e.target.value)}
             placeholder="Paste your initial prompt here"
             rows={3}
-          />
-        </div>
-        <div style={{ marginBottom: "6px" }}>
-          <label>Fetch next JSON API path</label>
-          <input
-            type="text"
-            value={autoNextPath}
-            onChange={(e) => setAutoNextPath(e.target.value)}
-            placeholder="/api/extension/job-json/next"
-          />
-        </div>
-        <div style={{ marginBottom: "6px" }}>
-          <label>Update JSON API path</label>
-          <input
-            type="text"
-            value={autoUpdatePath}
-            onChange={(e) => setAutoUpdatePath(e.target.value)}
-            placeholder="/api/extension/job-json/update"
           />
         </div>
         <div style={{ marginBottom: "6px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px" }}>

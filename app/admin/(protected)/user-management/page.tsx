@@ -4,6 +4,15 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { format } from "date-fns";
 import { useSession } from "next-auth/react";
 import { AdminResourceMultiSelect } from "@/components/AdminResourceMultiSelect";
+import {
+  createUser,
+  deleteUser,
+  loadInterviewerOptions,
+  loadProfileOptions,
+  loadTemplateOptions,
+  loadUsers,
+  updateUser,
+} from "@/lib/graphql/api";
 
 interface User {
   _id: string;
@@ -71,19 +80,19 @@ export default function UserManagementPage() {
 
   useEffect(() => {
     Promise.all([
-      fetch("/api/users").then((r) => r.json()),
-      fetch("/api/profiles").then((r) => r.json()),
-      fetch("/api/templates").then((r) => r.json()),
-      fetch("/api/interviewers").then((r) => r.json()),
+      loadUsers(),
+      loadProfileOptions(),
+      loadTemplateOptions(),
+      loadInterviewerOptions(),
     ])
       .then(([u, p, t, iv]) => {
         const list = Array.isArray(u) ? u : [];
         setUsers(list.map((row: Record<string, unknown>) => normalizeUser(row)));
-        setProfiles(Array.isArray(p) ? p : []);
+        setProfiles((Array.isArray(p) ? p : []) as unknown as Profile[]);
         setTemplates(Array.isArray(t) ? t : []);
         setInterviewers(
           Array.isArray(iv)
-            ? iv.map((row: { _id?: string; name?: string }) => ({
+            ? iv.map((row) => ({
                 _id: String(row._id),
                 name: String(row.name ?? "").trim() || String(row._id),
               }))
@@ -138,21 +147,13 @@ export default function UserManagementPage() {
     }
 
     try {
-      const res = await fetch(`/api/users/${userId}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(updates),
-      });
-      if (res.ok) {
-        if (!touchesAccessLists) {
-          setUsers((prev) =>
-            prev.map((u) => (u._id === userId ? { ...u, ...updates } : u))
-          );
-        }
-      } else if (touchesAccessLists && snapshot) {
-        setUsers((prev) =>
-          prev.map((u) => (u._id === userId ? snapshot! : u))
-        );
+      await updateUser({ id: userId, ...updates });
+      if (!touchesAccessLists) {
+        setUsers((prev) => prev.map((u) => (u._id === userId ? { ...u, ...updates } : u)));
+      }
+    } catch {
+      if (touchesAccessLists && snapshot) {
+        setUsers((prev) => prev.map((u) => (u._id === userId ? snapshot! : u)));
       }
     } finally {
       if (!touchesAccessLists) setSaving(null);
@@ -164,26 +165,19 @@ export default function UserManagementPage() {
     setAddError("");
     setAddSubmitting(true);
     try {
-      const res = await fetch("/api/users", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: addEmail.trim(),
-          password: addPassword,
-          banned: addBanned,
-          isAdmin: addIsAdmin,
-        }),
+      const data = await createUser({
+        email: addEmail.trim(),
+        password: addPassword,
+        banned: addBanned,
+        isAdmin: addIsAdmin,
       });
-      const data = (await res.json()) as Record<string, unknown> & { error?: string };
-      if (!res.ok) {
-        setAddError(typeof data.error === "string" ? data.error : "Failed to create user");
-        return;
-      }
       setUsers((prev) => [normalizeUser(data), ...prev]);
       setAddEmail("");
       setAddPassword("");
       setAddBanned(true);
       setAddIsAdmin(false);
+    } catch (err) {
+      setAddError(err instanceof Error ? err.message : "Failed to create user");
     } finally {
       setAddSubmitting(false);
     }
@@ -200,13 +194,10 @@ export default function UserManagementPage() {
     }
     setDeletingId(user._id);
     try {
-      const res = await fetch(`/api/users/${user._id}`, { method: "DELETE" });
-      const data = (await res.json()) as { error?: string };
-      if (!res.ok) {
-        alert(typeof data.error === "string" ? data.error : "Failed to delete user");
-        return;
-      }
+      await deleteUser(user._id);
       setUsers((prev) => prev.filter((u) => u._id !== user._id));
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to delete user");
     } finally {
       setDeletingId(null);
     }

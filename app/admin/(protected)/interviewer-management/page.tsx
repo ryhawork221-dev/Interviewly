@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
+import { deleteInterviewer, loadInterviewers } from "@/lib/graphql/api";
 
 interface InterviewerRow {
   _id: string;
@@ -21,8 +22,7 @@ export default function InterviewerManagementPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch("/api/interviewers")
-      .then((r) => r.json())
+    loadInterviewers()
       .then((data) => {
         setRows(Array.isArray(data) ? data : []);
         setLoading(false);
@@ -33,8 +33,12 @@ export default function InterviewerManagementPage() {
   const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.preventDefault();
     if (!confirm("Delete this interviewer?")) return;
-    const res = await fetch(`/api/interviewers/${id}`, { method: "DELETE" });
-    if (res.ok) setRows((prev) => prev.filter((p) => p._id !== id));
+    try {
+      await deleteInterviewer(id);
+      setRows((prev) => prev.filter((p) => p._id !== id));
+    } catch {
+      // ignore
+    }
   };
 
   if (loading) {

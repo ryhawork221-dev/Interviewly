@@ -7,6 +7,7 @@ import { CodeEditor } from "@/components/CodeEditor";
 import { ResumePreview } from "@/components/ResumePreview";
 import { DUMMY_RESUME } from "@/lib/dummyResume";
 import type { ResumeTemplateData } from "@/types";
+import { createTemplate } from "@/lib/graphql/api";
 
 const DEFAULT_HTML = `<!DOCTYPE html>
 <html lang="en">
@@ -103,21 +104,11 @@ export default function NewResumeTemplatePage() {
     setError("");
     setSaving(true);
     try {
-      const res = await fetch("/api/templates/new", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, template: templateContent }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error ?? "Create failed");
-        setSaving(false);
-        return;
-      }
+      await createTemplate({ name, template: templateContent });
       router.push("/admin/resume-template-management");
       router.refresh();
-    } catch {
-      setError("Create failed");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Create failed");
       setSaving(false);
     }
   };

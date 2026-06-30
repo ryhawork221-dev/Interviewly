@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import { loadInterviewer, updateInterviewer } from "@/lib/graphql/api";
 
 interface InterviewerDoc {
   _id: string;
@@ -31,10 +32,9 @@ export default function EditInterviewerPage() {
 
   useEffect(() => {
     if (!id) return;
-    fetch(`/api/interviewers/${id}`)
-      .then((r) => r.json())
-      .then((data: InterviewerDoc & { error?: string }) => {
-        if (data.error || !data._id) {
+    loadInterviewer(id)
+      .then((data) => {
+        if (!data || !data._id) {
           setDoc(null);
           setLoading(false);
           return;
@@ -59,27 +59,18 @@ export default function EditInterviewerPage() {
     }
     setSaving(true);
     try {
-      const res = await fetch(`/api/interviewers/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: name.trim(),
-          email: email.trim(),
-          location: location.trim(),
-          linkedin: linkedin.trim(),
-          phone: phone.trim(),
-        }),
+      await updateInterviewer({
+        id,
+        name: name.trim(),
+        email: email.trim(),
+        location: location.trim(),
+        linkedin: linkedin.trim(),
+        phone: phone.trim(),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error ?? "Save failed");
-        setSaving(false);
-        return;
-      }
       router.push("/admin/interviewer-management");
       router.refresh();
-    } catch {
-      setError("Save failed");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Save failed");
       setSaving(false);
     }
   };

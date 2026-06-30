@@ -7,7 +7,6 @@ import {
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import {
-  applicationStageLabel,
   INTERVIEW_WORKFLOW_LABELS,
   type InterviewDetails,
   type InterviewWorkflowStatus,
@@ -52,7 +51,6 @@ export interface TimelineInterviewRow {
   associatedProfile: string;
   associatedJob: { company: string; title: string; link: string } | null;
   interview?: InterviewDetails | null;
-  stage?: string;
   status?: InterviewWorkflowStatus;
 }
 
@@ -219,12 +217,6 @@ function InterviewSlotDetailPopover({
           <dt className="font-medium text-zinc-500 dark:text-zinc-400">Who</dt>
           <dd>{whoLabel(iv)}</dd>
         </div>
-        {row.stage ? (
-          <div>
-            <dt className="font-medium text-zinc-500 dark:text-zinc-400">Stage</dt>
-            <dd>{applicationStageLabel(row.stage)}</dd>
-          </div>
-        ) : null}
         {row.status != null ? (
           <div>
             <dt className="font-medium text-zinc-500 dark:text-zinc-400">Interview status</dt>
@@ -551,7 +543,7 @@ export function InterviewCalendarTimeline({
                         .filter((s) => s.length > 0 && s !== "—");
                       const headline =
                         (headlineParts.join(" — ") + platformSuffix).trim() || "—";
-                      const subtitle = ev.row.stage ? applicationStageLabel(ev.row.stage) : "";
+                      const subtitle = "";
                       const palette = profileSlotClassNames(ev.row.associatedProfile);
                       const st = ev.row.status;
                       const isRescheduled = st === "rescheduled";

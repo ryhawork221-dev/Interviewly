@@ -25,6 +25,7 @@ import {
   type InterviewTimingFilter,
 } from "@/types";
 import { ProfileNameLink } from "@/components/ProfileNameLink";
+import { loadDashboardStats, loadInterviewerOptions } from "@/lib/graphql/api";
 
 interface ProfileBreakdown {
   profileId: string;
@@ -60,7 +61,7 @@ interface Stats {
   applicationsCount: number;
   profilesCount: number;
   applicationsInRange: number;
-  chart: { _id: string; count: number; early?: number; advanced?: number }[];
+  chart: { _id: string; count: number }[];
   profileStatusBreakdown?: ProfileBreakdown[];
   statusTotalsForPie?: StatusTotalSlice[];
   interviewerMetrics?: InterviewerMetricRow[];
@@ -88,30 +89,22 @@ function TimelineTooltip({
   label?: string;
 }) {
   if (!active || !payload?.length) return null;
-  const early = Number(payload.find((p) => p.dataKey === "early")?.value ?? 0);
-  const advanced = Number(payload.find((p) => p.dataKey === "advanced")?.value ?? 0);
-  const total = early + advanced;
-  const pct = total ? Math.round((advanced / total) * 100) : 0;
+  const count = Number(payload.find((p) => p.dataKey === "count")?.value ?? 0);
   return (
     <div className="rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm shadow dark:border-zinc-600 dark:bg-zinc-900">
       <p className="font-medium text-zinc-900 dark:text-zinc-100">{label}</p>
-      <p className="text-zinc-700 dark:text-zinc-300">Applying / applied: {early}</p>
-      <p className="text-zinc-700 dark:text-zinc-300">Intro interview onward: {advanced}</p>
-      <p className="mt-1 text-xs text-zinc-500">
-        Green share of bar: {pct}% (furthest interview hiring stage when the application was submitted on this date)
-      </p>
+      <p className="text-zinc-700 dark:text-zinc-300">New applications: {count}</p>
     </div>
   );
 }
 
 const STATUS_PIE_COLORS: Record<string, string> = {
-  applying: "#6366f1",
+  applying: "#f59e0b",
   applied: "#3b82f6",
-  intro_interview: "#0ea5e9",
-  tech_interview: "#06b6d4",
-  background_check: "#14b8a6",
-  offer: "#22c55e",
-  other: "#a1a1aa",
+  accepted: "#22c55e",
+  declined: "#ef4444",
+  cancelled: "#a1a1aa",
+  other: "#71717a",
 };
 
 function pieSlicesFromProfile(row: ProfileBreakdown): { name: string; value: number; status: string }[] {
@@ -142,8 +135,7 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch("/api/interviewers")
-      .then((r) => r.json())
+    loadInterviewerOptions()
       .then((data) => {
         if (Array.isArray(data)) setInterviewers(data);
       })
@@ -152,19 +144,13 @@ export default function DashboardPage() {
 
   useEffect(() => {
     setLoading(true);
-    const params = new URLSearchParams();
-    if (from && to) {
-      params.set("from", from);
-      params.set("to", to);
-    } else {
-      params.set("period", period);
-    }
-    if (interviewerFilter) params.set("interviewer", interviewerFilter);
-    if (timingFilter !== "both") params.set("interviewTiming", timingFilter);
-    fetch(`/api/dashboard/stats?${params}`)
-      .then((res) => res.json())
+    loadDashboardStats({
+      ...(from && to ? { from, to } : { period }),
+      ...(interviewerFilter ? { interviewer: interviewerFilter } : {}),
+      ...(timingFilter !== "both" ? { interviewTiming: timingFilter } : {}),
+    })
       .then((data) => {
-        setStats(data);
+        setStats(data as unknown as Stats);
         setLoading(false);
       })
       .catch(() => setLoading(false));
@@ -178,16 +164,10 @@ export default function DashboardPage() {
     );
   }
 
-  const chartData = stats.chart.map((d) => {
-    const advanced = d.advanced ?? 0;
-    const early = d.early ?? Math.max(0, d.count - advanced);
-    return {
-      date: d._id,
-      count: d.count,
-      early,
-      advanced,
-    };
-  });
+  const chartData = stats.chart.map((d) => ({
+    date: d._id,
+    count: d.count,
+  }));
 
   const breakdown = stats.profileStatusBreakdown ?? [];
   const showOtherColumn = breakdown.some((r) => r.other > 0);
@@ -433,11 +413,10 @@ export default function DashboardPage() {
       {isAdmin ? (
       <section className="mb-10">
         <h2 className="mb-1 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
-          Interviews by hiring stage and profile
+          Applications by status and profile
         </h2>
         <p className="mb-4 text-sm text-zinc-500 dark:text-zinc-400">
-          Each row is an interview linked to an application. Stage is stored on the interview, not the application
-          (not limited to the date range below).
+          Counts each application by its current status, grouped by profile (within the selected date range).
         </p>
         <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
           <table className="w-full min-w-[640px] text-left text-sm">
@@ -516,12 +495,12 @@ export default function DashboardPage() {
       {isAdmin ? (
       <section className="mb-10">
         <h2 className="mb-4 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
-          Hiring stage distribution (all profiles)
+          Application status distribution (all profiles)
         </h2>
         <div className="h-80 rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
           {globalPieData.length === 0 ? (
             <p className="flex h-full items-center justify-center text-sm text-zinc-500">
-              No interviews yet.
+              No applications yet.
             </p>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
@@ -556,7 +535,7 @@ export default function DashboardPage() {
       {isAdmin ? (
       <section className="mb-10">
         <h2 className="mb-4 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
-          Hiring stage by profile
+          Application status by profile
         </h2>
         <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
           {breakdown.map((row) => {
@@ -575,7 +554,7 @@ export default function DashboardPage() {
                   />
                 </h3>
                 {slices.length === 0 ? (
-                  <p className="py-12 text-center text-xs text-zinc-500">No interviews</p>
+                  <p className="py-12 text-center text-xs text-zinc-500">No applications</p>
                 ) : (
                   <div className="h-64">
                     <ResponsiveContainer width="100%" height="100%">
@@ -651,9 +630,7 @@ export default function DashboardPage() {
         New applications over time
       </h2>
       <p className="mb-3 text-sm text-zinc-500 dark:text-zinc-400">
-        Uses the selected period or custom date range. Each bar stacks blue (applying or applied) then
-        green (intro interview through offer), by each application&apos;s{" "}
-        <span className="font-medium text-zinc-600 dark:text-zinc-300">current</span> status.
+        New applications created per day, using the selected period or custom date range.
       </p>
       <div className="h-80 rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
         <ResponsiveContainer width="100%" height="100%">
@@ -663,20 +640,7 @@ export default function DashboardPage() {
             <YAxis className="text-xs" allowDecimals={false} />
             <Tooltip content={<TimelineTooltip />} />
             <Legend wrapperStyle={{ fontSize: "12px" }} />
-            <Bar
-              dataKey="early"
-              stackId="pipeline"
-              fill="#3b82f6"
-              name="Applying / applied"
-              radius={[0, 0, 0, 0]}
-            />
-            <Bar
-              dataKey="advanced"
-              stackId="pipeline"
-              fill="#22c55e"
-              name="Intro interview onward"
-              radius={[4, 4, 0, 0]}
-            />
+            <Bar dataKey="count" fill="#3b82f6" name="New applications" radius={[4, 4, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </div>

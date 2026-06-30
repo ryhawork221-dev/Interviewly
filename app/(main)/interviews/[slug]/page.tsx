@@ -17,6 +17,18 @@ import type {
   ResumeTemplateOption,
 } from "@/components/applicationDetailTypes";
 import type { AssociatedJob, InterviewDetails, InterviewWorkflowStatus, ScheduleQueueMode } from "@/types";
+import {
+  createInterview,
+  deleteApplication,
+  loadApplication,
+  loadInterview,
+  loadInterviewerOptions,
+  loadInterviews,
+  loadProfileOptions,
+  loadTemplatesWithContent,
+  updateApplicationStatus,
+  updateInterview,
+} from "@/lib/graphql/api";
 
 interface InterviewPayload {
   _id: string;
@@ -25,7 +37,6 @@ interface InterviewPayload {
   associatedProfile: string;
   associatedJob: AssociatedJob | null;
   applicationCreatedAt?: string;
-  stage: string;
   status: InterviewWorkflowStatus;
   scheduleQueueMode?: ScheduleQueueMode | null;
   interview: InterviewDetails | null;
@@ -65,21 +76,18 @@ export default function InterviewDetailPage() {
   const [saveOk, setSaveOk] = useState(false);
 
   const loadApplicationContext = useCallback(async (appId: string) => {
-    const [appRes, tmpls, profs, ivListRes] = await Promise.all([
-      fetch(`/api/applications/${appId}`),
-      fetch("/api/templates").then((r) => r.json()),
-      fetch("/api/profiles").then((r) => r.json()),
-      fetch(`/api/interviews?applicationId=${encodeURIComponent(appId)}&pageSize=50&page=1`).then((r) =>
-        r.json()
-      ),
+    const [app, tmpls, profs, ivList] = await Promise.all([
+      loadApplication(appId),
+      loadTemplatesWithContent(),
+      loadProfileOptions(),
+      loadInterviews({ applicationId: appId, pageSize: 50, page: 1 }),
     ]);
-    const app = await appRes.json();
-    if (!appRes.ok) throw new Error((app as { error?: string }).error || "Failed to load application");
-    setApplication(app as ApplicationDetailModel);
+    if (!app) throw new Error("Failed to load application");
+    setApplication(app as unknown as ApplicationDetailModel);
     setTemplates(tmpls as ResumeTemplateOption[]);
     setProfiles(profs as Profile[]);
-    setInterviews((ivListRes as { interviews?: ApplicationInterviewListRow[] }).interviews ?? []);
-    setSelectedTemplateId((prev) => (tmpls.length && !prev ? (tmpls as ResumeTemplateOption[])[0]!._id : prev));
+    setInterviews((ivList.interviews ?? []) as unknown as ApplicationInterviewListRow[]);
+    setSelectedTemplateId((prev) => (tmpls.length && !prev ? tmpls[0]!._id : prev));
   }, []);
 
   const load = useCallback(async () => {
@@ -87,10 +95,9 @@ export default function InterviewDetailPage() {
     setLoading(true);
     setError("");
     try {
-      const ivRes = await fetch(`/api/interviews/${encodeURIComponent(slug)}`);
-      const iv = await ivRes.json();
-      if (!ivRes.ok) throw new Error((iv as { error?: string }).error || "Failed to load interview");
-      const payload = iv as InterviewPayload;
+      const iv = await loadInterview(slug);
+      if (!iv) throw new Error("Failed to load interview");
+      const payload = iv as unknown as InterviewPayload;
       setData(payload);
       await loadApplicationContext(payload.applicationId);
     } catch (e) {
@@ -107,9 +114,8 @@ export default function InterviewDetailPage() {
   }, [load]);
 
   useEffect(() => {
-    fetch("/api/interviewers")
-      .then((r) => r.json())
-      .then((arr: unknown) => {
+    loadInterviewerOptions()
+      .then((arr) => {
         if (Array.isArray(arr)) setInterviewers(arr as InterviewerOption[]);
       })
       .catch(() => {});
@@ -144,26 +150,20 @@ export default function InterviewDetailPage() {
         time: normalizeStoredInterviewTime(rawIv.time as string | undefined),
         platform: rawIv.platform === "phone" ? ("phone" as const) : ("video" as const),
       };
-      const res = await fetch(`/api/interviews/${encodeURIComponent(slug)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          stage: data.stage,
-          status: data.status,
-          scheduleQueueMode: data.status === "scheduling" ? data.scheduleQueueMode ?? "todo" : null,
-          interview,
-        }),
+      const j = await updateInterview({
+        slug,
+        status: data.status,
+        scheduleQueueMode: data.status === "scheduling" ? data.scheduleQueueMode ?? "todo" : null,
+        interview,
       });
-      const j = await res.json();
-      if (!res.ok) throw new Error((j as { error?: string }).error || "Save failed");
       setData((prev) =>
         prev
           ? {
               ...prev,
-              ...j,
+              ...(j as Partial<InterviewPayload>),
               applicationId: prev.applicationId,
             }
-          : (j as InterviewPayload)
+          : (j as unknown as InterviewPayload)
       );
       setSaveOk(true);
     } catch (e) {
@@ -186,14 +186,8 @@ export default function InterviewDetailPage() {
     setError("");
     setSaveOk(false);
     try {
-      const res = await fetch(`/api/interviews/${encodeURIComponent(slug)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reschedule: true }),
-      });
-      const j = await res.json();
-      if (!res.ok) throw new Error((j as { error?: string }).error || "Reschedule failed");
-      const next = j as InterviewPayload;
+      const j = await updateInterview({ slug, reschedule: true });
+      const next = j as unknown as InterviewPayload;
       const appId = data.applicationId;
       const newSlug = interviewDetailSlug(appId, next._id);
       setData({ ...next, applicationId: appId });
@@ -208,22 +202,45 @@ export default function InterviewDetailPage() {
 
   const startNewInterview = async () => {
     if (!application) return;
-    const res = await fetch("/api/interviews", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ applicationId: application._id }),
-    });
-    const body = (await res.json()) as { slug?: string };
-    if (res.ok && body.slug) {
-      router.push(`/interviews/${body.slug}`);
+    try {
+      const body = await createInterview(application._id);
+      if (body?.slug) router.push(`/interviews/${body.slug}`);
+    } catch {
+      // ignore
     }
   };
 
   const handleDeleteApplication = async () => {
     if (!application) return;
     if (!confirm("Delete this application? All interviews for it will be removed.")) return;
-    const res = await fetch(`/api/applications/${application._id}`, { method: "DELETE" });
-    if (res.ok) router.push("/applications");
+    try {
+      await deleteApplication(application._id);
+      router.push("/applications");
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleChangeStatus = async (status: string) => {
+    if (!application) return;
+    const prev = application;
+    setApplication({ ...application, status });
+    try {
+      await updateApplicationStatus(application._id, { status });
+    } catch {
+      setApplication(prev);
+    }
+  };
+
+  const handleToggleBot = async (bot: boolean) => {
+    if (!application) return;
+    const prev = application;
+    setApplication({ ...application, bot });
+    try {
+      await updateApplicationStatus(application._id, { bot });
+    } catch {
+      setApplication(prev);
+    }
   };
 
   if (!slug) {
@@ -308,6 +325,8 @@ export default function InterviewDetailPage() {
             onStartNewInterview={startNewInterview}
             onDeleteApplication={handleDeleteApplication}
             highlightInterviewId={data._id}
+            onChangeStatus={handleChangeStatus}
+            onToggleBot={handleToggleBot}
           />
         </div>
 
@@ -327,7 +346,6 @@ export default function InterviewDetailPage() {
           <InterviewSchedulingPanel
             data={{
               _id: data._id,
-              stage: data.stage,
               status: data.status,
               scheduleQueueMode: data.scheduleQueueMode,
               interview: data.interview,

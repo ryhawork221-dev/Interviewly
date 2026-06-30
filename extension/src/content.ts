@@ -33,6 +33,7 @@ type ContentResponse =
       title?: string;
       description?: string;
       link?: string;
+      originalLink?: string;
     }
   | { ok: false; error: string };
 
@@ -227,7 +228,13 @@ function innerTextTrim(el: Element | null | undefined): string {
 }
 
 /** DOM scrape for jobright.ai job detail pages (selectors match their current layout). */
-function extractJobrightJobFromDom(): { company: string; title: string; description: string; link: string } {
+function extractJobrightJobFromDom(): {
+  company: string;
+  title: string;
+  description: string;
+  link: string;
+  originalLink: string;
+} {
   const company = innerTextTrim(document.querySelector("h2 span"));
   const title = innerTextTrim(document.querySelector("h1"));
   const companySummary = innerTextTrim(document.querySelector('div[class^="index_company-summary"]'));
@@ -237,10 +244,20 @@ function extractJobrightJobFromDom(): { company: string; title: string; descript
   const linkEl = document.querySelector('a[class^="index_origin"]') as HTMLAnchorElement | null;
   const link = linkEl?.href?.trim() ?? "";
 
+  const originalPostResult = document.evaluate(
+    "//a[normalize-space(.)='Original Job Post']",
+    document,
+    null,
+    XPathResult.FIRST_ORDERED_NODE_TYPE,
+    null
+  );
+  const originalPostEl = originalPostResult.singleNodeValue as HTMLAnchorElement | null;
+  const originalLink = originalPostEl?.href?.trim() ?? link;
+
   const parts = [companySummary, responsibilities, qualification].filter((p) => p.length > 0);
   const description = parts.join("\n\n");
 
-  return { company, title, description, link };
+  return { company, title, description, link, originalLink };
 }
 
 /** DOM scrape for indeed.com job view pages. */
@@ -327,34 +344,44 @@ function extractWorkableJobFromDom(): { company: string; title: string; descript
   return { company, title, description, link };
 }
 
-type ExtractedJob = { company: string; title: string; description: string; link: string };
+type ExtractedJob = { company: string; title: string; description: string; link: string; originalLink: string };
+
+function withOriginalLink(data: { company: string; title: string; description: string; link: string }): ExtractedJob {
+  const link = data.link.trim();
+  return { ...data, link, originalLink: link };
+}
 
 function extractJobForAutoFill():
-  | { ok: true; data: ExtractedJob; linkForForm: string }
+  | { ok: true; data: ExtractedJob; linkForForm: string; originalLinkForForm: string }
   | { ok: false; error: string } {
   if (isJobrightPage()) {
     const data = extractJobrightJobFromDom();
-    return { ok: true, data, linkForForm: "" };
+    return { ok: true, data, linkForForm: "", originalLinkForForm: data.originalLink };
   }
   if (isIndeedPage()) {
-    const data = extractIndeedJobFromDom();
-    return { ok: true, data, linkForForm: data.link };
+    const raw = extractIndeedJobFromDom();
+    const data = withOriginalLink(raw);
+    return { ok: true, data, linkForForm: data.link, originalLinkForForm: data.originalLink };
   }
   if (isDiceJobDetailPage()) {
-    const data = extractDiceJobFromDom();
-    return { ok: true, data, linkForForm: data.link };
+    const raw = extractDiceJobFromDom();
+    const data = withOriginalLink(raw);
+    return { ok: true, data, linkForForm: data.link, originalLinkForForm: data.originalLink };
   }
   if (isSimplyHiredJobPage()) {
-    const data = extractSimplyHiredJobFromDom();
-    return { ok: true, data, linkForForm: data.link };
+    const raw = extractSimplyHiredJobFromDom();
+    const data = withOriginalLink(raw);
+    return { ok: true, data, linkForForm: data.link, originalLinkForForm: data.originalLink };
   }
   if (isDiversityJobsCareerPage()) {
-    const data = extractDiversityJobsJobFromDom();
-    return { ok: true, data, linkForForm: data.link };
+    const raw = extractDiversityJobsJobFromDom();
+    const data = withOriginalLink(raw);
+    return { ok: true, data, linkForForm: data.link, originalLinkForForm: data.originalLink };
   }
   if (isWorkableJobPage()) {
-    const data = extractWorkableJobFromDom();
-    return { ok: true, data, linkForForm: data.link };
+    const raw = extractWorkableJobFromDom();
+    const data = withOriginalLink(raw);
+    return { ok: true, data, linkForForm: data.link, originalLinkForForm: data.originalLink };
   }
   return {
     ok: false,
@@ -612,6 +639,7 @@ chrome.runtime.onMessage.addListener((msg: ContentMessage, _sender, sendResponse
           title,
           description,
           link: result.linkForForm,
+          originalLink: result.originalLinkForForm || result.data.originalLink,
         });
       } catch (err) {
         sendResponse({

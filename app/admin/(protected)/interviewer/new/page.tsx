@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { createInterviewer } from "@/lib/graphql/api";
 
 export default function NewInterviewerPage() {
   const router = useRouter();
@@ -22,27 +23,17 @@ export default function NewInterviewerPage() {
     }
     setSaving(true);
     try {
-      const res = await fetch("/api/interviewers", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: name.trim(),
-          email: email.trim(),
-          location: location.trim(),
-          linkedin: linkedin.trim(),
-          phone: phone.trim(),
-        }),
+      await createInterviewer({
+        name: name.trim(),
+        email: email.trim(),
+        location: location.trim(),
+        linkedin: linkedin.trim(),
+        phone: phone.trim(),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error ?? "Create failed");
-        setSaving(false);
-        return;
-      }
       router.push("/admin/interviewer-management");
       router.refresh();
-    } catch {
-      setError("Create failed");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Create failed");
       setSaving(false);
     }
   };

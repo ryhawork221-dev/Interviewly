@@ -14,7 +14,7 @@ export function setBaseUrl(url: string): Promise<void> {
   });
 }
 
-async function getSessionCookie(): Promise<string> {
+export async function getSessionCookie(): Promise<string> {
   const baseUrl = await getBaseUrl();
   const origin = new URL(baseUrl).origin;
   const cookies = await chrome.cookies.getAll({ url: origin });
@@ -39,6 +39,6 @@ export async function fetchWithAuth(
 }
 
 export async function checkAuth(): Promise<boolean> {
-  const res = await fetchWithAuth("/api/profiles");
-  return res.ok;
+  const { gqlCheckAuth } = await import("./graphql");
+  return gqlCheckAuth();
 }

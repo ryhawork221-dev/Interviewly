@@ -1,0 +1,244 @@
+export const typeDefs = /* GraphQL */ `
+  scalar JSON
+
+  type Profile {
+    _id: ID!
+    name: String!
+    profile: JSON
+    detailLink: String
+    createdAt: String
+    updatedAt: String
+  }
+
+  type Template {
+    _id: ID!
+    name: String!
+    template: String
+    createdAt: String
+    updatedAt: String
+  }
+
+  type Prompt {
+    _id: ID!
+    name: String!
+    prompt: String
+    default: Boolean
+    createdAt: String
+    updatedAt: String
+  }
+
+  type Interviewer {
+    _id: ID!
+    name: String!
+    email: String
+    location: String
+    linkedin: String
+    phone: String
+    createdAt: String
+    updatedAt: String
+  }
+
+  type User {
+    _id: ID!
+    email: String!
+    banned: Boolean
+    isAdmin: Boolean
+    accessibleProfiles: [ID!]
+    accessibleTemplates: [ID!]
+    accessibleInterviewers: [ID!]
+    createdAt: String
+    updatedAt: String
+  }
+
+  type Me {
+    _id: ID
+    email: String
+    isAdmin: Boolean
+  }
+
+  type ApplicationsPage {
+    applications: [JSON!]!
+    total: Int!
+  }
+
+  type InterviewsPage {
+    interviews: [JSON!]!
+    total: Int!
+  }
+
+  type TodayCount {
+    count: Int!
+    dayKey: String!
+  }
+
+  type MutationResult {
+    ok: Boolean!
+  }
+
+  type CreateResult {
+    id: ID!
+  }
+
+  input ApplicationInput {
+    company: String
+    title: String
+    description: String
+    link: String
+    originalLink: String
+    aboutCompany: String
+    profileId: ID
+    templateId: ID
+    resume: JSON
+    status: String
+    bot: Boolean
+  }
+
+  type ExtensionPendingJobJson {
+    remaining: Int!
+    data: JSON
+    filename: String
+  }
+
+  type ExtensionCheckApplication {
+    profileUsedForCompany: Boolean!
+    profileUsedForCompanyInStore: Boolean!
+    companyBanned: Boolean!
+  }
+
+  type ExtensionStoreJobResult {
+    file: String!
+    duplicateCompany: Boolean!
+  }
+
+  input ExtensionStoreJobInput {
+    company: String!
+    title: String!
+    jd: String!
+    link: String!
+    originalLink: String
+    about: String
+    profileId: ID
+    templateId: ID
+  }
+
+  input ExtensionImportJobJsonInput {
+    data: JSON!
+    resume: JSON!
+  }
+
+  type Query {
+    me: Me
+
+    profiles(ids: [ID!]): [Profile!]!
+    profile(id: ID!): Profile
+
+    templates(ids: [ID!]): [Template!]!
+    template(id: ID!): Template
+
+    prompts(ids: [ID!]): [Prompt!]!
+    prompt(id: ID!): Prompt
+    defaultPrompt: Prompt
+
+    interviewers(ids: [ID!]): [Interviewer!]!
+    interviewer(id: ID!): Interviewer
+
+    users(ids: [ID!]): [User!]!
+    user(id: ID!): User
+
+    applications(page: Int, pageSize: Int, search: String, profileId: ID, status: String): ApplicationsPage!
+    application(id: ID!): JSON
+
+    interviews(
+      page: Int
+      pageSize: Int
+      applicationId: ID
+      scheduleOnly: Boolean
+      interviewsTab: Boolean
+    ): InterviewsPage!
+    interview(slug: String!): JSON
+    interviewsTodayCount: TodayCount!
+
+    dashboardStats(
+      from: String
+      to: String
+      period: String
+      interviewer: String
+      interviewTiming: String
+    ): JSON!
+
+    bannedCompanies: [String!]!
+
+    extensionPendingJobJson: ExtensionPendingJobJson!
+    extensionCheckApplication(company: String, profileId: ID): ExtensionCheckApplication!
+  }
+
+  type Mutation {
+    createProfile(profile: JSON, detailLink: String): CreateResult!
+    updateProfile(id: ID!, profile: JSON, detailLink: String): MutationResult!
+    deleteProfile(id: ID!): MutationResult!
+
+    createTemplate(name: String, template: String): CreateResult!
+    updateTemplate(id: ID!, name: String, template: String): MutationResult!
+    deleteTemplate(id: ID!): MutationResult!
+
+    createPrompt(name: String, prompt: String, default: Boolean): CreateResult!
+    updatePrompt(id: ID!, name: String, prompt: String, default: Boolean): MutationResult!
+    deletePrompt(id: ID!): MutationResult!
+
+    createInterviewer(
+      name: String
+      email: String
+      location: String
+      linkedin: String
+      phone: String
+    ): Interviewer!
+    updateInterviewer(
+      id: ID!
+      name: String
+      email: String
+      location: String
+      linkedin: String
+      phone: String
+    ): Interviewer!
+    deleteInterviewer(id: ID!): MutationResult!
+
+    createUser(email: String!, password: String!, banned: Boolean, isAdmin: Boolean): User!
+    updateUser(
+      id: ID!
+      banned: Boolean
+      isAdmin: Boolean
+      accessibleProfiles: [ID!]
+      accessibleTemplates: [ID!]
+      accessibleInterviewers: [ID!]
+    ): MutationResult!
+    deleteUser(id: ID!): MutationResult!
+
+    createApplication(input: ApplicationInput!): CreateResult!
+    updateApplication(id: ID!, input: ApplicationInput!): MutationResult!
+    updateApplicationStatus(id: ID!, status: String, bot: Boolean): MutationResult!
+    deleteApplication(id: ID!): MutationResult!
+    generateResume(
+      company: String
+      title: String
+      aboutCompany: String
+      description: String
+      link: String
+      profileId: ID
+    ): CreateResult!
+
+    createInterview(applicationId: ID!): JSON!
+    updateInterview(
+      slug: String!
+      status: String
+      scheduleQueueMode: String
+      interview: JSON
+      reschedule: Boolean
+    ): JSON!
+    deleteInterview(slug: String!): MutationResult!
+
+    setBannedCompanies(companies: [String!]!): [String!]!
+
+    extensionImportJobJson(input: ExtensionImportJobJsonInput!): CreateResult!
+    extensionStoreJob(input: ExtensionStoreJobInput!): ExtensionStoreJobResult!
+  }
+`;

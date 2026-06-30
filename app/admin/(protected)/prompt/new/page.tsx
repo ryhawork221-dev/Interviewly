@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { CodeEditor } from "@/components/CodeEditor";
+import { createPrompt } from "@/lib/graphql/api";
 
 export default function NewPromptPage() {
   const router = useRouter();
@@ -17,21 +18,11 @@ export default function NewPromptPage() {
     setError("");
     setSaving(true);
     try {
-      const res = await fetch("/api/prompts/new", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, prompt: promptContent, default: isDefault }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error ?? "Create failed");
-        setSaving(false);
-        return;
-      }
+      await createPrompt({ name, prompt: promptContent, default: isDefault });
       router.push("/admin/prompt-management");
       router.refresh();
-    } catch {
-      setError("Create failed");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Create failed");
       setSaving(false);
     }
   };

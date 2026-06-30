@@ -13,6 +13,8 @@ export interface ApplicationDetailModel {
   resume: ResumeData;
   coverLetter: string;
   interestStatement: string;
+  status: string;
+  bot: boolean;
   createdAt: string;
   updatedAt: string;
   generationPrompt?: string;
@@ -22,7 +24,6 @@ export interface ApplicationDetailModel {
 export interface ApplicationInterviewListRow {
   _id: string;
   associatedApplication: string;
-  stage: string;
   status: InterviewWorkflowStatus;
   interview?: { date?: string; time?: string } | null;
   createdAt?: string;

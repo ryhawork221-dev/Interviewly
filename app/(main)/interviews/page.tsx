@@ -18,7 +18,6 @@ import {
   type InterviewTimingFilter,
   type InterviewWorkflowStatus,
 } from "@/types";
-import { applicationStageLabel } from "@/types";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
 import {
   addDaysToDayKey,
@@ -35,13 +34,18 @@ import {
   interviewInterviewerKey,
   matchesInterviewTimingFilter,
 } from "@/lib/interviewMetrics";
+import {
+  deleteInterview as deleteInterviewApi,
+  loadInterviewerOptions,
+  loadInterviews as loadInterviewsApi,
+  loadProfileOptions,
+} from "@/lib/graphql/api";
 
 interface InterviewRow {
   _id: string;
   associatedApplication: string;
   associatedProfile: string;
   associatedJob: { company: string; title: string; link: string } | null;
-  stage: string;
   status: InterviewWorkflowStatus;
   interview?: InterviewDetails | null;
   applicationCreatedAt?: string;
@@ -315,10 +319,9 @@ export default function InterviewsPage() {
 
   const loadInterviews = useCallback((opts?: { silent?: boolean }) => {
     if (!opts?.silent) setLoading(true);
-    return fetch("/api/interviews?interviewsTab=1&pageSize=5000&page=1")
-      .then((r) => r.json())
-      .then((data: { interviews?: InterviewRow[] }) => {
-        setInterviews(data.interviews ?? []);
+    return loadInterviewsApi({ interviewsTab: true, pageSize: 5000, page: 1 })
+      .then((data) => {
+        setInterviews((data.interviews ?? []) as unknown as InterviewRow[]);
       })
       .catch(() => setInterviews([]))
       .finally(() => {
@@ -337,23 +340,21 @@ export default function InterviewsPage() {
     const slug = interviewDetailSlug(row.associatedApplication, row._id);
     setDeletingId(row._id);
     try {
-      const res = await fetch(`/api/interviews/${encodeURIComponent(slug)}`, { method: "DELETE" });
-      if (res.ok) await loadInterviews({ silent: true });
+      await deleteInterviewApi(slug);
+      await loadInterviews({ silent: true });
+    } catch {
+      // ignore
     } finally {
       setDeletingId(null);
     }
   };
 
   useEffect(() => {
-    fetch("/api/profiles")
-      .then((r) => r.json())
-      .then(setProfiles)
-      .catch(() => {});
+    loadProfileOptions().then(setProfiles).catch(() => {});
   }, []);
 
   useEffect(() => {
-    fetch("/api/interviewers")
-      .then((r) => r.json())
+    loadInterviewerOptions()
       .then((data) => {
         if (Array.isArray(data)) setInterviewers(data);
       })
@@ -418,8 +419,6 @@ export default function InterviewsPage() {
         iv?.time,
         iv?.who,
         whoLabel(iv),
-        row.stage,
-        applicationStageLabel(row.stage),
         INTERVIEW_WORKFLOW_LABELS[row.status],
         iv?.round !== undefined && iv?.round !== null && String(iv.round),
         typeof iv?.platform === "string" ? iv.platform : "",
@@ -645,7 +644,6 @@ export default function InterviewsPage() {
                   <th className="px-3 py-3 font-medium text-zinc-900 dark:text-zinc-100">Job</th>
                   <th className="px-3 py-3 font-medium text-zinc-900 dark:text-zinc-100">Profile</th>
                   <th className="px-3 py-3 font-medium text-zinc-900 dark:text-zinc-100">Applied at</th>
-                  <th className="px-3 py-3 font-medium text-zinc-900 dark:text-zinc-100">Stage</th>
                   <th className="px-3 py-3 font-medium text-zinc-900 dark:text-zinc-100">Interview</th>
                   <th className="px-3 py-3 font-medium text-zinc-900 dark:text-zinc-100">Round</th>
                   <th className="px-3 py-3 font-medium text-zinc-900 dark:text-zinc-100">Platform</th>
@@ -698,11 +696,6 @@ export default function InterviewsPage() {
                         {row.applicationCreatedAt
                           ? format(new Date(row.applicationCreatedAt), "MMM d, yyyy HH:mm")
                           : "—"}
-                      </td>
-                      <td className="px-3 py-3">
-                        <span className="rounded bg-zinc-200 px-2 py-0.5 text-xs dark:bg-zinc-700">
-                          {applicationStageLabel(row.stage)}
-                        </span>
                       </td>
                       <td className="px-3 py-3">
                         <span

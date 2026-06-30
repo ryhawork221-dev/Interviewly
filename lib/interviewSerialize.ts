@@ -31,7 +31,6 @@ export function serializeInterviewForClient(
     associatedApplication: oidToString(doc.associatedApplication),
     associatedProfile: oidToString(doc.associatedProfile),
     associatedJob: opts?.associatedJob ?? null,
-    stage: String(doc.stage ?? "applied"),
     status: doc.status,
     scheduleQueueMode: doc.scheduleQueueMode ?? null,
     interview: doc.interview ?? null,

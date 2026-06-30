@@ -7,6 +7,7 @@ import { CodeEditor } from "@/components/CodeEditor";
 import { ResumePreview } from "@/components/ResumePreview";
 import { DUMMY_RESUME } from "@/lib/dummyResume";
 import type { ResumeTemplateData } from "@/types";
+import { loadTemplate, updateTemplate } from "@/lib/graphql/api";
 
 interface TemplateDoc {
   _id: string;
@@ -29,12 +30,13 @@ export default function EditResumeTemplatePage() {
 
   useEffect(() => {
     if (!id) return;
-    fetch(`/api/templates/${id}`)
-      .then((r) => r.json())
+    loadTemplate(id)
       .then((data) => {
-        setDoc(data);
-        setName(data.name ?? "");
-        setTemplateContent(data.template ?? "");
+        if (data) {
+          setDoc(data);
+          setName(data.name ?? "");
+          setTemplateContent(data.template ?? "");
+        }
         setLoading(false);
       })
       .catch(() => setLoading(false));
@@ -45,21 +47,11 @@ export default function EditResumeTemplatePage() {
     setError("");
     setSaving(true);
     try {
-      const res = await fetch(`/api/templates/${id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, template: templateContent }),
-      });
-      if (!res.ok) {
-        const data = await res.json();
-        setError(data.error ?? "Save failed");
-        setSaving(false);
-        return;
-      }
+      await updateTemplate({ id, name, template: templateContent });
       router.push("/admin/resume-template-management");
       router.refresh();
-    } catch {
-      setError("Save failed");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Save failed");
       setSaving(false);
     }
   };

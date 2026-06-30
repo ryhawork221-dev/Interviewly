@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { JsonEditor } from "@/components/JsonEditor";
+import { loadProfile, updateProfile } from "@/lib/graphql/api";
 
 interface ProfileDoc {
   _id: string;
@@ -29,14 +30,15 @@ export default function EditProfilePage() {
 
   useEffect(() => {
     if (!id) return;
-    fetch(`/api/profiles/${id}`)
-      .then((r) => r.json())
+    loadProfile(id)
       .then((data) => {
-        setProfile(data);
-        const str = JSON.stringify({ profile: data.profile }, null, 2);
-        setEditedJson(str);
-        setOriginalJson(str);
-        setDetailLink(typeof data.detailLink === "string" ? data.detailLink : "");
+        if (data) {
+          setProfile(data as unknown as ProfileDoc);
+          const str = JSON.stringify({ profile: data.profile }, null, 2);
+          setEditedJson(str);
+          setOriginalJson(str);
+          setDetailLink(typeof data.detailLink === "string" ? data.detailLink : "");
+        }
         setLoading(false);
       })
       .catch(() => setLoading(false));
@@ -49,19 +51,10 @@ export default function EditProfilePage() {
     setError("");
     setSavingLink(true);
     try {
-      const res = await fetch(`/api/profiles/${id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ profile: profile.profile, detailLink: detailLink.trim() }),
-      });
-      if (!res.ok) {
-        const data = await res.json();
-        setError(data.error ?? "Save failed");
-        return;
-      }
+      await updateProfile({ id, profile: profile.profile, detailLink: detailLink.trim() });
       setProfile((p) => (p ? { ...p, detailLink: detailLink.trim() } : p));
-    } catch {
-      setError("Save failed");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Save failed");
     } finally {
       setSavingLink(false);
     }
@@ -83,24 +76,14 @@ export default function EditProfilePage() {
     }
     setSaving(true);
     try {
-      const res = await fetch(`/api/profiles/${id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ profile: parsed.profile, detailLink: detailLink.trim() }),
-      });
-      if (!res.ok) {
-        const data = await res.json();
-        setError(data.error ?? "Save failed");
-        setSaving(false);
-        return;
-      }
+      await updateProfile({ id, profile: parsed.profile, detailLink: detailLink.trim() });
       setOriginalJson(editedJson);
       setProfile((p) =>
         p ? { ...p, profile: parsed.profile as Record<string, unknown>, detailLink: detailLink.trim() } : p
       );
       setSaving(false);
-    } catch {
-      setError("Save failed");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Save failed");
       setSaving(false);
     }
   };

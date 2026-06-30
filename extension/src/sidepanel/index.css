@@ -191,7 +191,36 @@ button:disabled {
 .chat-send-btn:hover:not(:disabled) {
   background: #27272a;
 }
-.chat-send-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
+.compact-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.compact-row > div {
+  min-width: 0;
+}
+.compact-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+.compact-actions .btn-primary,
+.compact-actions .btn-secondary {
+  width: auto;
+  flex: 1;
+  min-width: 0;
+}
+.panel-section {
+  margin-top: 8px;
+  border-top: 1px solid #e4e4e7;
+  padding-top: 8px;
+}
+.panel-section summary {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
 }

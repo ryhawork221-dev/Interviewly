@@ -7,6 +7,7 @@ import { ResumePreview } from "@/components/ResumePreview";
 import { JsonEditor } from "@/components/JsonEditor";
 import { downloadResumeAsDocx } from "@/lib/docx";
 import type { ResumeTemplateData } from "@/types";
+import { createApplication, loadProfileOptions, loadTemplatesWithContent } from "@/lib/graphql/api";
 
 const DEFAULT_RESUME_JSON = `{
   "info": {
@@ -48,10 +49,7 @@ export default function NewApplicationPage() {
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
 
   useEffect(() => {
-    Promise.all([
-      fetch("/api/profiles").then((r) => r.json()),
-      fetch("/api/templates").then((r) => r.json()),
-    ])
+    Promise.all([loadProfileOptions(), loadTemplatesWithContent()])
       .then(([profs, tmpls]) => {
         setProfiles(profs);
         setTemplates(tmpls);
@@ -164,37 +162,27 @@ export default function NewApplicationPage() {
     }
     setCreateLoading(true);
     try {
-      const res = await fetch("/api/applications", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          company: company.trim(),
-          title: title.trim(),
-          description: jd.trim(),
-          link: link.trim(),
-          aboutCompany: aboutCompany.trim(),
-          profileId,
-          resume: {
-            info: parsedResume.info,
-            summary: parsedResume.summary ?? "",
-            skills: parsedResume.skills ?? [],
-            education: parsedResume.education ?? [],
-            experience: parsedResume.experience ?? [],
-            projects: parsedResume.projects ?? [],
-            certifications: parsedResume.certifications ?? [],
-          },
-        }),
+      const data = await createApplication({
+        company: company.trim(),
+        title: title.trim(),
+        description: jd.trim(),
+        link: link.trim(),
+        aboutCompany: aboutCompany.trim(),
+        profileId,
+        resume: {
+          info: parsedResume.info,
+          summary: parsedResume.summary ?? "",
+          skills: parsedResume.skills ?? [],
+          education: parsedResume.education ?? [],
+          experience: parsedResume.experience ?? [],
+          projects: parsedResume.projects ?? [],
+          certifications: parsedResume.certifications ?? [],
+        },
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setCreateError(data.error ?? "Failed to create application");
-        setCreateLoading(false);
-        return;
-      }
       router.push(`/applications/${data.id}`);
       router.refresh();
-    } catch {
-      setCreateError("Something went wrong.");
+    } catch (err) {
+      setCreateError(err instanceof Error ? err.message : "Failed to create application");
     }
     setCreateLoading(false);
   };

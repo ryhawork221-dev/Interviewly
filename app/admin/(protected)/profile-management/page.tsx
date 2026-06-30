@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import { ProfileNameLink } from "@/components/ProfileNameLink";
+import { deleteProfile, loadProfilesAdmin, updateProfile } from "@/lib/graphql/api";
 
 interface Profile {
   _id: string;
@@ -29,10 +30,9 @@ export default function ProfileManagementPage() {
   const [savingId, setSavingId] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/api/profiles")
-      .then((r) => r.json())
+    loadProfilesAdmin()
       .then((data) => {
-        setProfiles(data);
+        setProfiles(data as unknown as Profile[]);
         setLoading(false);
       })
       .catch(() => setLoading(false));
@@ -56,8 +56,12 @@ export default function ProfileManagementPage() {
   const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.preventDefault();
     if (!confirm("Delete this profile?")) return;
-    const res = await fetch(`/api/profiles/${id}`, { method: "DELETE" });
-    if (res.ok) setProfiles((prev) => prev.filter((p) => p._id !== id));
+    try {
+      await deleteProfile(id);
+      setProfiles((prev) => prev.filter((p) => p._id !== id));
+    } catch {
+      // ignore
+    }
   };
 
   const saveDetailLink = useCallback(
@@ -69,16 +73,12 @@ export default function ProfileManagementPage() {
       if (draft === prevServer) return;
       setSavingId(profile._id);
       try {
-        const res = await fetch(`/api/profiles/${profile._id}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ profile: profile.profile, detailLink: draft }),
-        });
-        if (res.ok) {
-          setProfiles((prev) =>
-            prev.map((p) => (p._id === profile._id ? { ...p, detailLink: draft } : p))
-          );
-        }
+        await updateProfile({ id: profile._id, profile: profile.profile, detailLink: draft });
+        setProfiles((prev) =>
+          prev.map((p) => (p._id === profile._id ? { ...p, detailLink: draft } : p))
+        );
+      } catch {
+        // ignore
       } finally {
         setSavingId(null);
       }

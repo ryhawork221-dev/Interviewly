@@ -6,7 +6,11 @@ import { JobTitleLink } from "@/components/JobTitleLink";
 import { ProfileNameLink } from "@/components/ProfileNameLink";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
 import { interviewScheduledAtMs } from "@/lib/interviewScheduledAt";
-import { INTERVIEW_WORKFLOW_LABELS, applicationStageLabel } from "@/types";
+import {
+  APPLICATION_STATUSES,
+  APPLICATION_STATUS_LABELS,
+  INTERVIEW_WORKFLOW_LABELS,
+} from "@/types";
 import type { ApplicationDetailModel, ApplicationInterviewListRow } from "@/components/applicationDetailTypes";
 
 interface ApplicationDetailsSidebarProps {
@@ -20,6 +24,10 @@ interface ApplicationDetailsSidebarProps {
   onDeleteApplication: () => void;
   /** When set, that interview row is styled as the active context */
   highlightInterviewId?: string;
+  /** Change the application's pipeline status. */
+  onChangeStatus?: (status: string) => void;
+  /** Toggle whether the application was created by the bot. */
+  onToggleBot?: (bot: boolean) => void;
 }
 
 export function ApplicationDetailsSidebar({
@@ -31,6 +39,8 @@ export function ApplicationDetailsSidebar({
   onStartNewInterview,
   onDeleteApplication,
   highlightInterviewId,
+  onChangeStatus,
+  onToggleBot,
 }: ApplicationDetailsSidebarProps) {
   /** Descending by scheduled date+time (latest slot first); rows without a date last (by updatedAt desc). */
   const interviewsSorted = [...interviews].sort((a, b) => {
@@ -79,6 +89,54 @@ export function ApplicationDetailsSidebar({
           </dd>
         </div>
         <div>
+          <dt className="text-zinc-500 dark:text-zinc-400">Status</dt>
+          <dd className="mt-1">
+            {onChangeStatus ? (
+              <select
+                value={application.status}
+                onChange={(e) => onChangeStatus(e.target.value)}
+                className="w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
+              >
+                {APPLICATION_STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {APPLICATION_STATUS_LABELS[s]}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="font-medium text-zinc-900 dark:text-zinc-100">
+                {APPLICATION_STATUS_LABELS[
+                  application.status as keyof typeof APPLICATION_STATUS_LABELS
+                ] ?? application.status}
+              </span>
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-zinc-500 dark:text-zinc-400">Source</dt>
+          <dd className="mt-1">
+            {onToggleBot ? (
+              <button
+                type="button"
+                onClick={() => onToggleBot(!application.bot)}
+                className={[
+                  "rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors",
+                  application.bot
+                    ? "bg-violet-100 text-violet-800 hover:bg-violet-200 dark:bg-violet-900/40 dark:text-violet-200 dark:hover:bg-violet-900/60"
+                    : "bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700",
+                ].join(" ")}
+                title="Click to toggle"
+              >
+                {application.bot ? "Bot" : "Manual"}
+              </button>
+            ) : (
+              <span className="font-medium text-zinc-900 dark:text-zinc-100">
+                {application.bot ? "Bot" : "Manual"}
+              </span>
+            )}
+          </dd>
+        </div>
+        <div>
           <dt className="text-zinc-500 dark:text-zinc-400">Created</dt>
           <dd className="text-zinc-700 dark:text-zinc-300">
             {application.createdAt ? format(new Date(application.createdAt), "MMM d, yyyy HH:mm") : "—"}
@@ -103,7 +161,7 @@ export function ApplicationDetailsSidebar({
           </button>
         </div>
         <p className="mb-2 text-xs text-zinc-500 dark:text-zinc-400">
-          Each interview has its own workflow and stage. Open one to set date, time, and interviewer.
+          Each interview has its own workflow and round. Open one to set date, time, and interviewer.
         </p>
         {interviews.length === 0 ? (
           <p className="text-xs text-zinc-500 dark:text-zinc-400">No interview rows yet.</p>
@@ -126,7 +184,7 @@ export function ApplicationDetailsSidebar({
                     ].join(" ")}
                   >
                     <span className="font-medium text-zinc-800 dark:text-zinc-200">
-                      {applicationStageLabel(iv.stage)} · {INTERVIEW_WORKFLOW_LABELS[iv.status] ?? iv.status}
+                      {INTERVIEW_WORKFLOW_LABELS[iv.status] ?? iv.status}
                     </span>
                     {iv.interview?.date ? (
                       <span className="ml-2 text-zinc-600 dark:text-zinc-400">

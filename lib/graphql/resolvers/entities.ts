@@ -1,0 +1,368 @@
+import bcrypt from "bcryptjs";
+import { ObjectId, type Document, type WithId } from "mongodb";
+import { collections } from "@/lib/db";
+import type { GraphQLContext } from "../context";
+import { badRequest, notFound } from "../errors";
+import { requireAdmin } from "../middleware";
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+type Doc = WithId<Document>;
+
+function toIso(value: unknown): string | null {
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === "string") return value;
+  return null;
+}
+
+function idString(value: unknown): string | null {
+  if (!value) return null;
+  return String(value);
+}
+
+function idArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((v) => String(v));
+}
+
+/** Shared field resolvers present on every entity type. */
+const common = {
+  _id: (doc: Doc) => idString(doc._id),
+  createdAt: (doc: Doc) => toIso(doc.createdAt),
+  updatedAt: (doc: Doc) => toIso(doc.updatedAt),
+};
+
+export const entityTypeResolvers = {
+  Profile: {
+    ...common,
+    name: (doc: Doc) =>
+      String((doc.profile as { info?: { name?: string } } | undefined)?.info?.name ?? ""),
+    profile: (doc: Doc) => doc.profile ?? null,
+    detailLink: (doc: Doc) =>
+      typeof doc.detailLink === "string" ? doc.detailLink : null,
+  },
+  Template: {
+    ...common,
+    name: (doc: Doc) => String(doc.name ?? ""),
+    template: (doc: Doc) => (typeof doc.template === "string" ? doc.template : ""),
+  },
+  Prompt: {
+    ...common,
+    name: (doc: Doc) => String(doc.name ?? ""),
+    prompt: (doc: Doc) => (typeof doc.prompt === "string" ? doc.prompt : ""),
+    default: (doc: Doc) => Boolean(doc.default),
+  },
+  Interviewer: {
+    ...common,
+    name: (doc: Doc) => String(doc.name ?? ""),
+    email: (doc: Doc) => String(doc.email ?? ""),
+    location: (doc: Doc) => String(doc.location ?? ""),
+    linkedin: (doc: Doc) => String(doc.linkedin ?? ""),
+    phone: (doc: Doc) => String(doc.phone ?? ""),
+  },
+  User: {
+    ...common,
+    email: (doc: Doc) => String(doc.email ?? ""),
+    banned: (doc: Doc) => Boolean(doc.banned),
+    isAdmin: (doc: Doc) => Boolean(doc.isAdmin),
+    accessibleProfiles: (doc: Doc) => idArray(doc.accessibleProfiles),
+    accessibleTemplates: (doc: Doc) => idArray(doc.accessibleTemplates),
+    accessibleInterviewers: (doc: Doc) => idArray(doc.accessibleInterviewers),
+  },
+};
+
+function requireValidId(id: string): ObjectId {
+  if (!ObjectId.isValid(id)) throw badRequest("Invalid ID");
+  return new ObjectId(id);
+}
+
+async function reloadById(ctx: GraphQLContext, collection: string, id: ObjectId): Promise<Doc> {
+  const doc = (await ctx.db.collection(collection).findOne({ _id: id })) as Doc | null;
+  if (!doc) throw notFound();
+  return doc;
+}
+
+export const entityMutationResolvers = {
+  // Profiles
+  createProfile: requireAdmin(
+    async (_p: unknown, args: { profile?: unknown; detailLink?: string }, ctx: GraphQLContext) => {
+      const now = new Date();
+      const doc = {
+        profile: args.profile ?? {
+          info: { name: "", title: "", location: "", email: "", phone: "", linkedin: "" },
+          summary: "",
+          skills: [],
+          education: [],
+          experience: [],
+          certifications: [],
+        },
+        ...(typeof args.detailLink === "string" && args.detailLink.trim()
+          ? { detailLink: args.detailLink.trim() }
+          : {}),
+        createdAt: now,
+        updatedAt: now,
+      };
+      const result = await ctx.db.collection(collections.profiles).insertOne(doc);
+      return { id: result.insertedId.toString() };
+    }
+  ),
+  updateProfile: requireAdmin(
+    async (
+      _p: unknown,
+      args: { id: string; profile?: unknown; detailLink?: string },
+      ctx: GraphQLContext
+    ) => {
+      const oid = requireValidId(args.id);
+      const hasProfile = args.profile !== undefined;
+      const hasDetailLink = typeof args.detailLink === "string";
+      if (!hasProfile && !hasDetailLink) throw badRequest("Nothing to update");
+      const $set: Record<string, unknown> = { updatedAt: new Date() };
+      if (hasProfile) $set.profile = args.profile;
+      if (hasDetailLink) $set.detailLink = (args.detailLink as string).trim();
+      const result = await ctx.db
+        .collection(collections.profiles)
+        .updateOne({ _id: oid }, { $set });
+      if (result.matchedCount === 0) throw notFound("Profile not found");
+      return { ok: true };
+    }
+  ),
+  deleteProfile: requireAdmin(
+    async (_p: unknown, args: { id: string }, ctx: GraphQLContext) => {
+      const oid = requireValidId(args.id);
+      const result = await ctx.db.collection(collections.profiles).deleteOne({ _id: oid });
+      if (result.deletedCount === 0) throw notFound("Profile not found");
+      return { ok: true };
+    }
+  ),
+
+  // Templates
+  createTemplate: requireAdmin(
+    async (_p: unknown, args: { name?: string; template?: string }, ctx: GraphQLContext) => {
+      const now = new Date();
+      const result = await ctx.db.collection(collections.templates).insertOne({
+        name: args.name ?? "New Template",
+        template: args.template ?? "",
+        createdAt: now,
+        updatedAt: now,
+      });
+      return { id: result.insertedId.toString() };
+    }
+  ),
+  updateTemplate: requireAdmin(
+    async (
+      _p: unknown,
+      args: { id: string; name?: string; template?: string },
+      ctx: GraphQLContext
+    ) => {
+      const oid = requireValidId(args.id);
+      const result = await ctx.db
+        .collection(collections.templates)
+        .updateOne(
+          { _id: oid },
+          { $set: { name: args.name, template: args.template, updatedAt: new Date() } }
+        );
+      if (result.matchedCount === 0) throw notFound("Template not found");
+      return { ok: true };
+    }
+  ),
+  deleteTemplate: requireAdmin(
+    async (_p: unknown, args: { id: string }, ctx: GraphQLContext) => {
+      const oid = requireValidId(args.id);
+      const result = await ctx.db.collection(collections.templates).deleteOne({ _id: oid });
+      if (result.deletedCount === 0) throw notFound("Template not found");
+      return { ok: true };
+    }
+  ),
+
+  // Prompts
+  createPrompt: requireAdmin(
+    async (
+      _p: unknown,
+      args: { name?: string; prompt?: string; default?: boolean },
+      ctx: GraphQLContext
+    ) => {
+      const now = new Date();
+      const doc = {
+        name: args.name ?? "New Prompt",
+        prompt: args.prompt ?? "",
+        default: Boolean(args.default),
+        createdAt: now,
+        updatedAt: now,
+      };
+      if (doc.default) {
+        await ctx.db.collection(collections.prompts).updateMany({}, { $set: { default: false } });
+      }
+      const result = await ctx.db.collection(collections.prompts).insertOne(doc);
+      return { id: result.insertedId.toString() };
+    }
+  ),
+  updatePrompt: requireAdmin(
+    async (
+      _p: unknown,
+      args: { id: string; name?: string; prompt?: string; default?: boolean },
+      ctx: GraphQLContext
+    ) => {
+      const oid = requireValidId(args.id);
+      if (args.default === true) {
+        await ctx.db.collection(collections.prompts).updateMany({}, { $set: { default: false } });
+      }
+      const result = await ctx.db.collection(collections.prompts).updateOne(
+        { _id: oid },
+        {
+          $set: {
+            name: args.name,
+            prompt: args.prompt,
+            default: Boolean(args.default),
+            updatedAt: new Date(),
+          },
+        }
+      );
+      if (result.matchedCount === 0) throw notFound("Prompt not found");
+      return { ok: true };
+    }
+  ),
+  deletePrompt: requireAdmin(
+    async (_p: unknown, args: { id: string }, ctx: GraphQLContext) => {
+      const oid = requireValidId(args.id);
+      const result = await ctx.db.collection(collections.prompts).deleteOne({ _id: oid });
+      if (result.deletedCount === 0) throw notFound("Prompt not found");
+      return { ok: true };
+    }
+  ),
+
+  // Interviewers
+  createInterviewer: requireAdmin(
+    async (
+      _p: unknown,
+      args: { name?: string; email?: string; location?: string; linkedin?: string; phone?: string },
+      ctx: GraphQLContext
+    ) => {
+      if (!args.name?.trim()) throw badRequest("Name is required");
+      const now = new Date();
+      const result = await ctx.db.collection(collections.interviewers).insertOne({
+        name: args.name.trim(),
+        email: (args.email ?? "").trim(),
+        location: (args.location ?? "").trim(),
+        linkedin: (args.linkedin ?? "").trim(),
+        phone: (args.phone ?? "").trim(),
+        createdAt: now,
+        updatedAt: now,
+      });
+      return reloadById(ctx, collections.interviewers, result.insertedId);
+    }
+  ),
+  updateInterviewer: requireAdmin(
+    async (
+      _p: unknown,
+      args: {
+        id: string;
+        name?: string;
+        email?: string;
+        location?: string;
+        linkedin?: string;
+        phone?: string;
+      },
+      ctx: GraphQLContext
+    ) => {
+      const oid = requireValidId(args.id);
+      const existing = await ctx.db.collection(collections.interviewers).findOne({ _id: oid });
+      if (!existing) throw notFound();
+      const update: Record<string, unknown> = { updatedAt: new Date() };
+      if (args.name !== undefined) {
+        if (!String(args.name).trim()) throw badRequest("Name cannot be empty");
+        update.name = String(args.name).trim();
+      }
+      if (args.email !== undefined) update.email = String(args.email).trim();
+      if (args.location !== undefined) update.location = String(args.location).trim();
+      if (args.linkedin !== undefined) update.linkedin = String(args.linkedin).trim();
+      if (args.phone !== undefined) update.phone = String(args.phone).trim();
+      await ctx.db.collection(collections.interviewers).updateOne({ _id: oid }, { $set: update });
+      return reloadById(ctx, collections.interviewers, oid);
+    }
+  ),
+  deleteInterviewer: requireAdmin(
+    async (_p: unknown, args: { id: string }, ctx: GraphQLContext) => {
+      const oid = requireValidId(args.id);
+      const result = await ctx.db.collection(collections.interviewers).deleteOne({ _id: oid });
+      if (result.deletedCount === 0) throw notFound();
+      return { ok: true };
+    }
+  ),
+
+  // Users
+  createUser: requireAdmin(
+    async (
+      _p: unknown,
+      args: { email?: string; password?: string; banned?: boolean; isAdmin?: boolean },
+      ctx: GraphQLContext
+    ) => {
+      const email = typeof args.email === "string" ? args.email.trim().toLowerCase() : "";
+      const password = typeof args.password === "string" ? args.password : "";
+      if (!email || !password) throw badRequest("Email and password are required");
+      if (!EMAIL_RE.test(email)) throw badRequest("Invalid email");
+      if (password.length < 8) throw badRequest("Password must be at least 8 characters");
+      const existing = await ctx.db.collection(collections.users).findOne({ email });
+      if (existing) throw badRequest("A user with this email already exists");
+      const now = new Date();
+      const result = await ctx.db.collection(collections.users).insertOne({
+        email,
+        password: await bcrypt.hash(password, 10),
+        accessibleProfiles: [] as ObjectId[],
+        accessibleTemplates: [] as ObjectId[],
+        accessibleInterviewers: [] as ObjectId[],
+        banned: typeof args.banned === "boolean" ? args.banned : true,
+        isAdmin: typeof args.isAdmin === "boolean" ? args.isAdmin : false,
+        createdAt: now,
+        updatedAt: now,
+      });
+      return reloadById(ctx, collections.users, result.insertedId);
+    }
+  ),
+  updateUser: requireAdmin(
+    async (
+      _p: unknown,
+      args: {
+        id: string;
+        banned?: boolean;
+        isAdmin?: boolean;
+        accessibleProfiles?: string[];
+        accessibleTemplates?: string[];
+        accessibleInterviewers?: string[];
+      },
+      ctx: GraphQLContext
+    ) => {
+      const oid = requireValidId(args.id);
+      const update: Record<string, unknown> = { updatedAt: new Date() };
+      if (typeof args.banned === "boolean") update.banned = args.banned;
+      if (typeof args.isAdmin === "boolean") update.isAdmin = args.isAdmin;
+      if (Array.isArray(args.accessibleProfiles)) {
+        update.accessibleProfiles = args.accessibleProfiles.map((x) => new ObjectId(x));
+      }
+      if (Array.isArray(args.accessibleTemplates)) {
+        update.accessibleTemplates = args.accessibleTemplates.map((x) => new ObjectId(x));
+      }
+      if (Array.isArray(args.accessibleInterviewers)) {
+        update.accessibleInterviewers = args.accessibleInterviewers.map((x) => new ObjectId(x));
+      }
+      const result = await ctx.db
+        .collection(collections.users)
+        .updateOne({ _id: oid }, { $set: update });
+      if (result.matchedCount === 0) throw notFound("User not found");
+      return { ok: true };
+    }
+  ),
+  deleteUser: requireAdmin(
+    async (_p: unknown, args: { id: string }, ctx: GraphQLContext) => {
+      const oid = requireValidId(args.id);
+      const me = ctx.email
+        ? await ctx.db.collection(collections.users).findOne({ email: ctx.email.toLowerCase() })
+        : null;
+      if (me && (me._id as ObjectId).equals(oid)) {
+        throw badRequest("You cannot delete your own account");
+      }
+      const result = await ctx.db.collection(collections.users).deleteOne({ _id: oid });
+      if (result.deletedCount === 0) throw notFound("User not found");
+      return { ok: true };
+    }
+  ),
+};

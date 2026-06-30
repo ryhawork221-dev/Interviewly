@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { CodeEditor } from "@/components/CodeEditor";
+import { loadPrompt, updatePrompt } from "@/lib/graphql/api";
 
 interface PromptDoc {
   _id: string;
@@ -28,13 +29,14 @@ export default function EditPromptPage() {
 
   useEffect(() => {
     if (!id) return;
-    fetch(`/api/prompts/${id}`)
-      .then((r) => r.json())
+    loadPrompt(id)
       .then((data) => {
-        setDoc(data);
-        setName(data.name ?? "");
-        setPromptContent(data.prompt ?? "");
-        setIsDefault(!!data.default);
+        if (data) {
+          setDoc(data as unknown as PromptDoc);
+          setName(data.name ?? "");
+          setPromptContent(data.prompt ?? "");
+          setIsDefault(!!data.default);
+        }
         setLoading(false);
       })
       .catch(() => setLoading(false));
@@ -45,20 +47,10 @@ export default function EditPromptPage() {
     setError("");
     setSaving(true);
     try {
-      const res = await fetch(`/api/prompts/${id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, prompt: promptContent, default: isDefault }),
-      });
-      if (!res.ok) {
-        const data = await res.json();
-        setError(data.error ?? "Save failed");
-        setSaving(false);
-        return;
-      }
+      await updatePrompt({ id, name, prompt: promptContent, default: isDefault });
       setSaving(false);
-    } catch {
-      setError("Save failed");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Save failed");
       setSaving(false);
     }
   };

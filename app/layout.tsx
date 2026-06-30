@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { PwaRegister } from "@/components/PwaRegister";
 import { SessionProvider } from "@/components/SessionProvider";
+import { ApolloClientProvider } from "@/components/ApolloClientProvider";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -52,7 +53,9 @@ export default function RootLayout({
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
         <PwaRegister />
-        <SessionProvider>{children}</SessionProvider>
+        <SessionProvider>
+          <ApolloClientProvider>{children}</ApolloClientProvider>
+        </SessionProvider>
       </body>
     </html>
   );

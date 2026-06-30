@@ -13,6 +13,15 @@ import type {
   ApplicationInterviewListRow,
   ResumeTemplateOption,
 } from "@/components/applicationDetailTypes";
+import {
+  createInterview,
+  deleteApplication,
+  loadApplication,
+  loadInterviews,
+  loadProfileOptions,
+  loadTemplatesWithContent,
+  updateApplicationStatus,
+} from "@/lib/graphql/api";
 
 interface Profile {
   _id: string;
@@ -33,27 +42,20 @@ export default function ApplicationDetailPage() {
   const [loading, setLoading] = useState(true);
 
   const startNewInterview = async () => {
-    const res = await fetch("/api/interviews", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ applicationId: id }),
-    });
-    const data = (await res.json()) as { slug?: string };
-    if (res.ok && data.slug) {
-      router.push(`/interviews/${data.slug}`);
+    try {
+      const data = await createInterview(id);
+      if (data?.slug) router.push(`/interviews/${data.slug}`);
+    } catch {
+      // ignore
     }
   };
 
   useEffect(() => {
     if (!id) return;
-    Promise.all([
-      fetch(`/api/applications/${id}`).then((r) => r.json()),
-      fetch("/api/templates").then((r) => r.json()),
-      fetch("/api/profiles").then((r) => r.json()),
-    ])
+    Promise.all([loadApplication(id), loadTemplatesWithContent(), loadProfileOptions()])
       .then(([app, tmpls, profs]) => {
-        setApplication(app);
-        setTemplates(tmpls);
+        setApplication(app as unknown as ApplicationDetailModel);
+        setTemplates(tmpls as ResumeTemplateOption[]);
         setProfiles(profs);
         if (tmpls.length && !selectedTemplateId) setSelectedTemplateId(tmpls[0]._id);
         setLoading(false);
@@ -63,10 +65,9 @@ export default function ApplicationDetailPage() {
 
   useEffect(() => {
     if (!id) return;
-    fetch(`/api/interviews?applicationId=${encodeURIComponent(id)}&pageSize=50&page=1`)
-      .then((r) => r.json())
-      .then((data: { interviews?: ApplicationInterviewListRow[] }) => {
-        setInterviews(data.interviews ?? []);
+    loadInterviews({ applicationId: id, pageSize: 50, page: 1 })
+      .then((data) => {
+        setInterviews((data.interviews ?? []) as unknown as ApplicationInterviewListRow[]);
       })
       .catch(() => setInterviews([]));
   }, [id]);
@@ -78,10 +79,34 @@ export default function ApplicationDetailPage() {
     profiles.map((p) => [p._id, p.detailLink ?? ""])
   );
 
+  const handleChangeStatus = async (status: string) => {
+    const prev = application;
+    setApplication((a) => (a ? { ...a, status } : a));
+    try {
+      await updateApplicationStatus(id, { status });
+    } catch {
+      setApplication(prev);
+    }
+  };
+
+  const handleToggleBot = async (bot: boolean) => {
+    const prev = application;
+    setApplication((a) => (a ? { ...a, bot } : a));
+    try {
+      await updateApplicationStatus(id, { bot });
+    } catch {
+      setApplication(prev);
+    }
+  };
+
   const handleDelete = async () => {
     if (!confirm("Delete this application?")) return;
-    const res = await fetch(`/api/applications/${id}`, { method: "DELETE" });
-    if (res.ok) router.push("/applications");
+    try {
+      await deleteApplication(id);
+      router.push("/applications");
+    } catch {
+      // ignore
+    }
   };
 
   if (loading || !application) {
@@ -108,6 +133,8 @@ export default function ApplicationDetailPage() {
           interviews={interviews}
           onStartNewInterview={startNewInterview}
           onDeleteApplication={handleDelete}
+          onChangeStatus={handleChangeStatus}
+          onToggleBot={handleToggleBot}
         />
         <ApplicationTabbedPanels
           application={application}

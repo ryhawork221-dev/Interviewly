@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
+import { deletePrompt, loadPrompts } from "@/lib/graphql/api";
 
 interface Prompt {
   _id: string;
@@ -19,8 +20,7 @@ export default function PromptManagementPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch("/api/prompts")
-      .then((r) => r.json())
+    loadPrompts()
       .then((data) => {
         setPrompts(data);
         setLoading(false);
@@ -31,8 +31,12 @@ export default function PromptManagementPage() {
   const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.preventDefault();
     if (!confirm("Delete this prompt?")) return;
-    const res = await fetch(`/api/prompts/${id}`, { method: "DELETE" });
-    if (res.ok) setPrompts((prev) => prev.filter((p) => p._id !== id));
+    try {
+      await deletePrompt(id);
+      setPrompts((prev) => prev.filter((p) => p._id !== id));
+    } catch {
+      // ignore
+    }
   };
 
   if (loading) {

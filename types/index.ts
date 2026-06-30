@@ -112,52 +112,31 @@ export interface UserDoc {
   updatedAt: Date;
 }
 
-/** Hiring pipeline stage (stored as `status` in Mongo; API also exposes `stage`). */
-export const APPLICATION_STAGES = [
+/** Application status — where the application sits in the user's own pipeline. */
+export const APPLICATION_STATUSES = [
   "applying",
   "applied",
-  "intro_interview",
-  "tech_interview",
-  "background_check",
-  "offer",
+  "accepted",
+  "declined",
+  "cancelled",
 ] as const;
 
-export type ApplicationStage = (typeof APPLICATION_STAGES)[number];
+export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
 
-/** @deprecated Use ApplicationStage — alias for pipeline stage */
-export type ApplicationStatus = ApplicationStage;
+/** Default status for a freshly created application. */
+export const DEFAULT_APPLICATION_STATUS: ApplicationStatus = "applying";
 
-/** @deprecated Use APPLICATION_STAGES */
-export const APPLICATION_STATUSES = APPLICATION_STAGES;
-
-export const APPLICATION_STAGE_LABELS: Record<ApplicationStage, string> = {
+export const APPLICATION_STATUS_LABELS: Record<ApplicationStatus, string> = {
   applying: "Applying",
   applied: "Applied",
-  intro_interview: "Intro",
-  tech_interview: "Tech",
-  background_check: "Check",
-  offer: "Offer",
+  accepted: "Accepted",
+  declined: "Declined",
+  cancelled: "Cancelled",
 };
 
-/** @deprecated Use applicationStageLabel */
-export const APPLICATION_STATUS_LABELS = APPLICATION_STAGE_LABELS;
-
-/** Intro interview and later — used to split “early” vs “in process” in charts. */
-export const APPLICATION_ADVANCED_PIPELINE_STATUSES: readonly ApplicationStage[] = [
-  "intro_interview",
-  "tech_interview",
-  "background_check",
-  "offer",
-];
-
-export function applicationStageLabel(stage: string): string {
-  const labels = APPLICATION_STAGE_LABELS as Record<string, string>;
-  return labels[stage] ?? stage;
-}
-
-/** @deprecated Use applicationStageLabel */
-export function applicationStatusLabel(stage: string): string {
-  return applicationStageLabel(stage);
+export function applicationStatusLabel(status: string): string {
+  const labels = APPLICATION_STATUS_LABELS as Record<string, string>;
+  return labels[status] ?? status;
 }
 
 /** Interview workflow (separate from hiring stage). */
@@ -276,15 +255,23 @@ export interface AssociatedJob {
   title: string;
   description: string;
   link: string;
+  /** Original employer/ATS job post URL (may differ from aggregator link). */
+  originalLink?: string;
 }
 
 export interface ApplicationDoc {
   _id: ObjectId;
   associatedProfile: ObjectId;
   associatedJob: AssociatedJob;
+  /** Resume template used when this application was created. */
+  templateId?: ObjectId;
   resume: ResumeData;
   coverLetter: string;
   interestStatement: string;
+  /** Where the application sits in the user's pipeline. */
+  status: ApplicationStatus;
+  /** Whether this application was created by the bot/automation. */
+  bot: boolean;
   createdAt: Date;
   updatedAt: Date;
   /** Final prompt sent to AI (system + user) when generating this application */
@@ -298,8 +285,6 @@ export interface InterviewDoc {
   _id: ObjectId;
   associatedApplication: ObjectId;
   associatedProfile: ObjectId;
-  /** Hiring pipeline stage for this round (same values as former application stage). */
-  stage: ApplicationStage;
   status: InterviewWorkflowStatus;
   scheduleQueueMode?: ScheduleQueueMode | null;
   interview?: InterviewDetails;

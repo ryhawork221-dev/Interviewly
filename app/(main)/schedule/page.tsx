@@ -6,15 +6,19 @@ import { JobTitleLink } from "@/components/JobTitleLink";
 import { ProfileNameLink } from "@/components/ProfileNameLink";
 import { format } from "date-fns";
 import { SCHEDULE_QUEUE_LABELS, type ScheduleQueueMode } from "@/types";
-import { applicationStageLabel } from "@/types";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
+import {
+  deleteInterview as deleteInterviewApi,
+  loadInterviews,
+  loadProfileOptions,
+  updateInterview,
+} from "@/lib/graphql/api";
 
 interface ScheduleRow {
   _id: string;
   associatedApplication: string;
   associatedProfile: string;
   associatedJob: { company: string; title: string; link: string } | null;
-  stage: string;
   scheduleQueueMode?: ScheduleQueueMode | null;
   applicationCreatedAt: string;
   updatedAt: string;
@@ -30,10 +34,9 @@ export default function SchedulePage() {
 
   const load = useCallback((opts?: { silent?: boolean }) => {
     if (!opts?.silent) setLoading(true);
-    fetch("/api/interviews?scheduleOnly=1&pageSize=100&page=1")
-      .then((r) => r.json())
-      .then((data: { interviews?: ScheduleRow[] }) => {
-        setRows(data.interviews ?? []);
+    loadInterviews({ scheduleOnly: true, pageSize: 100, page: 1 })
+      .then((data) => {
+        setRows((data.interviews ?? []) as unknown as ScheduleRow[]);
       })
       .catch(() => setRows([]))
       .finally(() => {
@@ -46,10 +49,7 @@ export default function SchedulePage() {
   }, [load]);
 
   useEffect(() => {
-    fetch("/api/profiles")
-      .then((r) => r.json())
-      .then(setProfiles)
-      .catch(() => {});
+    loadProfileOptions().then(setProfiles).catch(() => {});
   }, []);
 
   const profileMap = Object.fromEntries(profiles.map((p) => [p._id, p.profile?.info?.name ?? p._id]));
@@ -60,12 +60,12 @@ export default function SchedulePage() {
 
   const setQueueMode = async (row: ScheduleRow, mode: ScheduleQueueMode) => {
     const slug = interviewDetailSlug(row.associatedApplication, row._id);
-    const res = await fetch(`/api/interviews/${encodeURIComponent(slug)}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ scheduleQueueMode: mode }),
-    });
-    if (res.ok) load({ silent: true });
+    try {
+      await updateInterview({ slug, scheduleQueueMode: mode });
+      load({ silent: true });
+    } catch {
+      // ignore
+    }
   };
 
   const deleteInterview = async (row: ScheduleRow, e: React.MouseEvent) => {
@@ -73,8 +73,12 @@ export default function SchedulePage() {
     e.stopPropagation();
     if (!confirm("Delete this interview? The application will stay; only this interview row is removed.")) return;
     const slug = interviewDetailSlug(row.associatedApplication, row._id);
-    const res = await fetch(`/api/interviews/${encodeURIComponent(slug)}`, { method: "DELETE" });
-    if (res.ok) load({ silent: true });
+    try {
+      await deleteInterviewApi(slug);
+      load({ silent: true });
+    } catch {
+      // ignore
+    }
   };
 
   return (
@@ -105,7 +109,6 @@ export default function SchedulePage() {
                 <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Company</th>
                 <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Job title</th>
                 <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Profile</th>
-                <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Stage</th>
                 <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">TODO / Waiting</th>
                 <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Applied at</th>
                 <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Updated</th>
@@ -128,11 +131,6 @@ export default function SchedulePage() {
                       detailLink={profileDetailLinks[row.associatedProfile]}
                       className="text-zinc-700 dark:text-zinc-300"
                     />
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className="rounded bg-zinc-200 px-2 py-0.5 text-xs dark:bg-zinc-700">
-                      {applicationStageLabel(row.stage)}
-                    </span>
                   </td>
                   <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                     <div className="inline-flex rounded-md border border-zinc-300 p-0.5 dark:border-zinc-600">

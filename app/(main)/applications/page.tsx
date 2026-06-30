@@ -7,14 +7,39 @@ import { ProfileNameLink } from "@/components/ProfileNameLink";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
+import { APPLICATION_STATUSES, APPLICATION_STATUS_LABELS } from "@/types";
+import {
+  createInterview,
+  deleteApplication,
+  loadApplications,
+  loadProfileOptions,
+} from "@/lib/graphql/api";
 
 const PAGE_SIZES = [10, 25, 50, 100];
+
+function applicationStatusBadgeClass(status: string): string {
+  switch (status) {
+    case "applied":
+      return "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200";
+    case "accepted":
+      return "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200";
+    case "declined":
+      return "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200";
+    case "cancelled":
+      return "bg-zinc-200 text-zinc-600 dark:bg-zinc-700 dark:text-zinc-300";
+    case "applying":
+    default:
+      return "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200";
+  }
+}
 
 interface Application {
   _id: string;
   associatedProfile: string;
   associatedJob: { company: string; title: string; link: string };
   schedulingInterviewId?: string | null;
+  status: string;
+  bot: boolean;
   createdAt: string;
   updatedAt: string;
   profileName?: string;
@@ -36,6 +61,7 @@ export default function ApplicationsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchParam, setSearchParam] = useState("");
   const [profileFilter, setProfileFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
   const [initialFetchDone, setInitialFetchDone] = useState(false);
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
@@ -52,25 +78,20 @@ export default function ApplicationsPage() {
   }, [searchQuery]);
 
   useEffect(() => {
-    fetch("/api/profiles")
-      .then((r) => r.json())
-      .then(setProfiles)
-      .catch(() => {});
+    loadProfileOptions().then(setProfiles).catch(() => {});
   }, []);
 
   useEffect(() => {
     setLoading(true);
-    const params = new URLSearchParams({
-      page: String(page),
-      pageSize: String(pageSize),
+    loadApplications({
+      page,
+      pageSize,
       ...(searchParam.trim() && { search: searchParam.trim() }),
       ...(profileFilter.trim() && { profileId: profileFilter.trim() }),
-    });
-    fetch(`/api/applications?${params}`)
-      .then((r) => r.json())
-      .then((data: { applications?: Application[]; total?: number; error?: string }) => {
-        if (data.error) throw new Error(data.error);
-        setApplications(data.applications ?? []);
+      ...(statusFilter.trim() && { status: statusFilter.trim() }),
+    })
+      .then((data) => {
+        setApplications((data.applications ?? []) as unknown as Application[]);
         setTotal(data.total ?? 0);
       })
       .catch(() => {
@@ -81,7 +102,7 @@ export default function ApplicationsPage() {
         setLoading(false);
         setInitialFetchDone(true);
       });
-  }, [page, pageSize, searchParam, profileFilter]);
+  }, [page, pageSize, searchParam, profileFilter, statusFilter]);
 
   const profileMap = Object.fromEntries(profiles.map((p) => [p._id, p.profile?.info?.name ?? p._id]));
   const profileDetailLinks = useMemo(
@@ -126,32 +147,31 @@ export default function ApplicationsPage() {
   }, [someOnPageSelected, allOnPageSelected]);
 
   const refetch = () => {
-    const params = new URLSearchParams({
-      page: String(page),
-      pageSize: String(pageSize),
+    loadApplications({
+      page,
+      pageSize,
       ...(searchParam.trim() && { search: searchParam.trim() }),
       ...(profileFilter.trim() && { profileId: profileFilter.trim() }),
-    });
-    fetch(`/api/applications?${params}`)
-      .then((r) => r.json())
-      .then((data: { applications?: Application[]; total?: number }) => {
-        setApplications(data.applications ?? []);
+      ...(statusFilter.trim() && { status: statusFilter.trim() }),
+    })
+      .then((data) => {
+        setApplications((data.applications ?? []) as unknown as Application[]);
         setTotal(data.total ?? 0);
-      });
+      })
+      .catch(() => {});
   };
 
   const handleScheduleInterview = async (appId: string, e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    const res = await fetch("/api/interviews", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ applicationId: appId }),
-    });
-    const data = (await res.json()) as { slug?: string; error?: string };
-    if (res.ok && data.slug) {
-      router.push(`/interviews/${data.slug}`);
-      refetch();
+    try {
+      const data = await createInterview(appId);
+      if (data?.slug) {
+        router.push(`/interviews/${data.slug}`);
+        refetch();
+      }
+    } catch {
+      // ignore
     }
   };
 
@@ -159,14 +179,16 @@ export default function ApplicationsPage() {
     e.preventDefault();
     e.stopPropagation();
     if (!confirm("Delete this application?")) return;
-    const res = await fetch(`/api/applications/${id}`, { method: "DELETE" });
-    if (res.ok) {
+    try {
+      await deleteApplication(id);
       setSelectedIds((prev) => {
         const next = new Set(prev);
         next.delete(id);
         return next;
       });
       refetch();
+    } catch {
+      // ignore
     }
   };
 
@@ -176,7 +198,7 @@ export default function ApplicationsPage() {
     setBatchDeleting(true);
     const ids = Array.from(selectedIds);
     for (const id of ids) {
-      await fetch(`/api/applications/${id}`, { method: "DELETE" });
+      await deleteApplication(id).catch(() => {});
     }
     setSelectedIds(new Set());
     setBatchMode(false);
@@ -189,7 +211,8 @@ export default function ApplicationsPage() {
     setBatchMode(false);
   };
 
-  const hasListFilters = Boolean(searchParam.trim()) || Boolean(profileFilter.trim());
+  const hasListFilters =
+    Boolean(searchParam.trim()) || Boolean(profileFilter.trim()) || Boolean(statusFilter.trim());
 
   if (!initialFetchDone) {
     return (
@@ -260,6 +283,26 @@ export default function ApplicationsPage() {
             ))}
           </select>
         </div>
+        <div>
+          <label className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400">
+            Status
+          </label>
+          <select
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
+            className="min-w-[150px] rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
+          >
+            <option value="">All statuses</option>
+            {APPLICATION_STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {APPLICATION_STATUS_LABELS[s]}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {batchMode && selectedIds.size > 0 && (
@@ -305,6 +348,7 @@ export default function ApplicationsPage() {
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Company</th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Job title</th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Profile</th>
+              <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Status</th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Created</th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Updated</th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Actions</th>
@@ -346,6 +390,25 @@ export default function ApplicationsPage() {
                     className="text-zinc-700 dark:text-zinc-300"
                     onLinkClick={(e) => e.stopPropagation()}
                   />
+                </td>
+                <td className="px-4 py-3">
+                  <span className="flex flex-wrap items-center gap-1">
+                    <span
+                      className={[
+                        "rounded px-2 py-0.5 text-xs font-medium",
+                        applicationStatusBadgeClass(app.status),
+                      ].join(" ")}
+                    >
+                      {APPLICATION_STATUS_LABELS[
+                        app.status as keyof typeof APPLICATION_STATUS_LABELS
+                      ] ?? app.status}
+                    </span>
+                    {app.bot ? (
+                      <span className="rounded px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200">
+                        Bot
+                      </span>
+                    ) : null}
+                  </span>
                 </td>
                 <td className="px-4 py-3 text-zinc-600 dark:text-zinc-400">
                   {app.createdAt ? format(new Date(app.createdAt), "MMM d, yyyy") : "—"}

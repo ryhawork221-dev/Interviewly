@@ -6,6 +6,7 @@ import { format } from "date-fns";
 import Handlebars from "handlebars";
 import { DUMMY_RESUME } from "@/lib/dummyResume";
 import { buildResumeTemplateData } from "@/lib/handlebars";
+import { deleteTemplate, loadTemplatesAdmin } from "@/lib/graphql/api";
 
 interface Template {
   _id: string;
@@ -40,8 +41,7 @@ export default function ResumeTemplateManagementPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch("/api/templates")
-      .then((r) => r.json())
+    loadTemplatesAdmin()
       .then((data) => {
         setTemplates(data);
         setLoading(false);
@@ -52,8 +52,12 @@ export default function ResumeTemplateManagementPage() {
   const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.preventDefault();
     if (!confirm("Delete this template?")) return;
-    const res = await fetch(`/api/templates/${id}`, { method: "DELETE" });
-    if (res.ok) setTemplates((prev) => prev.filter((t) => t._id !== id));
+    try {
+      await deleteTemplate(id);
+      setTemplates((prev) => prev.filter((t) => t._id !== id));
+    } catch {
+      // ignore
+    }
   };
 
   if (loading) {

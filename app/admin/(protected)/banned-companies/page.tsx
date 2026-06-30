@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { loadBannedCompanies, setBannedCompanies } from "@/lib/graphql/api";
 
 export default function AdminBannedCompaniesPage() {
   const [text, setText] = useState("");
@@ -10,11 +11,9 @@ export default function AdminBannedCompaniesPage() {
 
   useEffect(() => {
     setLoading(true);
-    fetch("/api/admin/banned-companies")
-      .then((r) => r.json())
-      .then((data: { companies?: string[]; error?: string }) => {
-        if (data.error) throw new Error(data.error);
-        setText((data.companies ?? []).join("\n"));
+    loadBannedCompanies()
+      .then((companies) => {
+        setText((companies ?? []).join("\n"));
       })
       .catch(() => {
         setText("");
@@ -31,14 +30,8 @@ export default function AdminBannedCompaniesPage() {
       .map((s) => s.trim())
       .filter(Boolean);
     try {
-      const res = await fetch("/api/admin/banned-companies", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ companies }),
-      });
-      const data = (await res.json()) as { companies?: string[]; error?: string };
-      if (!res.ok) throw new Error(data.error ?? "Save failed");
-      setText((data.companies ?? []).join("\n"));
+      const saved = await setBannedCompanies(companies);
+      setText((saved ?? []).join("\n"));
       setMessage({ type: "ok", text: "Saved." });
     } catch (e) {
       setMessage({ type: "err", text: e instanceof Error ? e.message : "Save failed" });

@@ -9,15 +9,16 @@
     "lint": "eslint",
     "seed": "tsx scripts/seed.ts",
     "db:backup": "mongodump --uri=\"mongodb://localhost:27017\" --out=./backup",
-    "db:sync-remote": "tsx scripts/sync-db-to-remote.ts",
-    "import-job-json": "tsx scripts/import-job-json.ts"
+    "db:sync-remote": "tsx scripts/sync-db-to-remote.ts"
   },
   "dependencies": {
+    "@apollo/client": "^4.2.3",
     "@monaco-editor/react": "^4.7.0",
     "bcryptjs": "^3.0.3",
     "date-fns": "^4.1.0",
     "docx": "^9.5.1",
-    "googleapis": "^171.4.0",
+    "graphql": "^16.14.2",
+    "graphql-yoga": "^5.21.2",
     "handlebars": "^4.7.8",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.0.0",

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { generateResume, loadProfileOptions } from "@/lib/graphql/api";
 
 interface Profile {
   _id: string;
@@ -21,12 +22,12 @@ export default function GenerateResumePage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    fetch("/api/profiles")
-      .then((r) => r.json())
+    loadProfileOptions()
       .then((data) => {
         setProfiles(data);
         if (data.length && !profileId) setProfileId(data[0]._id);
-      });
+      })
+      .catch(() => {});
   }, [profileId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -42,28 +43,18 @@ export default function GenerateResumePage() {
     }
     setLoading(true);
     try {
-      const res = await fetch("/api/generate-resume", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          company: company.trim(),
-          title: jobTitle.trim(),
-          aboutCompany: aboutCompany.trim(),
-          description: description.trim(),
-          link: link.trim(),
-          profileId,
-        }),
+      const data = await generateResume({
+        company: company.trim(),
+        title: jobTitle.trim(),
+        aboutCompany: aboutCompany.trim(),
+        description: description.trim(),
+        link: link.trim(),
+        profileId,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error ?? "Generation failed");
-        setLoading(false);
-        return;
-      }
       router.push(`/applications/${data.id}`);
       router.refresh();
-    } catch {
-      setError("Something went wrong.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Generation failed");
     }
     setLoading(false);
   };

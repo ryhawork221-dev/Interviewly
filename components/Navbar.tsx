@@ -6,6 +6,7 @@ import { signOut } from "next-auth/react";
 import { useCallback, useEffect, useState } from "react";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { formatNavbarClockLabel } from "@/lib/appTimezone";
+import { loadInterviewsTodayCount } from "@/lib/graphql/api";
 
 const userNavItems = [
   { href: "/dashboard", label: "Dashboard" },
@@ -28,9 +29,8 @@ export function Navbar() {
   }, []);
 
   const loadTodayInterviewCount = useCallback(() => {
-    fetch("/api/interviews/today-count")
-      .then((r) => r.json())
-      .then((data: { count?: number }) => {
+    loadInterviewsTodayCount()
+      .then((data) => {
         setTodayInterviewCount(typeof data.count === "number" ? data.count : 0);
       })
       .catch(() => setTodayInterviewCount(0));
