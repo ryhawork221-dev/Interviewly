@@ -341,7 +341,7 @@ export async function gqlMarkApplicationApplied(applicationId: string): Promise<
     const res = await extensionApollo.mutate<{ updateApplicationStatus: { ok: boolean } }>({
       mutation: gql`
         mutation MarkApplicationApplied($id: ID!) {
-          updateApplicationStatus(id: $id, status: "applied") {
+          updateApplicationStatus(id: $id, status: applied) {
             ok
           }
         }
