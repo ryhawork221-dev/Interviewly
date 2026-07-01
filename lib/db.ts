@@ -42,4 +42,6 @@ export const collections = {
   interviewers: "interviewers",
   /** Singleton-style docs; banned list uses `_id: "global"`. */
   bannedCompaniesGlobal: "banned_companies_global",
+  /** Connected Google accounts for Gmail monitoring; singleton uses `_id: "gmailMonitor"`. */
+  googleAccounts: "google_accounts",
 } as const;

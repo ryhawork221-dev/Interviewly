@@ -13,6 +13,7 @@ const adminNavItems = [
   { href: "/admin/banned-companies", label: "Banned companies" },
   { href: "/admin/prompt-management", label: "Prompt Management" },
   { href: "/admin/resume-template-management", label: "Resume Templates" },
+  { href: "/admin/gmail", label: "Gmail" },
 ] as const;
 
 export function AdminNavbar() {
