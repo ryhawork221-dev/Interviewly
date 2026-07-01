@@ -9,6 +9,7 @@ import {
   generateApplicationResumePdf,
   generateResumePdfBuffer,
   loadResumePdfAccessContext,
+  resolveDefaultTemplate,
   resolveTemplateById,
   ResumePdfError,
   sanitizePdfFilename,
@@ -25,17 +26,18 @@ function pdfResponse(buffer: Buffer, filename: string) {
   });
 }
 
-function validateTemplateId(templateId: string | null | undefined): string {
-  if (!templateId || !ObjectId.isValid(templateId)) {
-    throw new ResumePdfError("Valid templateId is required", 400);
+function parseOptionalTemplateId(templateId: string | null | undefined): string | undefined {
+  if (!templateId) return undefined;
+  if (!ObjectId.isValid(templateId)) {
+    throw new ResumePdfError("Invalid templateId", 400);
   }
   return templateId;
 }
 
 async function downloadFromApplication(
   applicationId: string,
-  templateId: string,
   email: string,
+  templateId?: string,
   filename?: string
 ) {
   if (!ObjectId.isValid(applicationId)) {
@@ -59,8 +61,8 @@ async function downloadFromApplication(
 
 async function downloadFromResume(
   resume: ResumeData,
-  templateId: string,
   email: string,
+  templateId?: string,
   filename?: string
 ) {
   if (!resume || typeof resume !== "object") {
@@ -71,7 +73,9 @@ async function downloadFromResume(
   const ctx = await loadResumePdfAccessContext(db, email);
   if (!ctx) throw new ResumePdfError("User not found", 404);
 
-  const templateString = await resolveTemplateById(db, templateId, ctx);
+  const templateString = templateId
+    ? await resolveTemplateById(db, templateId, ctx)
+    : await resolveDefaultTemplate(db, ctx);
   const pdfBuffer = await generateResumePdfBuffer(resume, templateString);
   const downloadName = filename?.trim() || "resume";
   return pdfResponse(pdfBuffer, sanitizePdfFilename(downloadName));
@@ -88,7 +92,7 @@ function handleError(e: unknown) {
   );
 }
 
-/** Saved application: ?applicationId=...&templateId=... */
+/** Saved application: ?applicationId=...&templateId=... (templateId optional — uses default) */
 export async function GET(request: Request) {
   try {
     const session = await getServerSession(authOptions);
@@ -98,7 +102,7 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const applicationId = searchParams.get("applicationId");
-    const templateId = validateTemplateId(searchParams.get("templateId"));
+    const templateId = parseOptionalTemplateId(searchParams.get("templateId"));
 
     if (!applicationId) {
       return NextResponse.json(
@@ -107,7 +111,7 @@ export async function GET(request: Request) {
       );
     }
 
-    return await downloadFromApplication(applicationId, templateId, session.user.email);
+    return await downloadFromApplication(applicationId, session.user.email, templateId);
   } catch (e) {
     return handleError(e);
   }
@@ -115,8 +119,9 @@ export async function GET(request: Request) {
 
 /**
  * Draft resume JSON or saved application.
- * Body: { templateId, applicationId?, resume?, filename? }
+ * Body: { templateId?, applicationId?, resume?, filename? }
  * Exactly one of applicationId or resume is required.
+ * templateId is optional — uses default template when omitted.
  */
 export async function POST(request: Request) {
   try {
@@ -133,7 +138,7 @@ export async function POST(request: Request) {
       filename?: string;
     };
 
-    const templateId = validateTemplateId(templateIdParam);
+    const templateId = parseOptionalTemplateId(templateIdParam);
     const hasApplicationId = typeof applicationId === "string" && applicationId.length > 0;
     const hasResume = resume != null && typeof resume === "object";
 
@@ -153,13 +158,13 @@ export async function POST(request: Request) {
     if (hasApplicationId) {
       return await downloadFromApplication(
         applicationId!,
-        templateId,
         session.user.email,
+        templateId,
         filename
       );
     }
 
-    return await downloadFromResume(resume!, templateId, session.user.email, filename);
+    return await downloadFromResume(resume!, session.user.email, templateId, filename);
   } catch (e) {
     return handleError(e);
   }

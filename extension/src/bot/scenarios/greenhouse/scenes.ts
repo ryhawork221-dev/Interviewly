@@ -1,0 +1,47 @@
+import { DEFAULT_SCENES, type Scene } from "../../types";
+import { looksUnreachable } from "../base";
+import { bodyText, getForm } from "./dom";
+import { GREENHOUSE_SCENES } from "./scenes/constants";
+
+/** Post-submit redirect, e.g. …/embed/job_app/confirmation?for=…&token=… */
+function isConfirmationUrl(): boolean {
+  try {
+    const { pathname } = new URL(location.href);
+    return /\/confirmation\/?$/i.test(pathname) || /\/job_app\/confirmation/i.test(pathname);
+  } catch {
+    return /\/confirmation/i.test(location.pathname);
+  }
+}
+
+function isSuccessPage(): boolean {
+  if (isConfirmationUrl()) return true;
+  const text = bodyText();
+  return (
+    /thank you for applying/i.test(text) &&
+    /your application has been received|application has been received/i.test(text)
+  );
+}
+
+export function detectScene(): Scene {
+  if (looksUnreachable()) {
+    return DEFAULT_SCENES.unreachable;
+  }
+
+  if (isSuccessPage()) {
+    return DEFAULT_SCENES.success;
+  }
+
+  const text = bodyText();
+
+  // Job closed / no longer accepting applications.
+  if (/no longer accepting applications|this (job|posting) is closed|position (has been )?closed/i.test(text)) {
+    return DEFAULT_SCENES.closed;
+  }
+
+  // Application form present.
+  if (getForm()) {
+    return GREENHOUSE_SCENES.form;
+  }
+
+  return DEFAULT_SCENES.unknown;
+}

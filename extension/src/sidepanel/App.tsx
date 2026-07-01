@@ -11,6 +11,8 @@ import {
 import { flattenJobLinksFromJson } from "../flattenJobLinks";
 import { parseAndValidateResumeFromCode } from "../parseResumeJson";
 import ApplyBatchSection from "./ApplyBatchSection";
+import BotApplySection from "./BotApplySection";
+import { sendToChatGptScript, sendToPageScript } from "../tabsMessage";
 // import { downloadCoverLetterPdf } from "../coverLetterPdf";
 
 interface Profile {
@@ -98,21 +100,9 @@ function waitForTabComplete(tabId: number, timeoutMs: number): Promise<void> {
 }
 
 async function extractAutoFillFromTab(tabId: number): Promise<ExtractJobRes> {
-  let res: ExtractJobRes;
-  try {
-    res = (await chrome.tabs.sendMessage(tabId, {
-      action: "extractAutoFillJob",
-    })) as ExtractJobRes;
-  } catch {
-    await chrome.scripting.executeScript({
-      target: { tabId },
-      files: ["content.js"],
-    });
-    res = (await chrome.tabs.sendMessage(tabId, {
-      action: "extractAutoFillJob",
-    })) as ExtractJobRes;
-  }
-  return res;
+  return sendToPageScript<ExtractJobRes>(tabId, {
+    action: "extractAutoFillJob",
+  });
 }
 
 export default function App() {
@@ -219,20 +209,9 @@ export default function App() {
         error?: string;
       };
 
-      let res: ExtractRes;
-      try {
-        res = (await chrome.tabs.sendMessage(tab.id, {
-          action: "extractAutoFillJob",
-        })) as ExtractRes;
-      } catch {
-        await chrome.scripting.executeScript({
-          target: { tabId: tab.id },
-          files: ["content.js"],
-        });
-        res = (await chrome.tabs.sendMessage(tab.id, {
-          action: "extractAutoFillJob",
-        })) as ExtractRes;
-      }
+      const res = await sendToPageScript<ExtractRes>(tab.id, {
+        action: "extractAutoFillJob",
+      });
 
       if (!res?.ok) {
         setAutoFillStatus(res?.error ?? "Could not read page");
@@ -268,7 +247,11 @@ export default function App() {
         setHighlightStatus("No active tab");
         return;
       }
-      const res = await chrome.tabs.sendMessage(tab.id, {
+      const res = await sendToPageScript<{
+        ok?: boolean;
+        negativeCount?: number;
+        positiveCount?: number;
+      }>(tab.id, {
         action: "highlightKeywords",
         positive: storedPositiveKeywords,
         negative: storedNegativeKeywords,
@@ -777,8 +760,7 @@ export default function App() {
   }, [autoFillFromActiveTab, highlightKeywordsOnActiveTab]);
 
   const sendMessageToTab = useCallback(async (tabId: number, message: unknown) => {
-    const response = await chrome.tabs.sendMessage(tabId, message);
-    return response as Record<string, unknown>;
+    return sendToChatGptScript<Record<string, unknown>>(tabId, message);
   }, []);
 
   const getChatGptTab = useCallback(async (): Promise<chrome.tabs.Tab | null> => {
@@ -825,21 +807,9 @@ export default function App() {
 
       setAutoChatTabId(tab.id);
       setAutoStatus("Checking content script...");
-      let ping: { ok: boolean; isChatGpt?: boolean; error?: string };
-      try {
-        ping = (await sendMessageToTab(tab.id, {
-          action: "chatgptPing",
-        })) as { ok: boolean; isChatGpt?: boolean; error?: string };
-      } catch {
-        setAutoStatus("Injecting content script...");
-        await chrome.scripting.executeScript({
-          target: { tabId: tab.id },
-          files: ["content.js"],
-        });
-        ping = (await sendMessageToTab(tab.id, {
-          action: "chatgptPing",
-        })) as { ok: boolean; isChatGpt?: boolean; error?: string };
-      }
+      const ping = (await sendMessageToTab(tab.id, {
+        action: "chatgptPing",
+      })) as { ok: boolean; isChatGpt?: boolean; error?: string };
       if (!ping?.ok || !ping.isChatGpt) {
         throw new Error(ping?.error || "Content script is not available on chatgpt.com tab.");
       }
@@ -1207,6 +1177,7 @@ export default function App() {
         </form>
       </details>
       <ApplyBatchSection />
+      <BotApplySection />
       {/*
       {lastResult && (
         <div className="success-row">

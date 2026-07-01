@@ -522,3 +522,120 @@ export function subscribeApplicationAnswer(
     }
   );
 }
+
+// ---------------------------------------------------------------------------
+// Full bot apply
+// ---------------------------------------------------------------------------
+
+export interface BotNextApplication {
+  applicationId: string;
+  profileId: string;
+  templateId?: string;
+  jobDetail: { company: string; title: string; link: string; originalLink: string };
+}
+
+/** Earliest applying, bot=true application for the full-bot-apply flow. */
+export async function gqlEarliestBotApplication(): Promise<BotNextApplication | null> {
+  const res = await extensionApollo.query<{
+    applications: {
+      applications: {
+        _id: string;
+        associatedProfile: string;
+        templateId?: string;
+        associatedJob?: {
+          company?: string;
+          title?: string;
+          link?: string;
+          originalLink?: string;
+        };
+      }[];
+    };
+  }>({
+    query: gql`
+      query BotNextApplication {
+        applications(
+          page: 1
+          pageSize: 1
+          status: applying
+          bot: true
+          sortBy: "createdAt"
+          sortOrder: "asc"
+        ) {
+          applications {
+            _id
+            associatedProfile
+            templateId
+            associatedJob {
+              company
+              title
+              link
+              originalLink
+            }
+          }
+        }
+      }
+    `,
+    fetchPolicy: "network-only",
+  });
+
+  const app = res.data?.applications?.applications?.[0];
+  if (!app) return null;
+  const job = app.associatedJob ?? {};
+  const link = job.link ?? "";
+  return {
+    applicationId: app._id,
+    profileId: app.associatedProfile,
+    templateId: app.templateId ?? undefined,
+    jobDetail: {
+      company: job.company ?? "",
+      title: job.title ?? "",
+      link,
+      originalLink: job.originalLink ?? link,
+    },
+  };
+}
+
+export interface BotProfileDetailResult {
+  firstName?: string;
+  lastName?: string;
+  addressLine1?: string;
+  city?: string;
+  state?: string;
+  zipCode?: string;
+  county?: string;
+  phone?: string;
+  email?: string;
+  link?: string;
+  linkedin?: string;
+}
+
+/** Contact detail for a profile, used to auto-fill identity fields. */
+export async function gqlProfileDetail(profileId: string): Promise<BotProfileDetailResult> {
+  const res = await extensionApollo.query<{
+    profile: { detail?: BotProfileDetailResult | null } | null;
+  }>({
+    query: gql`
+      query BotProfileDetail($id: ID!) {
+        profile(id: $id) {
+          _id
+          detail {
+            firstName
+            lastName
+            addressLine1
+            city
+            state
+            zipCode
+            county
+            phone
+            email
+            link
+            linkedin
+          }
+        }
+      }
+    `,
+    variables: { id: profileId },
+    fetchPolicy: "network-only",
+  });
+  return res.data?.profile?.detail ?? {};
+}

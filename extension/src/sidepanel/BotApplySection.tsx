@@ -1,0 +1,360 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { fetchWithAuth } from "../api";
+import {
+  gqlEarliestBotApplication,
+  gqlListeningPaths,
+  gqlProfileDetail,
+  gqlSendApplicationQuestions,
+  gqlDeleteApplication,
+  gqlMarkApplicationApplied,
+  subscribeApplicationAnswer,
+} from "../graphql";
+import { parseBatchAnswers } from "../bot/answers";
+import type { BotResumeBlob, BotStartConfig } from "../bot/types";
+import { injectContentScript, sendToBotScript } from "../tabsMessage";
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+
+async function fetchResumeBlob(applicationId: string, templateId?: string): Promise<BotResumeBlob> {
+  const params = new URLSearchParams({ applicationId });
+  if (templateId) params.set("templateId", templateId);
+  const res = await fetchWithAuth(`/api/file/download?${params}`);
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error ?? "Resume download failed");
+  }
+  const buffer = await res.arrayBuffer();
+  return { dataBase64: arrayBufferToBase64(buffer), filename: "resume.pdf" };
+}
+
+function askChatGpt(
+  applicationId: string,
+  path: string,
+  questions: string
+): Promise<Record<string, string | string[]>> {
+  return new Promise((resolve, reject) => {
+    let unsub: (() => void) | null = null;
+    gqlSendApplicationQuestions({ applicationId, path, questions })
+      .then((trackId) => {
+        unsub = subscribeApplicationAnswer(trackId, {
+          next: (answer) => {
+            unsub?.();
+            resolve(parseBatchAnswers(answer));
+          },
+          error: (e) => {
+            unsub?.();
+            reject(e instanceof Error ? e : new Error("Answer subscription error"));
+          },
+        });
+      })
+      .catch(reject);
+  });
+}
+
+async function sendBotStart(tabId: number, config: BotStartConfig): Promise<void> {
+  for (let i = 0; i < 8; i++) {
+    try {
+      await sendToBotScript(tabId, { action: "botStart", config });
+      return;
+    } catch {
+      await sleep(1000);
+    }
+  }
+  throw new Error("Could not start bot on job tab");
+}
+
+type BotDoneMessage = {
+  action?: string;
+  applicationId?: string;
+  reason?: string;
+  error?: string;
+};
+
+export default function BotApplySection() {
+  const [paths, setPaths] = useState<string[]>([]);
+  const [path, setPath] = useState("");
+  const [running, setRunning] = useState(false);
+  const [status, setStatus] = useState("Idle");
+  const [error, setError] = useState("");
+  const qaPathRef = useRef("");
+  const jobTabIdRef = useRef<number | null>(null);
+  const runningRef = useRef(false);
+
+  const closeJobTab = useCallback(async () => {
+    const tabId = jobTabIdRef.current;
+    jobTabIdRef.current = null;
+    if (tabId == null) return;
+    try {
+      await chrome.tabs.remove(tabId);
+    } catch {
+      /* tab may already be closed */
+    }
+  }, []);
+
+  const stopBatch = useCallback(() => {
+    runningRef.current = false;
+    setRunning(false);
+  }, []);
+
+  const runNextApplication = useCallback(async () => {
+    if (!runningRef.current) return;
+
+    setError("");
+    setStatus("Fetching next bot application…");
+
+    const next = await gqlEarliestBotApplication();
+    if (!next) {
+      setStatus("No more bot applications");
+      stopBatch();
+      return;
+    }
+
+    setStatus("Loading profile detail…");
+    const profileDetail = await gqlProfileDetail(next.profileId);
+
+    setStatus("Exporting resume to data/application/bot/resume.pdf…");
+    const exportRes = await fetchWithAuth("/api/file/export", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        applicationIds: [next.applicationId],
+        filenames: ["resume.pdf"],
+        bot: true,
+      }),
+    });
+    const exportData = (await exportRes.json()) as { success?: boolean; error?: string };
+    if (!exportRes.ok || !exportData.success) {
+      throw new Error(exportData.error ?? "Resume export failed");
+    }
+
+    setStatus("Downloading resume PDF…");
+    const resume = await fetchResumeBlob(next.applicationId, next.templateId);
+
+    setStatus(`Opening ${next.jobDetail.originalLink}…`);
+    const tab = await chrome.tabs.create({
+      url: next.jobDetail.originalLink || next.jobDetail.link,
+      active: true,
+    });
+    const tabId = tab.id ?? null;
+    if (tabId == null) throw new Error("Could not open job tab");
+    jobTabIdRef.current = tabId;
+
+    const config: BotStartConfig = {
+      applicationId: next.applicationId,
+      qaPath: qaPathRef.current,
+      profileDetail,
+      resume,
+    };
+
+    setStatus("Starting bot on job tab…");
+    await sendBotStart(tabId, config);
+    setStatus("Running — content script is driving the apply flow");
+  }, [stopBatch]);
+
+  const handleBotDoneRef = useRef<(msg: BotDoneMessage) => Promise<void>>(async () => {});
+
+  handleBotDoneRef.current = async (msg: BotDoneMessage) => {
+    const applicationId = msg.applicationId ?? "";
+
+    try {
+      if (msg.reason === "closed" && applicationId) {
+        await gqlDeleteApplication(applicationId);
+        setStatus("Closed — application deleted");
+      } else if (msg.reason === "success" && applicationId) {
+        await gqlMarkApplicationApplied(applicationId);
+        setStatus("Applied");
+      } else if (msg.reason === "error") {
+        setError(msg.error ?? "Bot apply failed");
+        setStatus("Error");
+      } else if (msg.reason === "stopped") {
+        setStatus("Stopped");
+      } else {
+        setStatus("Done");
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Follow-up action failed");
+      setStatus("Error");
+      stopBatch();
+      await closeJobTab();
+      return;
+    }
+
+    await closeJobTab();
+
+    if (!runningRef.current) return;
+    if (msg.reason === "error" || msg.reason === "stopped") {
+      stopBatch();
+      return;
+    }
+
+    try {
+      await runNextApplication();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Bot apply failed");
+      setStatus("Error");
+      stopBatch();
+    }
+  };
+
+  // Content script -> side panel gateway (GraphQL / ChatGPT relay).
+  useEffect(() => {
+    const listener = (
+      msg: BotDoneMessage & { questions?: string },
+      _sender: chrome.runtime.MessageSender,
+      sendResponse: (response: unknown) => void
+    ): boolean | undefined => {
+      if (msg?.action === "botRequestAnswers") {
+        const applicationId = msg.applicationId ?? "";
+        const questions = msg.questions ?? "";
+        void askChatGpt(applicationId, qaPathRef.current, questions)
+          .then((answers) => sendResponse({ ok: true, answers }))
+          .catch((e) =>
+            sendResponse({
+              ok: false,
+              error: e instanceof Error ? e.message : "ChatGPT request failed",
+            })
+          );
+        return true;
+      }
+      if (msg?.action === "botDone") {
+        void handleBotDoneRef.current(msg);
+        return false;
+      }
+      return undefined;
+    };
+    chrome.runtime.onMessage.addListener(listener);
+    return () => chrome.runtime.onMessage.removeListener(listener);
+  }, []);
+
+  // bot.js is injected on demand (no manifest content script), so after the job
+  // tab navigates (submit redirect, unreachable reload, …) we re-inject it so
+  // the autonomous runner can resume from sessionStorage.
+  useEffect(() => {
+    const onUpdated = (tabId: number, changeInfo: chrome.tabs.TabChangeInfo) => {
+      if (!runningRef.current) return;
+      if (tabId !== jobTabIdRef.current) return;
+      if (changeInfo.status !== "complete") return;
+      void injectContentScript(tabId, "bot.js").catch(() => {
+        /* tab may be gone or not injectable */
+      });
+    };
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    return () => chrome.tabs.onUpdated.removeListener(onUpdated);
+  }, []);
+
+  const refreshPaths = useCallback(async () => {
+    try {
+      const list = await gqlListeningPaths();
+      setPaths(list);
+      setPath((prev) => (prev && list.includes(prev) ? prev : list[0] ?? ""));
+    } catch {
+      setPaths([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshPaths();
+  }, [refreshPaths]);
+
+  const stop = useCallback(async () => {
+    stopBatch();
+    const tabId = jobTabIdRef.current;
+    if (tabId != null) {
+      try {
+        await sendToBotScript(tabId, { action: "botStop" });
+      } catch {
+        /* tab may already be closed */
+      }
+    }
+    setStatus("Stopped");
+  }, [stopBatch]);
+
+  const start = useCallback(async () => {
+    if (!path) {
+      setError("Select a Q&A path for ChatGPT");
+      return;
+    }
+
+    qaPathRef.current = path;
+    runningRef.current = true;
+    setRunning(true);
+    setError("");
+
+    try {
+      await runNextApplication();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Bot apply failed");
+      setStatus("Error");
+      stopBatch();
+    }
+  }, [path, runNextApplication, stopBatch]);
+
+  return (
+    <details className="panel-section" open>
+      <summary style={{ margin: "0 0 6px", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}>
+        Full bot apply
+      </summary>
+      <p style={{ margin: "0 0 6px", fontSize: "11px", color: "#71717a" }}>
+        Opens the earliest bot job, sends profile + resume to the tab, then the content script
+        detects scenes and applies on its own. It messages this panel for ChatGPT answers and
+        application updates.
+      </p>
+
+      <label>Q&amp;A path (ChatGPT)</label>
+      <div className="inline-row" style={{ marginTop: 0 }}>
+        <select
+          value={path}
+          onChange={(e) => setPath(e.target.value)}
+          disabled={running || paths.length === 0}
+        >
+          {paths.length === 0 ? (
+            <option value="">No listening paths available</option>
+          ) : (
+            paths.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))
+          )}
+        </select>
+        <button
+          type="button"
+          className="btn-secondary btn-icon"
+          title="Refresh listening paths"
+          onClick={() => void refreshPaths()}
+          disabled={running}
+        >
+          ↻
+        </button>
+      </div>
+
+      <div className="inline-row">
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={() => void start()}
+          disabled={running}
+        >
+          {running ? "Running…" : "Start bot apply"}
+        </button>
+        <button type="button" className="btn-secondary" onClick={() => void stop()} disabled={!running}>
+          Stop
+        </button>
+      </div>
+
+      <p style={{ margin: "6px 0 0", fontSize: "11px", color: "#3f3f46", wordBreak: "break-word" }}>
+        {status}
+      </p>
+      {error && <p className="error">{error}</p>}
+    </details>
+  );
+}

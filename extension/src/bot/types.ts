@@ -1,0 +1,99 @@
+// Shared bot-apply types. This module must stay DOM-free and chrome-free so it
+// can be imported by both the content script and the side-panel coordinator.
+
+/** Profile contact details used to auto-fill identity fields. */
+export interface BotProfileDetail {
+  firstName?: string;
+  lastName?: string;
+  addressLine1?: string;
+  city?: string;
+  state?: string;
+  zipCode?: string;
+  county?: string;
+  phone?: string;
+  email?: string;
+  link?: string;
+  linkedin?: string;
+}
+
+/** Resume bytes passed from the side panel on botStart. */
+export interface BotResumeBlob {
+  dataBase64: string;
+  filename: string;
+}
+
+/** Everything the content script needs to run autonomously after botStart. */
+export interface BotStartConfig {
+  applicationId: string;
+  qaPath: string;
+  profileDetail: BotProfileDetail;
+  resume: BotResumeBlob;
+}
+
+/**
+ * Well-known scenes every scenario must be able to report. Scenarios may return
+ * additional scenario-specific scene names (e.g. "form", "eeoc", "review").
+ */
+export const DEFAULT_SCENES = {
+  unreachable: "unreachable",
+  closed: "closed",
+  success: "success",
+  unknown: "unknown",
+} as const;
+
+export type DefaultScene = (typeof DEFAULT_SCENES)[keyof typeof DEFAULT_SCENES];
+export type Scene = DefaultScene | (string & {});
+
+export type BotFieldSource = "profile" | "question";
+
+export type BotFieldType =
+  | "text"
+  | "textarea"
+  | "select"
+  | "radio"
+  | "checkbox"
+  | "multiselect"
+  | "file"
+  | "date"
+  | "unknown";
+
+export interface BotFormField {
+  id: string;
+  label: string;
+  type: BotFieldType;
+  required: boolean;
+  options?: string[];
+  source: BotFieldSource;
+}
+
+export interface BotFillResult {
+  filled: string[];
+  missingRequired: string[];
+  valid: boolean;
+  error?: string;
+}
+
+// --- message protocol -------------------------------------------------------
+
+/** Side panel -> content script. */
+export type BotContentMessage =
+  | { action: "botStart"; config: BotStartConfig }
+  | { action: "botStop" };
+
+export type BotContentResponse = { ok: true } | { ok: false; error: string };
+
+/** Content script -> side panel (API / ChatGPT gateway). */
+export type BotCoordinatorRequest =
+  | { action: "botRequestAnswers"; applicationId: string; questions: string }
+  | {
+      action: "botDone";
+      applicationId: string;
+      reason: "success" | "closed" | "stopped" | "error";
+      error?: string;
+    };
+
+export interface BotAnswersResponse {
+  ok: boolean;
+  answers?: Record<string, string | string[]>;
+  error?: string;
+}

@@ -133,6 +133,22 @@ export async function resolveTemplateForApplication(
   return (fallback as unknown as { template: string }).template;
 }
 
+/** Default template HTML (marked default, else first accessible). */
+export async function resolveDefaultTemplate(
+  db: Db,
+  ctx: ResumePdfAccessContext
+): Promise<string> {
+  const defaultDoc = await findDefaultTemplateDoc(db);
+  if (defaultDoc) {
+    assertTemplateAccess(defaultDoc._id as ObjectId, ctx);
+    return (defaultDoc as unknown as { template: string }).template;
+  }
+  const fallback = await findFallbackTemplateDoc(db, ctx);
+  if (!fallback) throw new ResumePdfError("No template found", 404);
+  assertTemplateAccess(fallback._id as ObjectId, ctx);
+  return (fallback as unknown as { template: string }).template;
+}
+
 /** Resolve template HTML by explicit template id (export endpoint). */
 export async function resolveTemplateById(
   db: Db,

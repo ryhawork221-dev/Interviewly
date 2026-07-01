@@ -5,6 +5,7 @@ import {
   subscribeJobPrompts,
   type RelayJobPrompt,
 } from "../graphql";
+import { sendToChatGptScript } from "../tabsMessage";
 
 const LISTENING_KEY = "relayListening";
 const PATH_KEY = "relayListeningPath";
@@ -14,12 +15,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 async function sendMessageToTab(tabId: number, message: unknown): Promise<Record<string, unknown>> {
-  try {
-    return (await chrome.tabs.sendMessage(tabId, message)) as Record<string, unknown>;
-  } catch {
-    await chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"] });
-    return (await chrome.tabs.sendMessage(tabId, message)) as Record<string, unknown>;
-  }
+  return sendToChatGptScript<Record<string, unknown>>(tabId, message);
 }
 
 async function getChatGptTabId(): Promise<number | null> {
