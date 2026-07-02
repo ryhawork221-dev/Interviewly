@@ -253,3 +253,33 @@ export function reactSelectHasValue(id: string): boolean {
   if (single && (single.textContent ?? "").trim().length > 0) return true;
   return shell.querySelector(".select__multi-value") != null;
 }
+
+// --- email verification (post-submit security code) -----------------------
+
+export function hasEmailVerification(): boolean {
+  return Boolean(document.querySelector("#email-verification, .email-verification #email-verification"));
+}
+
+const SECURITY_INPUT_COUNT = 8;
+
+export function fillSecurityCode(code: string): boolean {
+  const chars = code.trim().slice(0, SECURITY_INPUT_COUNT).split("");
+  if (chars.length !== SECURITY_INPUT_COUNT) return false;
+
+  for (let i = 0; i < SECURITY_INPUT_COUNT; i++) {
+    const el = document.getElementById(`security-input-${i}`);
+    if (!(el instanceof HTMLInputElement)) return false;
+    el.focus();
+    setNativeValue(el, chars[i] ?? "");
+    el.blur();
+  }
+  return true;
+}
+
+export function securityCodeValid(): boolean {
+  for (let i = 0; i < SECURITY_INPUT_COUNT; i++) {
+    const el = document.getElementById(`security-input-${i}`);
+    if (!(el instanceof HTMLInputElement) || el.value.trim().length !== 1) return false;
+  }
+  return true;
+}

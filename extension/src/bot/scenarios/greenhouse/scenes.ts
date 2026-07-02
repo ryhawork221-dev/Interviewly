@@ -1,6 +1,6 @@
 import { DEFAULT_SCENES, type Scene } from "../../types";
 import { looksUnreachable } from "../base";
-import { bodyText, getForm } from "./dom";
+import { bodyText, getForm, hasEmailVerification } from "./dom";
 import { GREENHOUSE_SCENES } from "./scenes/constants";
 
 /** Post-submit redirect, e.g. …/embed/job_app/confirmation?for=…&token=… */
@@ -36,6 +36,11 @@ export function detectScene(): Scene {
   // Job closed / no longer accepting applications.
   if (/no longer accepting applications|this (job|posting) is closed|position (has been )?closed/i.test(text)) {
     return DEFAULT_SCENES.closed;
+  }
+
+  // Post-submit email verification (security code inputs).
+  if (hasEmailVerification()) {
+    return GREENHOUSE_SCENES.emailVerification;
   }
 
   // Application form present.

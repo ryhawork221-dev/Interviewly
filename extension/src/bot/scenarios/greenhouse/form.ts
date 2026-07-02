@@ -154,6 +154,9 @@ function isFieldFilled(field: BotFormField): boolean {
  * value. This inspects the DOM only — it never fills anything.
  */
 export function validateForm(fields: BotFormField[]): { valid: boolean; missing: string[] } {
+  if (fields.length === 0) {
+    return { valid: false, missing: [] };
+  }
   const missing: string[] = [];
   for (const field of fields) {
     if (!field.required) continue;

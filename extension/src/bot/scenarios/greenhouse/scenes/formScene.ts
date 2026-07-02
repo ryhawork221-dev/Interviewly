@@ -1,20 +1,16 @@
 import { buildQuestionsPayload } from "../../../answers";
 import { requestAnswers } from "../../../contentRequests";
 import { loadPageAnswers, loadPageConfig, mergePageAnswers } from "../../../pageSession";
-import type { BotFormField } from "../../../types";
 import type { BotSceneHandler } from "../../base";
 import { clickSubmit } from "../dom";
 import { extractForm, fillForm, validateForm } from "../form";
 
-const VALIDATE_DELAY_MS = 1500;
+const VALIDATE_DELAY_MS = 2000;
 
 /** Greenhouse application form — extract, fill, validate, submit. */
 export class GreenhouseFormScene implements BotSceneHandler {
   validateDelayMs = VALIDATE_DELAY_MS;
   maxRetries = 5;
-
-  /** Fields extracted during make(), reused by validate() without re-extracting. */
-  private fields: BotFormField[] = [];
 
   async make(): Promise<void> {
     const config = loadPageConfig();
@@ -23,7 +19,6 @@ export class GreenhouseFormScene implements BotSceneHandler {
     let answers = { ...loadPageAnswers() };
 
     const fields = await extractForm();
-    this.fields = fields;
     console.log("[bot] extracted form fields", fields);
 
     const questionFields = fields.filter(
@@ -38,9 +33,14 @@ export class GreenhouseFormScene implements BotSceneHandler {
     await fillForm(answers, config.profileDetail, fields);
   }
 
-  /** Ready to submit only when every required field already holds a value. */
+  /** Ready to submit only when required fields exist and are filled in the DOM. */
   async validate(): Promise<boolean> {
-    const { valid, missing } = validateForm(this.fields);
+    const fields = await extractForm();
+    if (fields.length === 0) {
+      console.log("[bot] form not ready — no required fields extracted yet");
+      return false;
+    }
+    const { valid, missing } = validateForm(fields);
     if (!valid) console.log("[bot] form not yet valid — missing", missing);
     return valid;
   }

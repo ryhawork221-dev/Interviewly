@@ -1,4 +1,4 @@
-import type { BotAnswersResponse } from "./types";
+import type { BotAnswersResponse, BotGreenhouseCodeResponse } from "./types";
 
 /**
  * Content-script -> side-panel requests. The content script never calls backend
@@ -44,4 +44,20 @@ export async function reportDone(
   error?: string
 ): Promise<void> {
   await sendCoordinator({ action: "botDone", applicationId, reason, error });
+}
+
+/** Single attempt to fetch a Greenhouse security code via the side panel. */
+export async function requestGreenhouseCodeOnce(
+  applicationId: string,
+  email: string
+): Promise<string | null> {
+  const res = await sendCoordinator<BotGreenhouseCodeResponse>({
+    action: "botRequestGreenhouseCode",
+    applicationId,
+    email,
+  });
+  if (!res?.ok) {
+    throw new Error(res?.error ?? "Failed to fetch Greenhouse security code");
+  }
+  return res.code ?? null;
 }

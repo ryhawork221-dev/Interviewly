@@ -86,6 +86,11 @@ export type BotContentResponse = { ok: true } | { ok: false; error: string };
 export type BotCoordinatorRequest =
   | { action: "botRequestAnswers"; applicationId: string; questions: string }
   | {
+      action: "botRequestGreenhouseCode";
+      applicationId: string;
+      email: string;
+    }
+  | {
       action: "botDone";
       applicationId: string;
       reason: "success" | "closed" | "stopped" | "error";
@@ -95,5 +100,11 @@ export type BotCoordinatorRequest =
 export interface BotAnswersResponse {
   ok: boolean;
   answers?: Record<string, string | string[]>;
+  error?: string;
+}
+
+export interface BotGreenhouseCodeResponse {
+  ok: boolean;
+  code?: string | null;
   error?: string;
 }

@@ -3,6 +3,7 @@ import { BotScenario, runScene } from "../base";
 import { detectScene } from "./scenes";
 import { GREENHOUSE_SCENES } from "./scenes/constants";
 import { greenhouseFormScene } from "./scenes/formScene";
+import { greenhouseEmailVerificationScene } from "./scenes/emailVerificationScene";
 
 /**
  * Greenhouse ATS scenario. All Greenhouse logic lives under this folder so new
@@ -25,6 +26,9 @@ export class GreenhouseScenario extends BotScenario {
     switch (scene) {
       case GREENHOUSE_SCENES.form:
         await runScene(greenhouseFormScene);
+        break;
+      case GREENHOUSE_SCENES.emailVerification:
+        await runScene(greenhouseEmailVerificationScene);
         break;
     }
   }

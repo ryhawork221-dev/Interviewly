@@ -225,6 +225,28 @@ export default function BotApplySection() {
           );
         return true;
       }
+      if (msg?.action === "botRequestGreenhouseCode") {
+        const email = (msg as { email?: string }).email ?? "";
+        void fetchWithAuth(
+          `/api/admin/gmail/greenhouse-code?email=${encodeURIComponent(email)}`,
+          { cache: "no-store" }
+        )
+          .then(async (res) => {
+            const data = (await res.json()) as { ok?: boolean; code?: string | null; error?: string };
+            if (!res.ok || !data.ok) {
+              sendResponse({ ok: false, error: data.error ?? "Gmail code lookup failed" });
+              return;
+            }
+            sendResponse({ ok: true, code: data.code ?? null });
+          })
+          .catch((e) =>
+            sendResponse({
+              ok: false,
+              error: e instanceof Error ? e.message : "Gmail code lookup failed",
+            })
+          );
+        return true;
+      }
       if (msg?.action === "botDone") {
         void handleBotDoneRef.current(msg);
         return false;
