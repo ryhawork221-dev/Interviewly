@@ -8,7 +8,7 @@ import type { BotSceneHandler } from "../../base";
 import { clickSubmit, fillSecurityCode, securityCodeValid } from "../dom";
 
 const POLL_MS = 2000;
-const TIMEOUT_MS = 30_000;
+const TIMEOUT_MS = 120_000;
 const VALIDATE_DELAY_MS = 500;
 
 /** Greenhouse post-submit email verification — poll Gmail for 8-char code, fill, resubmit. */
@@ -38,7 +38,7 @@ export class GreenhouseEmailVerificationScene implements BotSceneHandler {
       await sleep(POLL_MS);
     }
 
-    throw new Error("Email verification code not received within 30 seconds");
+    throw new Error(`Email verification code not received within ${TIMEOUT_MS} seconds`);
   }
 
   async validate(): Promise<boolean> {

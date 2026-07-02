@@ -55,6 +55,33 @@ export function checkBox(id: string): boolean {
   return el.checked;
 }
 
+function checkboxOptionLabel(input: HTMLInputElement): string {
+  const wrapperLabel = input.closest(".checkbox__wrapper")?.querySelector("label");
+  return (wrapperLabel?.textContent ?? "").trim();
+}
+
+function normalizeChoice(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+/** Check one or more boxes inside a Greenhouse checkbox fieldset by visible option label. */
+export function checkCheckboxGroup(id: string, value: string | string[]): boolean {
+  const group = document.getElementById(id);
+  if (!group) return false;
+
+  const wanted = (Array.isArray(value) ? value : [value]).map(normalizeChoice).filter(Boolean);
+  if (wanted.length === 0) return false;
+
+  const inputs = Array.from(group.querySelectorAll<HTMLInputElement>("input[type='checkbox']:not([disabled])"));
+  for (const input of inputs) {
+    const label = normalizeChoice(checkboxOptionLabel(input));
+    const matched = wanted.some((choice) => label === choice || label.includes(choice) || choice.includes(label));
+    if (matched && !input.checked) input.click();
+  }
+
+  return inputs.some((input) => input.checked);
+}
+
 function comboboxShell(id: string): HTMLElement | null {
   const input = document.getElementById(id);
   return input?.closest(".select-shell") ?? input?.closest(".select") ?? null;
@@ -159,14 +186,142 @@ export function readReactSelectOptions(id: string): string[] {
   return options.map((o) => (o.textContent ?? "").trim()).filter(Boolean);
 }
 
-/** Open the flyout and return available option labels. */
+/** Open the flyout and return available option labels (waits up to 5s for lazy-loaded menus). */
 export async function extractReactSelectOptions(id: string): Promise<string[]> {
   const opened = await openReactSelectMenu(id);
   if (!opened) return [];
-  await sleep(200);
+
+  const waitMs = 5000;
+  const pollMs = 200;
+  const deadline = Date.now() + waitMs;
+  while (Date.now() < deadline) {
+    const options = readReactSelectOptions(id);
+    if (options.length > 0) {
+      await closeReactSelectMenu(id);
+      return options;
+    }
+    await sleep(pollMs);
+  }
+
   const options = readReactSelectOptions(id);
   await closeReactSelectMenu(id);
   return options;
+}
+
+/** Focus a searchable react-select and clear any stale menu/error state. */
+function prepareSearchableReactSelect(input: HTMLInputElement): boolean {
+  const shell = input.closest(".select-shell");
+  if (!shell) return false;
+  input.focus();
+  document.activeElement?.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true })
+  );
+  input.focus();
+  return true;
+}
+
+const SEARCH_CHAR_DELAY_MS = 80;
+const SEARCH_MENU_WAIT_MS = 5000;
+const SEARCH_MENU_POLL_MS = 200;
+
+/** Type into a combobox using keyboard/input events only (no direct value assignment). */
+export function dispatchInputEvents(el: HTMLElement): void {
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+export async function typeTextIncrementally(
+  input: HTMLInputElement,
+  text: string,
+): Promise<void> {
+  const delay = 45;
+  input.focus();
+  input.click();
+
+  const proto = window.HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+
+  let built = "";
+  if (setter) setter.call(input, "");
+  else input.value = "";
+  input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+  await sleep(SEARCH_CHAR_DELAY_MS);
+
+  for (const char of text) {
+    built += char;
+    if (setter) setter.call(input, built);
+    else input.value = built;
+    input.dispatchEvent(
+      new InputEvent("input", {
+        bubbles: true,
+        cancelable: true,
+        inputType: "insertText",
+        data: char,
+      })
+    );
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: char, bubbles: true, cancelable: true })
+    );
+    input.dispatchEvent(
+      new KeyboardEvent("keyup", { key: char, bubbles: true, cancelable: true })
+    );
+    await sleep(delay);
+  }
+
+  dispatchInputEvents(input);
+}
+
+/** React-selects that need typed search (async / lazy-loaded option lists). */
+export function isSearchableReactSelect(id: string): boolean {
+  return id === "candidate-location" || /^school--\d+$/.test(id);
+}
+
+/** Fill a react-select using search or static option matching as appropriate. */
+export async function fillReactSelectField(id: string, value: string): Promise<boolean> {
+  return isSearchableReactSelect(id)
+    ? fillReactSelectBySearch(id, value)
+    : fillReactSelect(id, value);
+}
+
+/**
+ * Async react-select (e.g. candidate-location, school--0): focus, type a search
+ * string, wait for options to load, then pick the first result.
+ */
+export async function fillReactSelectBySearch(id: string, searchText: string): Promise<boolean> {
+  if (reactSelectHasValue(id)) return true;
+
+  const input = document.getElementById(id);
+  if (!(input instanceof HTMLInputElement)) return false;
+
+  if (!prepareSearchableReactSelect(input)) return false;
+  await sleep(150);
+
+  await typeTextIncrementally(input, searchText);
+
+  const deadline = Date.now() + SEARCH_MENU_WAIT_MS;
+  let firstOption: HTMLElement | null = null;
+  while (Date.now() < deadline) {
+    const listbox = listboxFor(id);
+    if (listbox) {
+      const options = Array.from(listbox.querySelectorAll<HTMLElement>("[role='option']")).filter(
+        (o) => (o.textContent ?? "").trim().length > 0
+      );
+      if (options.length > 0) {
+        firstOption = options[0];
+        break;
+      }
+    }
+    await sleep(SEARCH_MENU_POLL_MS);
+  }
+
+  if (!firstOption) {
+    await closeReactSelectMenu(id);
+    return false;
+  }
+
+  dispatchMouseClick(firstOption);
+  await sleep(200);
+  return reactSelectHasValue(id);
 }
 
 /**
@@ -237,12 +392,41 @@ export function nativeInputHasValue(id: string): boolean {
 
 export function checkboxChecked(id: string): boolean {
   const el = document.getElementById(id);
-  return el instanceof HTMLInputElement ? el.checked : false;
+  if (el instanceof HTMLInputElement) return el.checked;
+  return Boolean(
+    el?.querySelector<HTMLInputElement>("input[type='checkbox']:checked")
+  );
+}
+
+/** True when Greenhouse's file-upload widget shows an attached filename. */
+function greenhouseFileUploadShowsFilename(fieldId: string): boolean {
+  const upload = resumeUploadWidget(fieldId);
+  if (!upload) return false;
+  const filename = upload.querySelector(".file-upload__filename p");
+  return (filename?.textContent ?? "").trim().length > 0;
+}
+
+/** Greenhouse resume upload container (persists while input#resume is temporarily removed). */
+export function resumeUploadWidget(fieldId = "resume"): HTMLElement | null {
+  return document.querySelector<HTMLElement>(`[aria-labelledby="upload-label-${fieldId}"].file-upload`);
+}
+
+/** Resume is required when the file input or upload widget is present in the form. */
+export function resumeFieldInForm(form: HTMLFormElement): boolean {
+  return (
+    form.querySelector("input#resume[type='file']") != null ||
+    form.querySelector('[aria-labelledby="upload-label-resume"].file-upload') != null
+  );
 }
 
 export function fileInputHasValue(id: string): boolean {
+  // Greenhouse removes input#resume during upload; only the filename UI means done.
+  if (id === "resume") {
+    return greenhouseFileUploadShowsFilename(id);
+  }
   const el = document.getElementById(id);
-  return el instanceof HTMLInputElement ? (el.files?.length ?? 0) > 0 : false;
+  if (el instanceof HTMLInputElement && (el.files?.length ?? 0) > 0) return true;
+  return greenhouseFileUploadShowsFilename(id);
 }
 
 /** True when a react-select has a chosen value (single or multi). */

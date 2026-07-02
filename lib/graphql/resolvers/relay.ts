@@ -3,6 +3,7 @@ import { ObjectId } from "mongodb";
 import type { Document, WithId } from "mongodb";
 import { collections } from "@/lib/db";
 import { buildApplicationQaPrompt, loadQaMasterPrompt } from "@/lib/applicationQa";
+import { normalizeProfileDetail } from "@/lib/profileJson";
 import type { GraphQLContext } from "../context";
 import { requireAuth } from "../middleware";
 import { badRequest, forbidden, notFound } from "../errors";
@@ -67,11 +68,27 @@ export const relayMutationResolvers = {
             ? job.jd
             : "";
 
+      let profileDetail: Omit<ReturnType<typeof normalizeProfileDetail>, "link"> | null = null;
+      const profileId = application.associatedProfile;
+      if (profileId instanceof ObjectId || (typeof profileId === "string" && ObjectId.isValid(profileId))) {
+        const profile = await ctx.db.collection(collections.profiles).findOne({
+          _id: profileId instanceof ObjectId ? profileId : new ObjectId(profileId),
+        });
+        if (profile) {
+          const { link: _omit, ...normalized } = normalizeProfileDetail(profile.detail, profile.detailLink);
+          const hasValue = Object.values(normalized).some(
+            (v) => v != null && String(v).trim() !== ""
+          );
+          profileDetail = hasValue ? normalized : null;
+        }
+      }
+
       const prompt = buildApplicationQaPrompt({
         company,
         title,
         description,
         resume: application.resume ?? null,
+        profileDetail,
         questions,
       });
 

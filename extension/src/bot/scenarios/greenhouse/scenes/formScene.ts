@@ -1,3 +1,4 @@
+import { sleep } from "@/bot/util";
 import { buildQuestionsPayload } from "../../../answers";
 import { requestAnswers } from "../../../contentRequests";
 import { loadPageAnswers, loadPageConfig, mergePageAnswers } from "../../../pageSession";
@@ -18,8 +19,12 @@ export class GreenhouseFormScene implements BotSceneHandler {
 
     let answers = { ...loadPageAnswers() };
 
-    const fields = await extractForm();
-    console.log("[bot] extracted form fields", fields);
+    const fields = await extractForm({ loadSelectOptions: true, onlyInvalid: true });
+    if (fields.length === 0) {
+      console.log("[bot] no invalid fields to fill");
+      return;
+    }
+    console.log("[bot] invalid fields to fill", fields);
 
     const questionFields = fields.filter(
       (f) => f.source === "question" && answers[f.id] == null
@@ -35,7 +40,10 @@ export class GreenhouseFormScene implements BotSceneHandler {
 
   /** Ready to submit only when required fields exist and are filled in the DOM. */
   async validate(): Promise<boolean> {
-    const fields = await extractForm();
+    const delay = this.validateDelayMs ?? 0;
+    if (delay > 0) await sleep(delay);
+
+    const fields = await extractForm({ loadSelectOptions: false });
     if (fields.length === 0) {
       console.log("[bot] form not ready — no required fields extracted yet");
       return false;

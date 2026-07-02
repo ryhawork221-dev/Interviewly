@@ -10,6 +10,8 @@ export const GREENHOUSE_PROFILE_FIELD_IDS = new Set([
   "email",
   "phone",
   "country",
+  "candidate-location",
+  "preferred_name",
 ]);
 
 export function isProfileFieldId(id: string): boolean {
@@ -27,6 +29,14 @@ function phoneCountry(profile: BotProfileDetail): string {
   return "United States";
 }
 
+/** Search text for Greenhouse location combobox (async react-select). */
+function locationSearch(profile: BotProfileDetail): string {
+  const city = profile.city?.trim() ?? "";
+  const state = profile.state?.trim() ?? "";
+  if (city && state) return `${city}, ${state}`;
+  return city || state;
+}
+
 /**
  * Build fill values keyed by Greenhouse form field id.
  * Profile detail keys (firstName, …) do not match form ids (first_name, …).
@@ -34,12 +44,15 @@ function phoneCountry(profile: BotProfileDetail): string {
 export function buildProfileFormValues(profile: BotProfileDetail): Record<string, string> {
   const values: Record<string, string> = {};
 
-  if (profile.firstName?.trim()) values.first_name = profile.firstName.trim();
+  if (profile.firstName?.trim()) values.first_name = values.preferred_name = profile.firstName.trim();
   if (profile.lastName?.trim()) values.last_name = profile.lastName.trim();
   if (profile.email?.trim()) values.email = profile.email.trim();
   if (profile.phone?.trim()) values.phone = profile.phone.trim();
 
   values.country = phoneCountry(profile);
+
+  const location = locationSearch(profile);
+  if (location) values["candidate-location"] = location;
 
   return values;
 }

@@ -22,6 +22,16 @@ function isSuccessPage(): boolean {
   );
 }
 
+/** Job removed / posting no longer available (Greenhouse 404 or explicit closed copy). */
+function isClosedPage(): boolean {
+  const text = bodyText();
+  return (
+    /no longer accepting applications|this (job|posting) is closed|position (has been )?closed/i.test(text) ||
+    /sorry,\s*but we can['']?t find that page/i.test(text) ||
+    /can['']?t find that page/i.test(text)
+  );
+}
+
 export function detectScene(): Scene {
   if (looksUnreachable()) {
     return DEFAULT_SCENES.unreachable;
@@ -31,10 +41,8 @@ export function detectScene(): Scene {
     return DEFAULT_SCENES.success;
   }
 
-  const text = bodyText();
-
-  // Job closed / no longer accepting applications.
-  if (/no longer accepting applications|this (job|posting) is closed|position (has been )?closed/i.test(text)) {
+  // Job closed / posting removed.
+  if (isClosedPage()) {
     return DEFAULT_SCENES.closed;
   }
 

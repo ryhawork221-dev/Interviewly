@@ -7,21 +7,62 @@ import { loadPageResume } from "../../pageSession";
 import {
   attachResumeFile,
   checkBox,
+  checkCheckboxGroup,
   checkboxChecked,
   extractReactSelectOptions,
   fileInputHasValue,
   fillNativeInput,
-  fillReactSelect,
+  fillReactSelectField,
   getForm,
   isRequired,
+  isSearchableReactSelect,
   labelFor,
   nativeInputHasValue,
   reactSelectHasValue,
+  resumeFieldInForm,
 } from "./dom";
 import { buildProfileFormValues, isProfileFieldId } from "./profileMap";
 
+function checkboxGroupLabel(fieldset: HTMLFieldSetElement): string {
+  const text = fieldset.querySelector("legend")?.textContent ?? "";
+  return text.replace(/\*/g, "").trim();
+}
+
+function checkboxOptionLabel(input: HTMLInputElement): string {
+  const text = input.closest(".checkbox__wrapper")?.querySelector("label")?.textContent ?? "";
+  return text.trim();
+}
+
+function groupedCheckboxFieldset(input: HTMLInputElement): HTMLFieldSetElement | null {
+  const fieldset = input.closest("fieldset.checkbox");
+  if (!(fieldset instanceof HTMLFieldSetElement)) return null;
+  const options = fieldset.querySelectorAll<HTMLInputElement>("input[type='checkbox']:not([disabled])");
+  return fieldset.id && options.length > 1 ? fieldset : null;
+}
+
+/** True when the field currently holds a value in the DOM (read-only check). */
+export function isFieldFilled(field: BotFormField): boolean {
+  switch (field.type) {
+    case "checkbox":
+      return checkboxChecked(field.id);
+    case "file":
+      return fileInputHasValue(field.id);
+    case "select":
+      return reactSelectHasValue(field.id);
+    case "multiselect":
+      return checkboxChecked(field.id);
+    default:
+      return nativeInputHasValue(field.id);
+  }
+}
+
 /** Extract ONLY required fields, classified as profile vs question. */
-export async function extractForm(): Promise<BotFormField[]> {
+export async function extractForm(options: {
+  loadSelectOptions?: boolean;
+  onlyInvalid?: boolean;
+} = {}): Promise<BotFormField[]> {
+  const loadSelectOptions = options.loadSelectOptions !== false;
+  const onlyInvalid = options.onlyInvalid === true;
   const form = getForm();
   if (!form) return [];
   const fields: BotFormField[] = [];
@@ -31,6 +72,7 @@ export async function extractForm(): Promise<BotFormField[]> {
     .forEach((el) => {
       const id = el.id;
       if (!id || !isRequired(el, id)) return;
+      if (onlyInvalid && nativeInputHasValue(id)) return;
       const label = labelFor(id);
       const source = isProfileFieldId(id) ? "profile" : "question";
       fields.push({
@@ -46,21 +88,49 @@ export async function extractForm(): Promise<BotFormField[]> {
   for (const el of comboboxes) {
     const id = el.id;
     if (!id || !isRequired(el, id)) continue;
-    const options = await extractReactSelectOptions(id);
+    if (onlyInvalid && reactSelectHasValue(id)) continue;
+    let selectOptions: string[] | undefined;
+    if (loadSelectOptions && !isSearchableReactSelect(id)) {
+      const options = await extractReactSelectOptions(id);
+      selectOptions = options.length > 0 ? options : undefined;
+    }
     fields.push({
       id,
       label: labelFor(id),
       type: "select",
       required: true,
       source: isProfileFieldId(id) ? "profile" : "question",
-      options: options.length > 0 ? options : undefined,
+      options: selectOptions,
     });
   }
+
+  form.querySelectorAll<HTMLFieldSetElement>("fieldset.checkbox[aria-required='true']").forEach((fieldset) => {
+    const id = fieldset.id;
+    if (!id) return;
+    if (onlyInvalid && checkboxChecked(id)) return;
+
+    const inputs = Array.from(
+      fieldset.querySelectorAll<HTMLInputElement>("input[type='checkbox']:not([disabled])")
+    );
+    if (inputs.length <= 1) return;
+
+    const options = inputs.map(checkboxOptionLabel).filter(Boolean);
+    fields.push({
+      id,
+      label: checkboxGroupLabel(fieldset) || inputs[0]?.getAttribute("description") || "Checkbox question",
+      type: "multiselect",
+      required: true,
+      source: isProfileFieldId(id) ? "profile" : "question",
+      options: options.length > 0 ? options : undefined,
+    });
+  });
 
   form
     .querySelectorAll<HTMLInputElement>("input[type='checkbox'][required]:not([disabled])")
     .forEach((el) => {
+      if (groupedCheckboxFieldset(el)) return;
       if (!el.id) return;
+      if (onlyInvalid && checkboxChecked(el.id)) return;
       fields.push({
         id: el.id,
         label: labelFor(el.id) || "Consent",
@@ -70,9 +140,10 @@ export async function extractForm(): Promise<BotFormField[]> {
       });
     });
 
-  const resume = form.querySelector<HTMLInputElement>("input#resume[type='file']");
-  if (resume) {
-    fields.push({ id: "resume", label: "Resume/CV", type: "file", required: true, source: "profile" });
+  if (resumeFieldInForm(form)) {
+    if (!onlyInvalid || !fileInputHasValue("resume")) {
+      fields.push({ id: "resume", label: "Resume/CV", type: "file", required: true, source: "profile" });
+    }
   }
 
   return fields;
@@ -107,6 +178,13 @@ export async function fillForm(
         continue;
       }
 
+      if (field.type === "multiselect") {
+        const answer = field.source === "profile" ? profileValues[field.id] : answers[field.id];
+        if (answer && checkCheckboxGroup(field.id, answer)) filled.push(field.id);
+        else if (field.required) missingRequired.push(field.id);
+        continue;
+      }
+
       if (field.type === "file") {
         const resume = loadPageResume();
         if (resume?.dataBase64 && attachResumeFile(resume.dataBase64, resume.filename ?? "resume.pdf")) {
@@ -117,7 +195,8 @@ export async function fillForm(
 
       if (field.type === "select") {
         const str = fieldValue(field, profileValues, answers);
-        if (str && (await fillReactSelect(field.id, str))) filled.push(field.id);
+        const ok = str && (await fillReactSelectField(field.id, str));
+        if (ok) filled.push(field.id);
         else if (field.required) missingRequired.push(field.id);
         continue;
       }
@@ -132,21 +211,6 @@ export async function fillForm(
   }
 
   return { filled, missingRequired, valid: missingRequired.length === 0 };
-}
-
-/** True when the field currently holds a value in the DOM (read-only check). */
-function isFieldFilled(field: BotFormField): boolean {
-  switch (field.type) {
-    case "checkbox":
-      return checkboxChecked(field.id);
-    case "file":
-      return fileInputHasValue(field.id);
-    case "select":
-    case "multiselect":
-      return reactSelectHasValue(field.id);
-    default:
-      return nativeInputHasValue(field.id);
-  }
 }
 
 /**

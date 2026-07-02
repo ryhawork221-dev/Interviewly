@@ -12,7 +12,7 @@ const CODE_PATTERNS = [
   /\b([A-Za-z0-9]{8})\b/,
 ];
 
-const SEARCH_WINDOW_MS = 30_000;
+const SEARCH_WINDOW_MS = 5_000;
 
 function decodeBase64Url(data: string): string {
   const normalized = data.replace(/-/g, "+").replace(/_/g, "/");
