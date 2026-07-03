@@ -1,5 +1,6 @@
 import { DEFAULT_SCENES, type BotProfileDetail, type Scene } from "../types";
 import { isStopped } from "../pageSession";
+import { sleep } from "../util";
 
 /**
  * One actionable page state (form, welcome, review, …). Each scene implements
@@ -29,6 +30,8 @@ export async function runScene(handler: BotSceneHandler): Promise<void> {
   let retry = 0;
 
   while (!isStopped()) {
+    const delay = handler.validateDelayMs ?? 0;
+    if (delay > 0) await sleep(delay);
     if (await handler.validate()) {
       await handler.next();
       return;

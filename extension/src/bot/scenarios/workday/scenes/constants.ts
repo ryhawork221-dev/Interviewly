@@ -4,6 +4,7 @@ export const WORKDAY_SCENES = {
   signInSocial: "signInSocial",
   signIn: "signIn",
   uploadResume: "uploadResume",
+  myInformation: "myInformation",
 } as const;
 
 /** Static password for Workday account creation / sign-in. */

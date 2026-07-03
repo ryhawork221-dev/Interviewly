@@ -1,6 +1,7 @@
 import { DEFAULT_SCENES, type Scene } from "../../types";
 import { looksUnreachable } from "../base";
 import { hasCreateAccountForm, hasSignInForm, hasSignInSocialPage, hasAlreadyAppliedPage, hasUploadResumePage } from "./dom";
+import { hasMyInformationPage } from "./myInfoForm";
 import { isWorkdayAccountCreated } from "./session";
 import { WORKDAY_SCENES } from "./scenes/constants";
 
@@ -10,6 +11,7 @@ export function detectScene(): Scene {
   const signInForm = hasSignInForm();
   const signInSocial = hasSignInSocialPage();
   const uploadResumePage = hasUploadResumePage();
+  const myInformationPage = hasMyInformationPage();
   const alreadyApplied = hasAlreadyAppliedPage();
 
   console.log("[bot] workday detectScene", {
@@ -19,6 +21,7 @@ export function detectScene(): Scene {
     signInForm,
     signInSocial,
     uploadResumePage,
+    myInformationPage,
     alreadyApplied,
   });
 
@@ -55,6 +58,11 @@ export function detectScene(): Scene {
   if (uploadResumePage) {
     console.log("[bot] workday detectScene → uploadResume");
     return WORKDAY_SCENES.uploadResume;
+  }
+
+  if (myInformationPage) {
+    console.log("[bot] workday detectScene → myInformation");
+    return WORKDAY_SCENES.myInformation;
   }
 
   console.log("[bot] workday detectScene → unknown");

@@ -10,8 +10,10 @@ function inputByAutomationId(id: string): HTMLInputElement | null {
 }
 
 /** Set a native input value so React's onChange fires. */
-export function setNativeValue(el: HTMLInputElement, value: string): void {
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+export function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+  const proto =
+    el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
   setter?.call(el, value);
   el.dispatchEvent(new Event("input", { bubbles: true }));
   el.dispatchEvent(new Event("change", { bubbles: true }));
@@ -24,6 +26,48 @@ export function fillAutomationInput(id: string, value: string): boolean {
   setNativeValue(el, value);
   el.blur();
   return el.value.trim().length > 0;
+}
+
+export function fillInputById(id: string, value: string): boolean {
+  const el = document.getElementById(id);
+  if (!(el instanceof HTMLInputElement) && !(el instanceof HTMLTextAreaElement)) return false;
+  el.focus();
+  setNativeValue(el, value);
+  el.blur();
+  return (el.value.trim().length ?? 0) > 0;
+}
+
+export function inputByIdHasValue(id: string): boolean {
+  const el = document.getElementById(id);
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+    return el.value.trim().length > 0;
+  }
+  return false;
+}
+
+export function selectRadioByNameValue(name: string, value: string): boolean {
+  const input = document.querySelector<HTMLInputElement>(
+    `input[name="${name}"][type="radio"][value="${value}"]`
+  );
+  if (!input) return false;
+  if (!input.checked) input.click();
+  return input.checked;
+}
+
+export function radioGroupSelected(name: string, value?: string): boolean {
+  const checked = document.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`);
+  if (!checked) return false;
+  if (value != null) return checked.value === value;
+  return true;
+}
+
+export function multiselectHasValue(inputId: string): boolean {
+  const input = document.getElementById(inputId);
+  const container = input?.closest('[data-automation-id="multiSelectContainer"]');
+  if (!container) return false;
+  if (container.querySelector('[data-automation-id="selectedItem"]')) return true;
+  const label = container.querySelector('[data-automation-id="promptSelectionLabel"]');
+  return (label?.textContent ?? "").trim().length > 0;
 }
 
 export function automationInputHasValue(id: string): boolean {
@@ -87,13 +131,18 @@ export function hasSignInWithEmailButton(): boolean {
   return Boolean(document.querySelector('[data-automation-id="SignInWithEmailButton"]'));
 }
 
+export function hasCreateAccountCheckbox(): boolean {
+  return Boolean(inputByAutomationId("createAccountCheckbox"));
+}
+
 export function createAccountFormValid(): boolean {
-  return (
+  const fieldsValid =
     automationInputHasValue("email") &&
     automationInputHasValue("password") &&
-    automationInputHasValue("verifyPassword") &&
-    automationCheckboxChecked("createAccountCheckbox")
-  );
+    automationInputHasValue("verifyPassword");
+  if (!fieldsValid) return false;
+  if (!hasCreateAccountCheckbox()) return true;
+  return automationCheckboxChecked("createAccountCheckbox");
 }
 
 export function signInFormValid(): boolean {

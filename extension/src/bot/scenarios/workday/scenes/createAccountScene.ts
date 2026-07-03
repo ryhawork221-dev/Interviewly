@@ -7,6 +7,7 @@ import {
   clickVisibleAuthFilter,
   createAccountFormValid,
   fillAutomationInput,
+  hasCreateAccountCheckbox,
   hasCreateAccountForm,
   hasSignInForm,
 } from "../dom";
@@ -39,7 +40,9 @@ export class WorkdayCreateAccountScene implements BotSceneHandler {
     fillAutomationInput("email", email);
     fillAutomationInput("password", WORKDAY_PASSWORD);
     fillAutomationInput("verifyPassword", WORKDAY_PASSWORD);
-    checkAutomationCheckbox("createAccountCheckbox");
+    if (hasCreateAccountCheckbox()) {
+      checkAutomationCheckbox("createAccountCheckbox");
+    }
   }
 
   async validate(): Promise<boolean> {

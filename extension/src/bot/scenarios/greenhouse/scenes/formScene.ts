@@ -1,4 +1,3 @@
-import { sleep } from "@/bot/util";
 import { buildQuestionsPayload } from "../../../answers";
 import { requestAnswers } from "../../../contentRequests";
 import { loadPageAnswers, loadPageConfig, mergePageAnswers } from "../../../pageSession";
@@ -40,9 +39,6 @@ export class GreenhouseFormScene implements BotSceneHandler {
 
   /** Ready to submit only when required fields exist and are filled in the DOM. */
   async validate(): Promise<boolean> {
-    const delay = this.validateDelayMs ?? 0;
-    if (delay > 0) await sleep(delay);
-
     const fields = await extractForm({ loadSelectOptions: false });
     if (fields.length === 0) {
       console.log("[bot] form not ready — no required fields extracted yet");

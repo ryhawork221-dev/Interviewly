@@ -5,6 +5,7 @@ import { WORKDAY_SCENES } from "./scenes/constants";
 import { workdayCreateAccountScene } from "./scenes/createAccountScene";
 import { workdaySignInScene } from "./scenes/signInScene";
 import { workdaySignInSocialScene } from "./scenes/signInSocialScene";
+import { workdayMyInformationScene } from "./scenes/myInformationScene";
 import { workdayUploadResumeScene } from "./scenes/uploadResumeScene";
 
 /**
@@ -41,6 +42,10 @@ export class WorkdayScenario extends BotScenario {
       case WORKDAY_SCENES.uploadResume:
         console.log("[bot] workday running uploadResume scene");
         await runScene(workdayUploadResumeScene);
+        break;
+      case WORKDAY_SCENES.myInformation:
+        console.log("[bot] workday running myInformation scene");
+        await runScene(workdayMyInformationScene);
         break;
       default:
         console.log("[bot] workday handleScene — no handler for scene", scene);
