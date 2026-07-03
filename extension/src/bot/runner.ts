@@ -5,41 +5,34 @@ import {
   clearStop,
   isStopped,
   loadPageConfig,
-  loadPageRunning,
   requestStop,
   savePageConfig,
-  setPageRunning,
 } from "./pageSession";
 import { selectScenario } from "./scenarios/registry";
 import { DEFAULT_SCENES, type BotStartConfig, type Scene } from "./types";
 import { sleep } from "./util";
 
 const SCENE_WAIT_MS = 2500;
-const MAX_SCENE_RETRY = 5;
+const MAX_SCENE_RETRY = 12;
 
 let runnerActive = false;
 
 export function stopBotRunner(): void {
   requestStop();
-  setPageRunning(false);
 }
 
 export function maybeResumeBotApply(): void {
-  if (!loadPageRunning() || runnerActive) return;
+  if (!loadPageConfig() || runnerActive) return;
   void startBotRunner();
 }
 
 export async function startBotRunner(): Promise<void> {
   const config = loadPageConfig();
   if (!config) return;
-  // Only one runner per page. bot.ts initializes at most once per page load
-  // (runOnce guard), so a synchronous flag is enough to reject a duplicate
-  // botStart within this context.
   if (runnerActive) return;
 
   runnerActive = true;
   clearStop();
-  setPageRunning(true);
 
   try {
     await runLoop(config);
@@ -48,7 +41,6 @@ export async function startBotRunner(): Promise<void> {
     await reportDone(config.applicationId, "error", message);
   } finally {
     runnerActive = false;
-    setPageRunning(false);
   }
 }
 
@@ -60,8 +52,12 @@ async function runLoop(config: BotStartConfig): Promise<void> {
 
   while (!isStopped()) {
     if (scene === DEFAULT_SCENES.unreachable) {
-      location.reload();
-      return;
+      if (retry === MAX_SCENE_RETRY) {
+        location.reload();
+        return;
+      } else {
+        await sleep(SCENE_WAIT_MS);
+      }
     }
     if (scene === DEFAULT_SCENES.closed) {
       await reportDone(config.applicationId, "closed");
@@ -98,6 +94,5 @@ async function runLoop(config: BotStartConfig): Promise<void> {
 /** Persist a fresh botStart config and kick off the runner. */
 export function handleBotStart(config: BotStartConfig): void {
   savePageConfig(config);
-  setPageRunning(true);
   void startBotRunner();
 }

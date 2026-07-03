@@ -2,7 +2,6 @@ import type { BotProfileDetail, BotResumeBlob, BotStartConfig } from "./types";
 
 const CONFIG_KEY = "botApply.config";
 const ANSWERS_KEY = "botApply.answers";
-const RUNNING_KEY = "botApply.running";
 const STOP_KEY = "botApply.stop";
 
 function readJson<T>(key: string): T | null {
@@ -54,22 +53,6 @@ export function mergePageAnswers(
   return next;
 }
 
-export function setPageRunning(running: boolean): void {
-  try {
-    window.sessionStorage.setItem(RUNNING_KEY, running ? "1" : "0");
-  } catch {
-    /* ignore */
-  }
-}
-
-export function loadPageRunning(): boolean {
-  try {
-    return window.sessionStorage.getItem(RUNNING_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
 /** Cooperative stop flag, stored so any context/function can read or set it. */
 export function requestStop(): void {
   try {
@@ -99,7 +82,6 @@ export function clearPageBotState(): void {
   try {
     window.sessionStorage.removeItem(CONFIG_KEY);
     window.sessionStorage.removeItem(ANSWERS_KEY);
-    window.sessionStorage.removeItem(RUNNING_KEY);
     window.sessionStorage.removeItem(STOP_KEY);
   } catch {
     /* ignore */

@@ -10,8 +10,9 @@ import {
   subscribeApplicationAnswer,
 } from "../graphql";
 import { parseBatchAnswers } from "../bot/answers";
+import { resolveBotJobOpenUrl } from "../bot/jobOpenUrl";
 import type { BotResumeBlob, BotStartConfig } from "../bot/types";
-import { injectContentScript, sendToBotScript } from "../tabsMessage";
+import { sendToBotScript } from "../tabsMessage";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -60,6 +61,33 @@ function askChatGpt(
   });
 }
 
+async function waitForTabComplete(tabId: number, timeoutMs = 60_000): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      chrome.tabs.onUpdated.removeListener(listener);
+      fn();
+    };
+
+    const timeout = setTimeout(() => {
+      finish(() => reject(new Error("Job tab load timeout")));
+    }, timeoutMs);
+
+    const listener = (id: number, info: chrome.tabs.TabChangeInfo) => {
+      if (id !== tabId || info.status !== "complete") return;
+      finish(resolve);
+    };
+
+    chrome.tabs.onUpdated.addListener(listener);
+    void chrome.tabs.get(tabId).then((tab) => {
+      if (tab.status === "complete") finish(resolve);
+    }).catch((e) => finish(() => reject(e instanceof Error ? e : new Error(String(e)))));
+  });
+}
+
 async function sendBotStart(tabId: number, config: BotStartConfig): Promise<void> {
   for (let i = 0; i < 8; i++) {
     try {
@@ -87,6 +115,7 @@ export default function BotApplySection() {
   const [error, setError] = useState("");
   const qaPathRef = useRef("");
   const jobTabIdRef = useRef<number | null>(null);
+  const botConfigRef = useRef<BotStartConfig | null>(null);
   const runningRef = useRef(false);
 
   const closeJobTab = useCallback(async () => {
@@ -139,9 +168,10 @@ export default function BotApplySection() {
     setStatus("Downloading resume PDF…");
     const resume = await fetchResumeBlob(next.applicationId, next.templateId);
 
-    setStatus(`Opening ${next.jobDetail.originalLink}…`);
+    const jobUrl = resolveBotJobOpenUrl(next.jobDetail.originalLink || next.jobDetail.link);
+    setStatus(`Opening ${jobUrl}…`);
     const tab = await chrome.tabs.create({
-      url: next.jobDetail.originalLink || next.jobDetail.link,
+      url: jobUrl,
       active: true,
     });
     const tabId = tab.id ?? null;
@@ -154,6 +184,10 @@ export default function BotApplySection() {
       profileDetail,
       resume,
     };
+    botConfigRef.current = config;
+
+    setStatus("Waiting for job tab to load…");
+    await waitForTabComplete(tabId);
 
     setStatus("Starting bot on job tab…");
     await sendBotStart(tabId, config);
@@ -257,15 +291,15 @@ export default function BotApplySection() {
     return () => chrome.runtime.onMessage.removeListener(listener);
   }, []);
 
-  // bot.js is injected on demand (no manifest content script), so after the job
-  // tab navigates (submit redirect, unreachable reload, …) we re-inject it so
-  // the autonomous runner can resume from sessionStorage.
+  // Re-start bot after SPA navigations (Workday reloads wipe the content context).
   useEffect(() => {
     const onUpdated = (tabId: number, changeInfo: chrome.tabs.TabChangeInfo) => {
       if (!runningRef.current) return;
       if (tabId !== jobTabIdRef.current) return;
       if (changeInfo.status !== "complete") return;
-      void injectContentScript(tabId, "bot.js").catch(() => {
+      const config = botConfigRef.current;
+      if (!config) return;
+      void sendBotStart(tabId, config).catch(() => {
         /* tab may be gone or not injectable */
       });
     };
