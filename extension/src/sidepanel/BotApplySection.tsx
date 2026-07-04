@@ -88,6 +88,21 @@ async function waitForTabComplete(tabId: number, timeoutMs = 60_000): Promise<vo
   });
 }
 
+async function openTabUntilLoadedAndClose(url: string, settleMs = 0): Promise<void> {
+  const tab = await chrome.tabs.create({ url, active: false });
+  if (tab.id == null) throw new Error("Failed to open verification tab");
+  try {
+    await waitForTabComplete(tab.id);
+    if (settleMs > 0) await sleep(settleMs);
+  } finally {
+    try {
+      await chrome.tabs.remove(tab.id);
+    } catch {
+      /* tab may already be closed */
+    }
+  }
+}
+
 async function sendBotStart(tabId: number, config: BotStartConfig): Promise<void> {
   for (let i = 0; i < 8; i++) {
     try {
@@ -277,6 +292,45 @@ export default function BotApplySection() {
             sendResponse({
               ok: false,
               error: e instanceof Error ? e.message : "Gmail code lookup failed",
+            })
+          );
+        return true;
+      }
+      if (msg?.action === "botRequestWorkdayVerificationLink") {
+        const email = (msg as { email?: string }).email ?? "";
+        void fetchWithAuth(
+          `/api/admin/gmail/workday-verification-link?email=${encodeURIComponent(email)}`,
+          { cache: "no-store" }
+        )
+          .then(async (res) => {
+            const data = (await res.json()) as { ok?: boolean; link?: string | null; error?: string };
+            if (!res.ok || !data.ok) {
+              sendResponse({ ok: false, error: data.error ?? "Gmail verification lookup failed" });
+              return;
+            }
+            sendResponse({ ok: true, link: data.link ?? null });
+          })
+          .catch((e) =>
+            sendResponse({
+              ok: false,
+              error: e instanceof Error ? e.message : "Gmail verification lookup failed",
+            })
+          );
+        return true;
+      }
+      if (msg?.action === "botOpenTabUntilLoadedAndClose") {
+        const url = (msg as { url?: string }).url ?? "";
+        const settleMs = (msg as { settleMs?: number }).settleMs ?? 0;
+        if (!url) {
+          sendResponse({ ok: false, error: "url is required" });
+          return true;
+        }
+        void openTabUntilLoadedAndClose(url, settleMs)
+          .then(() => sendResponse({ ok: true }))
+          .catch((e) =>
+            sendResponse({
+              ok: false,
+              error: e instanceof Error ? e.message : "Failed to open verification tab",
             })
           );
         return true;

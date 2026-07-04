@@ -1,4 +1,4 @@
-import type { BotAnswersResponse, BotGreenhouseCodeResponse } from "./types";
+import type { BotAnswersResponse, BotGreenhouseCodeResponse, BotWorkdayVerificationLinkResponse } from "./types";
 
 /**
  * Content-script -> side-panel requests. The content script never calls backend
@@ -60,4 +60,35 @@ export async function requestGreenhouseCodeOnce(
     throw new Error(res?.error ?? "Failed to fetch Greenhouse security code");
   }
   return res.code ?? null;
+}
+
+/** Single attempt to fetch a Workday account verification link via the side panel. */
+export async function requestWorkdayVerificationLinkOnce(
+  applicationId: string,
+  email: string
+): Promise<string | null> {
+  const res = await sendCoordinator<BotWorkdayVerificationLinkResponse>({
+    action: "botRequestWorkdayVerificationLink",
+    applicationId,
+    email,
+  });
+  if (!res?.ok) {
+    throw new Error(res?.error ?? "Failed to fetch Workday verification link");
+  }
+  return res.link ?? null;
+}
+
+/** Open url in a background tab, wait for load (+ optional settle), then close it. */
+export async function requestOpenTabUntilLoadedAndClose(
+  url: string,
+  settleMs = 0
+): Promise<void> {
+  const res = await sendCoordinator<{ ok: boolean; error?: string }>({
+    action: "botOpenTabUntilLoadedAndClose",
+    url,
+    settleMs,
+  });
+  if (!res?.ok) {
+    throw new Error(res?.error ?? "Failed to open and close verification tab");
+  }
 }

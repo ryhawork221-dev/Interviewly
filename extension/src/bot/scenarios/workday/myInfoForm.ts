@@ -1,6 +1,8 @@
 import type { BotProfileDetail } from "../../types";
-import { fillInputById, inputByIdHasValue, multiselectHasValue, radioGroupSelected, selectRadioByNameValue } from "./dom";
+import { fillInputById, hasVisibleApplyFlowPage, inputByIdHasValue, multiselectHasValue, radioGroupSelected, selectRadioByNameValue } from "./dom";
 import {
+  buttonSelectFilled,
+  fillSourceButtonListbox,
   fillButtonListbox,
   openMultiselect,
   pickCountryOption,
@@ -20,6 +22,7 @@ const SOURCE_INPUT_ID = "source--source";
 const PREVIOUS_WORKER_NAME = "candidateIsPreviousWorker";
 const COUNTRY_BUTTON_ID = "country--country";
 const STATE_BUTTON_ID = "address--countryRegion";
+const COUNTY_INPUT_ID = "address--regionSubdivision1";
 const PHONE_TYPE_BUTTON_ID = "phoneNumber--phoneType";
 const PHONE_CODE_INPUT_ID = "phoneNumber--countryPhoneCode";
 
@@ -27,8 +30,28 @@ function logSelectField(field: string, message: string, extra?: Record<string, u
   console.log(LOG_PREFIX, message, { field, ...extra });
 }
 
-async function fillSourceField(): Promise<boolean> {
-  const ctx: SelectLogContext = { field: "How Did You Hear About Us?", inputId: SOURCE_INPUT_ID };
+type SourceFieldKind = "listbox" | "multiselect";
+
+function getSourceFieldKind(): SourceFieldKind | null {
+  const el = document.getElementById(SOURCE_INPUT_ID);
+  if (!el) return null;
+  if (el instanceof HTMLButtonElement && el.getAttribute("aria-haspopup") === "listbox") {
+    return "listbox";
+  }
+  if (el.closest('[data-automation-id="multiSelectContainer"]')) {
+    return "multiselect";
+  }
+  return null;
+}
+
+function sourceFieldFilled(): boolean {
+  const kind = getSourceFieldKind();
+  if (kind === "listbox") return buttonSelectFilled(SOURCE_INPUT_ID, undefined, true);
+  if (kind === "multiselect") return multiselectHasValue(SOURCE_INPUT_ID);
+  return multiselectHasValue(SOURCE_INPUT_ID) || buttonSelectFilled(SOURCE_INPUT_ID, undefined, true);
+}
+
+async function fillSourceMultiselect(ctx: SelectLogContext): Promise<boolean> {
   logSelectField(ctx.field!, "fill select — start");
 
   if (multiselectHasValue(SOURCE_INPUT_ID)) {
@@ -59,8 +82,35 @@ async function fillSourceField(): Promise<boolean> {
   }
 
   const filled = multiselectHasValue(SOURCE_INPUT_ID);
-  logSelectField(ctx.field!, "fill select — done", { filled });
+  logSelectField(ctx.field!, "fill select — done", { filled, kind: "multiselect" });
   return filled;
+}
+
+async function fillSourceField(): Promise<boolean> {
+  const ctx: SelectLogContext = { field: "How Did You Hear About Us?", inputId: SOURCE_INPUT_ID };
+  const kind = getSourceFieldKind();
+
+  if (sourceFieldFilled()) {
+    logSelectField(ctx.field!, "fill select — skip: already filled", { kind });
+    return true;
+  }
+
+  if (kind === "listbox") {
+    logSelectField(ctx.field!, "fill select — listbox button", { buttonId: SOURCE_INPUT_ID });
+    const filled = await fillSourceButtonListbox(SOURCE_INPUT_ID, {
+      ...ctx,
+      buttonId: SOURCE_INPUT_ID,
+    });
+    logSelectField(ctx.field!, "fill select — done", { filled, kind: "listbox" });
+    return filled;
+  }
+
+  if (kind === "multiselect") {
+    return fillSourceMultiselect(ctx);
+  }
+
+  logSelectField(ctx.field!, "fill select — fail: source field not found");
+  return false;
 }
 
 async function fillCountryPhoneCode(): Promise<boolean> {
@@ -95,7 +145,7 @@ function normalizePhone(phone: string): string {
 }
 
 export function hasMyInformationPage(): boolean {
-  return Boolean(document.querySelector('[data-automation-id="applyFlowMyInfoPage"]'));
+  return hasVisibleApplyFlowPage("applyFlowMyInfoPage");
 }
 
 export async function fillMyInformationForm(profile: BotProfileDetail): Promise<void> {
@@ -134,6 +184,8 @@ export async function fillMyInformationForm(profile: BotProfileDetail): Promise<
 
   if (profile.zipCode?.trim()) fillInputById("address--postalCode", profile.zipCode.trim());
 
+  if (profile.county?.trim()) fillInputById(COUNTY_INPUT_ID, profile.county.trim());
+
   {
     const ctx: SelectLogContext = { field: "Phone Device Type", buttonId: PHONE_TYPE_BUTTON_ID };
     logSelectField(ctx.field!, "fill select — start");
@@ -157,23 +209,63 @@ function buttonFilled(buttonId: string): boolean {
   return text.length > 0 && !/^select one$/i.test(text);
 }
 
-export function myInformationFormValid(): boolean {
-  const checks: Record<string, boolean> = {
-    source: multiselectHasValue(SOURCE_INPUT_ID),
-    previousWorker: radioGroupSelected(PREVIOUS_WORKER_NAME),
-    country: buttonFilled(COUNTRY_BUTTON_ID),
-    firstName: inputByIdHasValue("name--legalName--firstName"),
-    lastName: inputByIdHasValue("name--legalName--lastName"),
-    addressLine1: inputByIdHasValue("address--addressLine1"),
-    city: inputByIdHasValue("address--city"),
-    state: buttonFilled(STATE_BUTTON_ID),
-    postalCode: inputByIdHasValue("address--postalCode"),
-    phoneType: buttonFilled(PHONE_TYPE_BUTTON_ID),
-    phoneCode: multiselectHasValue(PHONE_CODE_INPUT_ID),
-    phoneNumber: inputByIdHasValue("phoneNumber--phoneNumber"),
-  };
+function myInfoPageRoot(): Element | null {
+  return document.querySelector('[data-automation-id="applyFlowMyInfoPage"]');
+}
 
-  const valid = Object.values(checks).every(Boolean);
+function fieldExists(id: string): boolean {
+  return Boolean(document.getElementById(id));
+}
+
+function radioGroupExists(name: string): boolean {
+  const root = myInfoPageRoot();
+  return Boolean(root?.querySelector(`input[name="${name}"]`));
+}
+
+export function myInformationFormValid(): boolean {
+  const checks: Record<string, boolean> = {};
+
+  if (getSourceFieldKind()) {
+    checks.source = sourceFieldFilled();
+  }
+  if (radioGroupExists(PREVIOUS_WORKER_NAME)) {
+    checks.previousWorker = radioGroupSelected(PREVIOUS_WORKER_NAME);
+  }
+  if (fieldExists(COUNTRY_BUTTON_ID)) {
+    checks.country = buttonFilled(COUNTRY_BUTTON_ID);
+  }
+  if (fieldExists("name--legalName--firstName")) {
+    checks.firstName = inputByIdHasValue("name--legalName--firstName");
+  }
+  if (fieldExists("name--legalName--lastName")) {
+    checks.lastName = inputByIdHasValue("name--legalName--lastName");
+  }
+  if (fieldExists("address--addressLine1")) {
+    checks.addressLine1 = inputByIdHasValue("address--addressLine1");
+  }
+  if (fieldExists("address--city")) {
+    checks.city = inputByIdHasValue("address--city");
+  }
+  if (fieldExists(STATE_BUTTON_ID)) {
+    checks.state = buttonFilled(STATE_BUTTON_ID);
+  }
+  if (fieldExists("address--postalCode")) {
+    checks.postalCode = inputByIdHasValue("address--postalCode");
+  }
+  if (fieldExists(COUNTY_INPUT_ID)) {
+    checks.county = inputByIdHasValue(COUNTY_INPUT_ID);
+  }
+  if (fieldExists(PHONE_TYPE_BUTTON_ID)) {
+    checks.phoneType = buttonFilled(PHONE_TYPE_BUTTON_ID);
+  }
+  if (fieldExists(PHONE_CODE_INPUT_ID)) {
+    checks.phoneCode = multiselectHasValue(PHONE_CODE_INPUT_ID);
+  }
+  if (fieldExists("phoneNumber--phoneNumber")) {
+    checks.phoneNumber = inputByIdHasValue("phoneNumber--phoneNumber");
+  }
+
+  const valid = Object.keys(checks).length > 0 && Object.values(checks).every(Boolean);
   const missing = Object.entries(checks)
     .filter(([, ok]) => !ok)
     .map(([key]) => key);

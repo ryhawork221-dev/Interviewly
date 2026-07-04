@@ -1,9 +1,10 @@
-import { sleep } from "./dom";
+import { setNativeValue, sleep } from "./dom";
 
 const MENU_POLL_MS = 100;
 const MENU_TIMEOUT_MS = 8000;
 const SECOND_STEP_INITIAL_WAIT_MS = 1200;
 const SECOND_STEP_TIMEOUT_MS = 6000;
+const MAX_EXTRACTED_OPTIONS = 50;
 const LOG_PREFIX = "[bot] workday select";
 
 export type SelectLogContext = {
@@ -27,7 +28,46 @@ function isVisible(el: Element): boolean {
 }
 
 function optionText(el: HTMLElement): string {
+  const label = el.getAttribute("data-automation-label");
+  if (label?.trim()) return label.trim();
+
+  const prompt = el.querySelector('[data-automation-id="promptOption"]');
+  if (prompt instanceof HTMLElement) {
+    const promptLabel = prompt.getAttribute("data-automation-label");
+    if (promptLabel?.trim()) return promptLabel.trim();
+    return (prompt.textContent ?? "").trim();
+  }
+
+  if (el.matches('li[role="option"]')) {
+    const child = el.querySelector(":scope > div");
+    if (child) return (child.textContent ?? "").trim();
+  }
+
   return (el.textContent ?? "").trim();
+}
+
+function capExtractedOptions(options: string[]): string[] {
+  return options.length > MAX_EXTRACTED_OPTIONS ? options.slice(0, MAX_EXTRACTED_OPTIONS) : options;
+}
+
+async function closeOpenMenus(): Promise<void> {
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await sleep(200);
+}
+
+function isAssociatedMenuVisible(menu: Element): boolean {
+  if (!isVisible(menu)) return false;
+
+  const activeList = menu.querySelector('[data-automation-id="activeListContainer"]');
+  if (activeList instanceof HTMLElement) {
+    const rect = activeList.getBoundingClientRect();
+    if (rect.height > 0 && rect.width > 0) return true;
+  }
+
+  const portalListbox = menu.querySelector('ul[role="listbox"]');
+  if (portalListbox instanceof HTMLElement && isVisible(portalListbox)) return true;
+
+  return getMenuOptionElements(menu).length > 0;
 }
 
 /** Skip placeholder / disabled listbox rows (e.g. "Select One"). */
@@ -39,19 +79,37 @@ export function isSelectableOption(el: HTMLElement): boolean {
 }
 
 export function getMenuOptionElements(menu: Element): HTMLElement[] {
-  const seen = new Set<HTMLElement>();
-  const selectors = [
-    '[data-automation-id="promptOption"]',
-    '[data-automation-id="menuItem"] [role="option"]',
-    'ul[role="listbox"] > li[role="option"]',
-    '[role="option"]',
-  ];
-  for (const selector of selectors) {
-    for (const el of menu.querySelectorAll<HTMLElement>(selector)) {
-      if (isSelectableOption(el)) seen.add(el);
-    }
+  const texts = new Set<string>();
+  const result: HTMLElement[] = [];
+
+  const add = (el: HTMLElement) => {
+    if (!isSelectableOption(el)) return;
+    const text = optionText(el);
+    if (!text || texts.has(text)) return;
+    texts.add(text);
+    result.push(el);
+  };
+
+  for (const el of menu.querySelectorAll<HTMLElement>('[data-automation-id="promptOption"]')) {
+    add(el);
   }
-  return [...seen];
+  if (result.length > 0) return result;
+
+  for (const el of menu.querySelectorAll<HTMLElement>('ul[role="listbox"] > li[role="option"]')) {
+    add(el);
+  }
+  if (result.length > 0) return result;
+
+  for (const el of menu.querySelectorAll<HTMLElement>('[data-automation-id="menuItem"][role="option"]')) {
+    const prompt = el.querySelector<HTMLElement>('[data-automation-id="promptOption"]');
+    add(prompt ?? el);
+  }
+  if (result.length > 0) return result;
+
+  for (const el of menu.querySelectorAll<HTMLElement>('[role="option"]')) {
+    add(el);
+  }
+  return result;
 }
 
 export function getMenuOptionTexts(menu: Element): string[] {
@@ -60,8 +118,11 @@ export function getMenuOptionTexts(menu: Element): string[] {
     .filter(Boolean);
 }
 
-function findAssociatedMenuElement(widgetId: string): Element | null {
-  return document.querySelector(`[data-associated-widget="${widgetId}"]`);
+function findAssociatedMenuElement(widgetId: string, requireVisible = false): Element | null {
+  const menu = document.querySelector(`[data-associated-widget="${widgetId}"]`);
+  if (!menu) return null;
+  if (requireVisible && !isAssociatedMenuVisible(menu)) return null;
+  return menu;
 }
 
 /**
@@ -107,7 +168,7 @@ export async function waitForAssociatedMenu(
   let polls = 0;
   while (Date.now() < deadline) {
     polls++;
-    const menu = findAssociatedMenuElement(widgetId);
+    const menu = findAssociatedMenuElement(widgetId, true);
     const optionCount = menu ? getMenuOptionElements(menu).length : 0;
     if (menu && optionCount > 0) {
       const options = getMenuOptionTexts(menu);
@@ -130,7 +191,7 @@ export async function waitForAssociatedMenu(
     await sleep(MENU_POLL_MS);
   }
 
-  const menu = findAssociatedMenuElement(widgetId);
+  const menu = findAssociatedMenuElement(widgetId, true);
   const optionCount = menu ? getMenuOptionElements(menu).length : 0;
   logSelect("waitForAssociatedMenu — timeout", logCtx, {
     polls,
@@ -178,8 +239,8 @@ export function isAssociatedMenuOpen(
   ctx?: SelectLogContext,
   quiet = false
 ): boolean {
-  const menu = findAssociatedMenuElement(widgetId);
-  const open = Boolean(menu && isVisible(menu) && getMenuOptionElements(menu).length > 0);
+  const menu = findAssociatedMenuElement(widgetId, true);
+  const open = Boolean(menu && getMenuOptionElements(menu).length > 0);
   if (!quiet) {
     logSelect("isAssociatedMenuOpen", { ...ctx, widgetId }, {
       open,
@@ -305,12 +366,27 @@ export async function pickFromAssociatedMenu(
   return true;
 }
 
+function multiselectContainerForInput(inputId: string): Element | null {
+  const input = document.getElementById(inputId);
+  return (
+    input?.closest(
+      '[data-automation-id="multiSelectContainer"], [data-automation-id="responsiveMonikerPrompt"]'
+    ) ?? null
+  );
+}
+function multiselectSearchEnabled(container: Element): boolean {
+  if (container.querySelector('[data-automation-hiddensearch="true"]')) return false;
+  const input = container.querySelector("input");
+  if (input instanceof HTMLInputElement && input.readOnly) return false;
+  return true;
+}
+
 export async function openMultiselect(inputId: string, ctx?: SelectLogContext): Promise<string | null> {
   const logCtx = { ...ctx, inputId };
   logSelect("openMultiselect — start", logCtx);
 
   const input = document.getElementById(inputId);
-  const container = input?.closest('[data-automation-id="multiSelectContainer"]');
+  const container = multiselectContainerForInput(inputId);
   const widgetId = container?.id ?? null;
 
   if (!container || !widgetId) {
@@ -321,14 +397,21 @@ export async function openMultiselect(inputId: string, ctx?: SelectLogContext): 
     return null;
   }
 
+  container.scrollIntoView({ block: "center", inline: "nearest" });
+  await closeOpenMenus();
+
   const alreadyFilled = Boolean(container.querySelector('[data-automation-id="selectedItem"]'));
+  const searchBtn = container.querySelector<HTMLElement>('[data-automation-id="promptSearchButton"]');
+  const promptIcon = container.querySelector<HTMLElement>('[data-automation-id="promptIcon"]');
   logSelect("openMultiselect — opening", { ...logCtx, widgetId }, {
     alreadyFilled,
-    hasSearchButton: Boolean(container.querySelector('[data-automation-id="promptSearchButton"]')),
+    hasSearchButton: Boolean(searchBtn),
+    hasPromptIcon: Boolean(promptIcon),
+    searchEnabled: multiselectSearchEnabled(container),
   });
 
-  const searchBtn = container.querySelector<HTMLElement>('[data-automation-id="promptSearchButton"]');
   if (searchBtn) searchBtn.click();
+  else if (promptIcon) promptIcon.click();
   else input?.click();
 
   await sleep(300);
@@ -337,16 +420,101 @@ export async function openMultiselect(inputId: string, ctx?: SelectLogContext): 
   return widgetId;
 }
 
-export function buttonSelectFilled(buttonId: string, ctx?: SelectLogContext): boolean {
+export function buttonSelectFilled(buttonId: string, ctx?: SelectLogContext, quiet = false): boolean {
   const btn = document.getElementById(buttonId);
   if (!(btn instanceof HTMLButtonElement)) {
-    logSelect("buttonSelectFilled — button not found", { ...ctx, buttonId });
+    if (!quiet) logSelect("buttonSelectFilled — button not found", { ...ctx, buttonId });
     return false;
   }
   const text = (btn.textContent ?? "").trim();
   const filled = text.length > 0 && !/^select one$/i.test(text);
-  logSelect("buttonSelectFilled", { ...ctx, buttonId }, { text, filled });
+  if (!quiet) logSelect("buttonSelectFilled", { ...ctx, buttonId }, { text, filled });
   return filled;
+}
+
+/** Open a button listbox, read options, then close with Escape. */
+export async function extractButtonListboxOptions(
+  buttonId: string,
+  ctx?: SelectLogContext
+): Promise<string[]> {
+  const logCtx = { ...ctx, buttonId };
+  const btn = document.getElementById(buttonId);
+  if (!(btn instanceof HTMLButtonElement)) return [];
+
+  await closeOpenMenus();
+
+  logSelect("extractButtonListboxOptions — opening", logCtx, {
+    currentText: (btn.textContent ?? "").trim(),
+  });
+  btn.scrollIntoView({ block: "center", inline: "nearest" });
+  btn.click();
+  await sleep(400);
+
+  let menu = await waitForVisibleListbox(logCtx);
+  if (!menu) {
+    btn.click();
+    await sleep(400);
+    menu = await waitForVisibleListbox(logCtx);
+  }
+  if (!menu) return [];
+
+  const options = capExtractedOptions(getMenuOptionTexts(menu));
+  logSelect("extractButtonListboxOptions — done", logCtx, {
+    optionCount: options.length,
+    options: options.slice(0, 20),
+    optionsTruncated: options.length > 20,
+  });
+
+  await closeOpenMenus();
+  return options;
+}
+
+function multiselectSelectedLabels(inputId: string): string[] {
+  const container = multiselectContainerForInput(inputId);
+  const pills = container?.querySelectorAll<HTMLElement>('[data-automation-id="promptOption"]');
+  return [...(pills ?? [])].map((el) => optionText(el)).filter(Boolean);
+}
+
+/** Open multiselect, optionally search for lazy-loaded options, read menu, close. */
+export async function extractMultiselectOptions(
+  inputId: string,
+  ctx?: SelectLogContext,
+  searchSeed = "a"
+): Promise<string[]> {
+  const logCtx = { ...ctx, inputId };
+  const container = multiselectContainerForInput(inputId);
+
+  const selected = multiselectSelectedLabels(inputId);
+  if (selected.length > 0) {
+    logSelect("extractMultiselectOptions — already selected", logCtx, { selected });
+    return selected;
+  }
+
+  const widgetId = await openMultiselect(inputId, logCtx);
+  if (!widgetId) return [];
+
+  const canSearch = container ? multiselectSearchEnabled(container) : false;
+  const input = document.getElementById(inputId);
+  if (canSearch && input instanceof HTMLInputElement && searchSeed) {
+    input.focus();
+    setNativeValue(input, searchSeed);
+    await sleep(600);
+  } else {
+    await sleep(400);
+  }
+
+  const menu = await waitForAssociatedMenu(widgetId, logCtx);
+  const options = capExtractedOptions(menu ? getMenuOptionTexts(menu) : []);
+
+  logSelect("extractMultiselectOptions — done", logCtx, {
+    canSearch,
+    optionCount: options.length,
+    options: options.slice(0, 20),
+    optionsTruncated: options.length > 20,
+  });
+
+  await closeOpenMenus();
+  return options;
 }
 
 export async function fillButtonListbox(
@@ -396,6 +564,82 @@ export async function fillButtonListbox(
 
   const filled = buttonSelectFilled(buttonId, logCtx);
   logSelect("fillButtonListbox — done", logCtx, { clicked, filled });
+  return filled;
+}
+
+async function pickFromVisibleListbox(
+  picker: (options: string[]) => string,
+  exactOnly: boolean,
+  ctx?: SelectLogContext
+): Promise<boolean> {
+  const menu = await waitForVisibleListbox(ctx);
+  if (!menu) return false;
+
+  const el = pickMenuOptionElement(menu, picker, exactOnly, ctx);
+  if (!el) return false;
+
+  const clicked = optionText(el);
+  logSelect("pickFromVisibleListbox — clicking option", ctx, { clicked });
+  el.click();
+  await sleep(250);
+  return true;
+}
+
+/** Source field as aria-haspopup="listbox" button (single- or two-step). */
+export async function fillSourceButtonListbox(
+  buttonId: string,
+  ctx?: SelectLogContext
+): Promise<boolean> {
+  const logCtx = { ...ctx, buttonId, field: ctx?.field ?? "How Did You Hear About Us?" };
+  logSelect("fillSourceButtonListbox — start", logCtx);
+
+  if (buttonSelectFilled(buttonId, logCtx, true)) {
+    logSelect("fillSourceButtonListbox — skip: already filled", logCtx);
+    return true;
+  }
+
+  const btn = document.getElementById(buttonId);
+  if (!(btn instanceof HTMLButtonElement)) {
+    logSelect("fillSourceButtonListbox — fail: button not found", logCtx);
+    return false;
+  }
+
+  btn.click();
+  await sleep(300);
+  if (!(await pickFromVisibleListbox(pickSourceFirstStep, false, logCtx))) {
+    logSelect("fillSourceButtonListbox — fail: first step pick failed", logCtx);
+    return false;
+  }
+
+  if (buttonSelectFilled(buttonId, logCtx, true)) {
+    logSelect("fillSourceButtonListbox — done after first step", logCtx);
+    return true;
+  }
+
+  logSelect("fillSourceButtonListbox — waiting for second step", logCtx, {
+    waitMs: SECOND_STEP_INITIAL_WAIT_MS,
+  });
+  await sleep(SECOND_STEP_INITIAL_WAIT_MS);
+
+  let secondMenu = await waitForVisibleListbox(logCtx);
+  if (!secondMenu) {
+    btn.click();
+    await sleep(300);
+    secondMenu = await waitForVisibleListbox(logCtx);
+  }
+
+  if (secondMenu) {
+    logSelect("fillSourceButtonListbox — second step menu open", logCtx);
+    if (!(await pickFromVisibleListbox(pickSourceSecondStep, false, logCtx))) {
+      logSelect("fillSourceButtonListbox — fail: second step pick failed", logCtx);
+      return false;
+    }
+  } else {
+    logSelect("fillSourceButtonListbox — single step (no second menu appeared)", logCtx);
+  }
+
+  const filled = buttonSelectFilled(buttonId, logCtx);
+  logSelect("fillSourceButtonListbox — done", logCtx, { filled });
   return filled;
 }
 

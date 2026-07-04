@@ -91,6 +91,16 @@ export type BotCoordinatorRequest =
       email: string;
     }
   | {
+      action: "botRequestWorkdayVerificationLink";
+      applicationId: string;
+      email: string;
+    }
+  | {
+      action: "botOpenTabUntilLoadedAndClose";
+      url: string;
+      settleMs?: number;
+    }
+  | {
       action: "botDone";
       applicationId: string;
       reason: "success" | "closed" | "stopped" | "error";
@@ -106,5 +116,11 @@ export interface BotAnswersResponse {
 export interface BotGreenhouseCodeResponse {
   ok: boolean;
   code?: string | null;
+  error?: string;
+}
+
+export interface BotWorkdayVerificationLinkResponse {
+  ok: boolean;
+  link?: string | null;
   error?: string;
 }

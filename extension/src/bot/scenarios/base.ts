@@ -51,6 +51,12 @@ export async function runScene(handler: BotSceneHandler): Promise<void> {
 export abstract class BotScenario {
   abstract readonly id: string;
 
+  /** Ms to wait after navigation before re-detecting the next scene. */
+  readonly sceneWaitMs: number = 2500;
+
+  /** Max ms to poll for scene transition after next(); defaults to 2× sceneWaitMs. */
+  readonly sceneTransitionMaxMs?: number;
+
   abstract matches(url: string): boolean;
 
   /** Classify the current DOM into a scene id. */
@@ -93,4 +99,59 @@ export function profileValue(
 
 export function unknownScene(): Scene {
   return DEFAULT_SCENES.unknown;
+}
+
+const SCENE_POLL_MS = 200;
+const STABLE_POLLS_REQUIRED = 3;
+
+function isSettledScene(scene: Scene): boolean {
+  return scene !== DEFAULT_SCENES.unknown;
+}
+
+/**
+ * After a scene's next(), poll until the detected scene changes and stabilizes.
+ * Avoids re-running the previous handler while Workday's SPA is mid-transition.
+ */
+export async function waitForSceneTransition(
+  detectScene: () => Scene,
+  previousScene: Scene,
+  maxWaitMs: number
+): Promise<Scene> {
+  const started = Date.now();
+  const deadline = started + maxWaitMs;
+
+  while (Date.now() < deadline) {
+    const current = detectScene();
+    if (current !== previousScene && isSettledScene(current)) break;
+    await sleep(SCENE_POLL_MS);
+  }
+
+  let last: Scene | null = null;
+  let stable = 0;
+  while (Date.now() < deadline) {
+    const current = detectScene();
+    if (current === last && isSettledScene(current)) {
+      stable++;
+      if (stable >= STABLE_POLLS_REQUIRED) {
+        console.log("[bot] scene transition settled", {
+          scene: current,
+          previousScene,
+          elapsedMs: Date.now() - started,
+        });
+        return current;
+      }
+    } else {
+      last = current;
+      stable = 1;
+    }
+    await sleep(SCENE_POLL_MS);
+  }
+
+  const fallback = detectScene();
+  console.log("[bot] scene transition timeout", {
+    scene: fallback,
+    previousScene,
+    elapsedMs: Date.now() - started,
+  });
+  return fallback;
 }

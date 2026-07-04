@@ -9,21 +9,338 @@ function inputByAutomationId(id: string): HTMLInputElement | null {
   return el instanceof HTMLInputElement ? el : null;
 }
 
-/** Set a native input value so React's onChange fires. */
+function inputProto(
+  el: HTMLInputElement | HTMLTextAreaElement
+): typeof HTMLInputElement.prototype | typeof HTMLTextAreaElement.prototype {
+  return el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+}
+
+/** Set input value using the native prototype setter so React picks up the change. */
 export function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
-  const proto =
-    el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-  const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+  const proto = inputProto(el);
+  const instanceSetter = Object.getOwnPropertyDescriptor(el, "value")?.set;
+  const protoSetter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+  const setter = instanceSetter !== protoSetter && protoSetter ? protoSetter : instanceSetter ?? protoSetter;
   setter?.call(el, value);
-  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(
+    new InputEvent("input", { bubbles: true, cancelable: true, inputType: "insertFromPaste", data: value })
+  );
   el.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+/** Focus/blur cycle so Workday commits the value attribute used on submit. */
+export function commitWorkdayInput(el: HTMLInputElement | HTMLTextAreaElement): void {
+  const value = el.value;
+  el.click();
+  el.focus();
+  el.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+  if (value) setNativeValue(el, value);
+  el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  el.blur();
+}
+
+function dateSpinbuttons(wrapper: Element): HTMLInputElement[] {
+  const selectors = [
+    '[data-automation-id="dateSectionMonth-input"]',
+    '[data-automation-id="dateSectionDay-input"]',
+    '[data-automation-id="dateSectionYear-input"]',
+  ];
+  const inputs: HTMLInputElement[] = [];
+  for (const selector of selectors) {
+    const el = wrapper.querySelector(selector);
+    if (el instanceof HTMLInputElement) inputs.push(el);
+  }
+  return inputs;
+}
+
+function updateDateSectionDisplay(input: HTMLInputElement): void {
+  const display = document.getElementById(input.id.replace("-input", "-display"));
+  if (!display) return;
+  const label = input.getAttribute("aria-label") ?? "";
+  const value = input.value.trim();
+  if (label === "Month" || label === "Day") {
+    display.textContent = value.padStart(2, "0");
+    return;
+  }
+  display.textContent = value;
+}
+
+function hiddenDateInput(wrapper: Element): HTMLInputElement | null {
+  if (wrapper.id) {
+    const byId = document.getElementById(`hiddenDateValueId-${wrapper.id}`);
+    if (byId instanceof HTMLInputElement) return byId;
+  }
+  const labelledBy = wrapper.getAttribute("aria-labelledby") ?? "";
+  const hiddenId = labelledBy.split(/\s+/).find((id) => id.startsWith("hiddenDateValueId-"));
+  if (hiddenId) {
+    const el = document.getElementById(hiddenId);
+    if (el instanceof HTMLInputElement) return el;
+  }
+  return wrapper.querySelector<HTMLInputElement>('input[type="hidden"]');
+}
+
+function syncHiddenDateValue(wrapper: Element, date: Date): void {
+  const hidden = hiddenDateInput(wrapper);
+  if (!hidden) return;
+  const mm = String(date.getMonth() + 1).padStart(2, "0");
+  const dd = String(date.getDate()).padStart(2, "0");
+  const yyyy = String(date.getFullYear());
+  setNativeValue(hidden, `${yyyy}-${mm}-${dd}`);
+  hidden.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+function dateWrapperHasValue(wrapper: Element): boolean {
+  return dateSpinbuttons(wrapper).some((el) => el.value.trim().length > 0);
+}
+
+/** True when Workday accepts the date (spinbuttons filled, no ERROR/invalid state). */
+export function dateWrapperIsValid(wrapper: Element | null): boolean {
+  if (!wrapper) return false;
+
+  const labelledBy = wrapper.getAttribute("aria-labelledby") ?? "";
+  if (/\bERROR\b/i.test(labelledBy)) return false;
+  if (wrapper.getAttribute("aria-invalid") === "true") return false;
+
+  const field = wrapper.closest('[data-automation-id^="formField-"]');
+  if (field?.querySelector('[data-automation-id="inputAlert"]')) return false;
+
+  const inputs = dateSpinbuttons(wrapper);
+  if (inputs.length === 0) return false;
+
+  for (const input of inputs) {
+    if (input.getAttribute("aria-invalid") === "true") return false;
+    if (!input.value.trim()) return false;
+  }
+
+  return true;
+}
+
+function dateWrapperNeedsCommit(wrapper: Element): boolean {
+  if (!dateWrapperHasValue(wrapper)) return false;
+  return !dateWrapperIsValid(wrapper);
+}
+
+function readDateFromWrapper(wrapper: Element): Date | null {
+  const year = parseInt(
+    wrapper.querySelector<HTMLInputElement>('[data-automation-id="dateSectionYear-input"]')?.value ??
+      "0",
+    10
+  );
+  const month = parseInt(
+    wrapper.querySelector<HTMLInputElement>('[data-automation-id="dateSectionMonth-input"]')?.value ??
+      "0",
+    10
+  );
+  const dayInput = wrapper.querySelector<HTMLInputElement>(
+    '[data-automation-id="dateSectionDay-input"]'
+  );
+  const day = dayInput ? parseInt(dayInput.value, 10) : 1;
+  if (!year || !month || !day) return null;
+  const date = new Date(year, month - 1, day);
+  return isNaN(date.getTime()) ? null : date;
+}
+
+/** Nudge spinbuttons to another date and back so Workday clears stale error state. */
+export function resyncWorkdayDateWrapper(wrapper: Element): boolean {
+  const target = readDateFromWrapper(wrapper);
+  if (!target) return false;
+
+  const nudge = new Date(target);
+  nudge.setDate(nudge.getDate() + 1);
+  if (nudge.getMonth() !== target.getMonth() && nudge.getFullYear() === target.getFullYear()) {
+    nudge.setTime(target.getTime());
+    nudge.setDate(nudge.getDate() - 1);
+  }
+
+  fillWorkdayDateWrapper(wrapper, nudge);
+  fillWorkdayDateWrapper(wrapper, target);
+  return dateWrapperIsValid(wrapper);
+}
+
+/** Commit or nudge-resync when spinbuttons show values but Workday still reports invalid. */
+export function fixWorkdayDateWrapperIfNeeded(wrapper: Element | null): boolean {
+  if (!wrapper) return false;
+  if (dateWrapperIsValid(wrapper)) return true;
+  if (!dateWrapperHasValue(wrapper)) return false;
+
+  commitWorkdayDateWrapper(wrapper);
+  if (dateWrapperIsValid(wrapper)) return true;
+
+  return resyncWorkdayDateWrapper(wrapper);
+}
+
+function fillDateSpinbutton(input: HTMLInputElement, value: string): void {
+  const section = input.closest('[id*="dateSection"]');
+  if (section instanceof HTMLElement) section.click();
+
+  input.focus();
+  input.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+  setNativeValue(input, value);
+
+  const num = parseInt(value, 10);
+  if (!isNaN(num)) {
+    input.setAttribute("aria-valuenow", String(num));
+    input.setAttribute("aria-valuetext", value);
+    input.removeAttribute("aria-invalid");
+  }
+  updateDateSectionDisplay(input);
+
+  input.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Tab", code: "Tab", bubbles: true })
+  );
+  input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  input.blur();
+}
+
+function commitWorkdayDateSpinbutton(el: HTMLInputElement): void {
+  const value = el.value.trim();
+  if (!value) return;
+  const section = el.closest('[id*="dateSection"]');
+  if (section instanceof HTMLElement) section.click();
+  el.focus();
+  el.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+  setNativeValue(el, value);
+  const num = parseInt(value, 10);
+  if (!isNaN(num)) {
+    el.setAttribute("aria-valuenow", String(num));
+    el.setAttribute("aria-valuetext", value);
+    el.removeAttribute("aria-invalid");
+  }
+  updateDateSectionDisplay(el);
+  el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  el.blur();
+}
+
+/** Fill month/day/year spinbuttons and sync Workday's hidden date value. */
+export function fillWorkdayDateWrapper(wrapper: Element, date: Date): boolean {
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+
+  const monthInput = wrapper.querySelector<HTMLInputElement>(
+    '[data-automation-id="dateSectionMonth-input"]'
+  );
+  const dayInput = wrapper.querySelector<HTMLInputElement>(
+    '[data-automation-id="dateSectionDay-input"]'
+  );
+  const yearInput = wrapper.querySelector<HTMLInputElement>(
+    '[data-automation-id="dateSectionYear-input"]'
+  );
+
+  if (monthInput) fillDateSpinbutton(monthInput, String(date.getMonth() + 1));
+  if (dayInput) fillDateSpinbutton(dayInput, String(date.getDate()));
+  if (yearInput) fillDateSpinbutton(yearInput, String(date.getFullYear()));
+
+  syncHiddenDateValue(wrapper, date);
+  commitWorkdayDateWrapper(wrapper);
+  return dateWrapperIsValid(wrapper);
+}
+
+/** Commit Workday date spinbuttons (month/day/year) so the form accepts the date on submit. */
+export function commitWorkdayDateWrapper(wrapper: Element): void {
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+
+  const inputs = dateSpinbuttons(wrapper);
+  for (const input of inputs) {
+    commitWorkdayDateSpinbutton(input);
+  }
+
+  syncHiddenDateValue(
+    wrapper,
+    (() => {
+      const year = parseInt(
+        wrapper.querySelector<HTMLInputElement>('[data-automation-id="dateSectionYear-input"]')
+          ?.value ?? "0",
+        10
+      );
+      const month = parseInt(
+        wrapper.querySelector<HTMLInputElement>('[data-automation-id="dateSectionMonth-input"]')
+          ?.value ?? "1",
+        10
+      );
+      const dayEl = wrapper.querySelector<HTMLInputElement>(
+        '[data-automation-id="dateSectionDay-input"]'
+      );
+      const day = dayEl ? parseInt(dayEl.value, 10) : 1;
+      return new Date(year, month - 1, day);
+    })()
+  );
+
+  clickAtCoordinates(0, 0);
+}
+
+function isCommitCandidate(el: HTMLInputElement | HTMLTextAreaElement): boolean {
+  if (el.disabled || el.readOnly) return false;
+  if (el instanceof HTMLInputElement) {
+    const type = (el.type || "text").toLowerCase();
+    if (type === "hidden" || type === "checkbox" || type === "radio" || type === "file" || type === "button") {
+      return false;
+    }
+  }
+  return el.value.trim().length > 0;
+}
+
+function inputAttributeOutOfSync(el: HTMLInputElement | HTMLTextAreaElement): boolean {
+  if (!isCommitCandidate(el)) return false;
+  const attr = el.getAttribute("value") ?? "";
+  return attr !== el.value;
+}
+
+function getApplyFlowPageRoot(): Element | null {
+  return document.querySelector('[data-automation-id^="applyFlow"]');
+}
+
+/** True when an apply-flow page (or other Workday block) is visible, not just in DOM. */
+export function isWorkdayElementVisible(el: Element | null): boolean {
+  if (!(el instanceof HTMLElement)) return false;
+
+  let node: HTMLElement | null = el;
+  while (node) {
+    if (node.getAttribute("aria-hidden") === "true") return false;
+    node = node.parentElement;
+  }
+
+  const style = window.getComputedStyle(el);
+  if (style.display === "none" || style.visibility === "hidden") return false;
+
+  const rect = el.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0;
+}
+
+export function hasVisibleApplyFlowPage(automationId: string): boolean {
+  const el = document.querySelector(`[data-automation-id="${automationId}"]`);
+  return isWorkdayElementVisible(el);
+}
+
+/** Re-commit inputs whose property value is not reflected in Workday form state. */
+export function commitUncommittedInputs(root?: ParentNode): number {
+  const scope = root ?? getApplyFlowPageRoot() ?? document;
+  let count = 0;
+
+  for (const wrapper of scope.querySelectorAll('[data-automation-id="dateInputWrapper"]')) {
+    if (!dateWrapperNeedsCommit(wrapper)) continue;
+    if (fixWorkdayDateWrapperIfNeeded(wrapper)) count++;
+  }
+
+  for (const el of scope.querySelectorAll("input, textarea")) {
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) continue;
+    if (el.closest('[data-automation-id="dateInputWrapper"]')) continue;
+    if (!inputAttributeOutOfSync(el)) continue;
+    commitWorkdayInput(el);
+    count++;
+  }
+  if (count > 0) {
+    console.log("[bot] workday commitUncommittedInputs", { count });
+  }
+  return count;
 }
 
 export function fillAutomationInput(id: string, value: string): boolean {
   const el = inputByAutomationId(id);
   if (!el) return false;
+  el.click();
   el.focus();
+  el.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
   setNativeValue(el, value);
+  el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
   el.blur();
   return el.value.trim().length > 0;
 }
@@ -31,10 +348,13 @@ export function fillAutomationInput(id: string, value: string): boolean {
 export function fillInputById(id: string, value: string): boolean {
   const el = document.getElementById(id);
   if (!(el instanceof HTMLInputElement) && !(el instanceof HTMLTextAreaElement)) return false;
+  el.click();
   el.focus();
+  el.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
   setNativeValue(el, value);
+  el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
   el.blur();
-  return (el.value.trim().length ?? 0) > 0;
+  return el.value.trim().length > 0;
 }
 
 export function inputByIdHasValue(id: string): boolean {
@@ -63,7 +383,9 @@ export function radioGroupSelected(name: string, value?: string): boolean {
 
 export function multiselectHasValue(inputId: string): boolean {
   const input = document.getElementById(inputId);
-  const container = input?.closest('[data-automation-id="multiSelectContainer"]');
+  const container = input?.closest(
+    '[data-automation-id="multiSelectContainer"], [data-automation-id="responsiveMonikerPrompt"]'
+  );
   if (!container) return false;
   if (container.querySelector('[data-automation-id="selectedItem"]')) return true;
   const label = container.querySelector('[data-automation-id="promptSelectionLabel"]');
@@ -87,7 +409,22 @@ export function automationCheckboxChecked(id: string): boolean {
   return el instanceof HTMLInputElement && el.type === "checkbox" ? el.checked : false;
 }
 
+export function checkInputById(id: string): boolean {
+  const el = document.getElementById(id);
+  if (!(el instanceof HTMLInputElement) || el.type !== "checkbox") return false;
+  if (!el.checked) el.click();
+  return el.checked;
+}
+
+export function inputCheckboxChecked(id: string): boolean {
+  const el = document.getElementById(id);
+  return el instanceof HTMLInputElement && el.type === "checkbox" && el.checked;
+}
+
 export function clickAutomationButton(id: string): boolean {
+  if (id === "pageFooterNextButton") {
+    commitUncommittedInputs();
+  }
   const btn = document.querySelector<HTMLButtonElement>(`button[data-automation-id="${id}"]`);
   if (btn) {
     btn.click();
@@ -110,6 +447,7 @@ export function clickVisibleAuthFilter(label: string): boolean {
 }
 
 export function hasCreateAccountForm(): boolean {
+  if (hasApplicationSubmittedPage()) return false;
   return Boolean(
     document.querySelector('[data-automation-id="createAccountSubmitButton"]') ??
       document.querySelector('input[data-automation-id="createAccountCheckbox"]')
@@ -149,18 +487,52 @@ export function signInFormValid(): boolean {
   return automationInputHasValue("email") && automationInputHasValue("password");
 }
 
+export function hasSignInVerificationRequired(): boolean {
+  const alert = document.querySelector('[data-automation-id="errorMessage"]');
+  const text = alert?.textContent ?? "";
+  return /verify your account before you sign in/i.test(text);
+}
+
 export function hasUploadResumePage(): boolean {
-  return Boolean(
+  const el =
     document.querySelector('[data-automation-id="applyFlowAutoFillPage"]') ??
-      document.querySelector('[data-automation-id="resumeUpload"]')
-  );
+    document.querySelector('[data-automation-id="resumeUpload"]');
+  return isWorkdayElementVisible(el);
 }
 
 export function hasAlreadyAppliedPage(): boolean {
   return Boolean(document.querySelector('[data-automation-id="alreadyAppliedPage"]'));
 }
 
-/** Attach resume PDF to Workday autofill upload input. */
+/** Post-submit confirmation inside signInContent (create-account shell, application already sent). */
+export function hasApplicationSubmittedPage(): boolean {
+  const content = document.querySelector('[data-automation-id="signInContent"]');
+  if (!content) return false;
+  const text = (content.textContent ?? "").toLowerCase();
+
+  if (text.includes("your application has successfully been submitted")) return true;
+  if (text.includes("thank you applying") || text.includes("thank you for applying")) return true;
+  if (text.includes("congratulations") && text.includes("successfully been submitted")) return true;
+
+  return (
+    text.includes("congratulations") &&
+    Boolean(content.querySelector('[data-automation-id="auth_form_img_container"] .wd-icon-check-circle'))
+  );
+}
+
+/** Workday 404 / job removed — "The page you are looking for doesn't exist." */
+export function hasInvalidContentPage(): boolean {
+  const el = document.querySelector('[data-automation-id="invalid-content"]');
+  if (!el) return false;
+  if (el.querySelector('[data-automation-id="searchForJobsButton"]')) return true;
+  const text = (el.textContent ?? "").toLowerCase();
+  return (
+    text.includes("page you are looking for") ||
+    text.includes("doesn't exist") ||
+    text.includes("does not exist")
+  );
+}
+
 export function attachWorkdayResume(dataBase64: string, filename: string): boolean {
   const input = document.querySelector<HTMLInputElement>(
     'input[data-automation-id="file-upload-input-ref"]'
@@ -185,4 +557,40 @@ export function resumeUploadComplete(): boolean {
   if (document.querySelector('[data-automation-id="file-upload-successful"]')) return true;
   const name = document.querySelector('[data-automation-id="file-upload-item-name"]');
   return (name?.textContent ?? "").trim().length > 0;
+}
+
+const ERROR_HEADING_DISMISS_MS = 500;
+
+function clickAtCoordinates(x: number, y: number): void {
+  const target = document.elementFromPoint(x, y) ?? document.body;
+  const opts: MouseEventInit = {
+    bubbles: true,
+    cancelable: true,
+    view: window,
+    clientX: x,
+    clientY: y,
+    button: 0,
+  };
+  target.dispatchEvent(new MouseEvent("mousedown", opts));
+  target.dispatchEvent(new MouseEvent("mouseup", opts));
+  target.dispatchEvent(new MouseEvent("click", opts));
+}
+
+/** Click dismiss/close buttons inside Workday error banners; blur focus at (0,0) between clicks. */
+export async function dismissWorkdayErrorHeadings(): Promise<number> {
+  commitUncommittedInputs();
+  let clicked = 0;
+  for (;;) {
+    const btn = document.querySelector<HTMLButtonElement>(
+      '[data-automation-id="errorHeading"] button'
+    );
+    if (!btn) break;
+    console.log("[bot] workday dismissErrorHeading — clicking button");
+    btn.click();
+    await sleep(ERROR_HEADING_DISMISS_MS);
+    clickAtCoordinates(0, 0);
+    await sleep(ERROR_HEADING_DISMISS_MS);
+    clicked++;
+  }
+  return clicked;
 }

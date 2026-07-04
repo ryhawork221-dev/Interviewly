@@ -9,10 +9,11 @@ import {
   savePageConfig,
 } from "./pageSession";
 import { selectScenario } from "./scenarios/registry";
+import { waitForSceneTransition } from "./scenarios/base";
 import { DEFAULT_SCENES, type BotStartConfig, type Scene } from "./types";
 import { sleep } from "./util";
 
-const SCENE_WAIT_MS = 2500;
+const DEFAULT_SCENE_WAIT_MS = 2500;
 const MAX_SCENE_RETRY = 12;
 
 let runnerActive = false;
@@ -46,6 +47,7 @@ export async function startBotRunner(): Promise<void> {
 
 async function runLoop(config: BotStartConfig): Promise<void> {
   const scenario = selectScenario(location.href);
+  const sceneWaitMs = scenario?.sceneWaitMs ?? DEFAULT_SCENE_WAIT_MS;
 
   let scene: Scene = scenario?.detectScene() ?? DEFAULT_SCENES.unknown;
   let retry = 0;
@@ -56,7 +58,7 @@ async function runLoop(config: BotStartConfig): Promise<void> {
         location.reload();
         return;
       } else {
-        await sleep(SCENE_WAIT_MS);
+        await sleep(sceneWaitMs);
       }
     }
     if (scene === DEFAULT_SCENES.closed) {
@@ -69,7 +71,23 @@ async function runLoop(config: BotStartConfig): Promise<void> {
     }
 
     if (scenario && scene !== DEFAULT_SCENES.unknown) {
+      const previousScene = scene;
       await scenario.handleScene(scene);
+
+      if (isStopped()) {
+        await reportDone(config.applicationId, "stopped");
+        return;
+      }
+
+      const maxWaitMs = scenario.sceneTransitionMaxMs ?? scenario.sceneWaitMs * 2;
+      scene = await waitForSceneTransition(
+        () => scenario.detectScene(),
+        previousScene,
+        maxWaitMs
+      );
+      retry = scene === previousScene ? retry + 1 : 0;
+      if (retry > MAX_SCENE_RETRY) throw new Error(`Stuck on scene "${scene}"`);
+      continue;
     }
 
     if (isStopped()) {
@@ -77,7 +95,7 @@ async function runLoop(config: BotStartConfig): Promise<void> {
       return;
     }
 
-    await sleep(SCENE_WAIT_MS);
+    await sleep(sceneWaitMs);
     const current = scenario?.detectScene() ?? DEFAULT_SCENES.unknown;
     if (current === scene) {
       retry++;

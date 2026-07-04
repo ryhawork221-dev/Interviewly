@@ -5,6 +5,11 @@ export const WORKDAY_SCENES = {
   signIn: "signIn",
   uploadResume: "uploadResume",
   myInformation: "myInformation",
+  myExperience: "myExperience",
+  applicationQuestions: "applicationQuestions",
+  voluntaryDisclosures: "voluntaryDisclosures",
+  selfIdentify: "selfIdentify",
+  review: "review",
 } as const;
 
 /** Static password for Workday account creation / sign-in. */

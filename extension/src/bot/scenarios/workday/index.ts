@@ -5,6 +5,11 @@ import { WORKDAY_SCENES } from "./scenes/constants";
 import { workdayCreateAccountScene } from "./scenes/createAccountScene";
 import { workdaySignInScene } from "./scenes/signInScene";
 import { workdaySignInSocialScene } from "./scenes/signInSocialScene";
+import { workdayReviewScene } from "./scenes/reviewScene";
+import { workdaySelfIdentifyScene } from "./scenes/selfIdentifyScene";
+import { workdayVoluntaryDisclosuresScene } from "./scenes/voluntaryDisclosuresScene";
+import { workdayApplicationQuestionsScene } from "./scenes/applicationQuestionsScene";
+import { workdayMyExperienceScene } from "./scenes/myExperienceScene";
 import { workdayMyInformationScene } from "./scenes/myInformationScene";
 import { workdayUploadResumeScene } from "./scenes/uploadResumeScene";
 
@@ -13,6 +18,8 @@ import { workdayUploadResumeScene } from "./scenes/uploadResumeScene";
  */
 export class WorkdayScenario extends BotScenario {
   readonly id = "workday";
+  readonly sceneWaitMs = 2_000;
+  readonly sceneTransitionMaxMs = 10_000;
 
   matches(url: string): boolean {
     const ok = /\.wd\d+\.myworkdayjobs\.com/i.test(url);
@@ -46,6 +53,26 @@ export class WorkdayScenario extends BotScenario {
       case WORKDAY_SCENES.myInformation:
         console.log("[bot] workday running myInformation scene");
         await runScene(workdayMyInformationScene);
+        break;
+      case WORKDAY_SCENES.myExperience:
+        console.log("[bot] workday running myExperience scene");
+        await runScene(workdayMyExperienceScene);
+        break;
+      case WORKDAY_SCENES.applicationQuestions:
+        console.log("[bot] workday running applicationQuestions scene");
+        await runScene(workdayApplicationQuestionsScene);
+        break;
+      case WORKDAY_SCENES.voluntaryDisclosures:
+        console.log("[bot] workday running voluntaryDisclosures scene");
+        await runScene(workdayVoluntaryDisclosuresScene);
+        break;
+      case WORKDAY_SCENES.selfIdentify:
+        console.log("[bot] workday running selfIdentify scene");
+        await runScene(workdaySelfIdentifyScene);
+        break;
+      case WORKDAY_SCENES.review:
+        console.log("[bot] workday running review scene");
+        await runScene(workdayReviewScene);
         break;
       default:
         console.log("[bot] workday handleScene — no handler for scene", scene);
