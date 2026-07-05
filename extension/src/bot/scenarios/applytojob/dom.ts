@@ -38,13 +38,16 @@ export function isSuccessPage(): boolean {
   );
 }
 
-/** Closed posting page — "This position is no longer available." in .job-header. */
+/** Closed or inactive posting — position removed or employer account deactivated. */
 export function isClosedPage(): boolean {
+  const text = bodyText();
+  if (/this account is no longer active/i.test(text)) return true;
+
   const header = document.querySelector(".job-header");
   if (header && /this position is no longer available/i.test(header.textContent ?? "")) {
     return true;
   }
-  return /this position is no longer available/i.test(bodyText());
+  return /this position is no longer available|position is no longer available/i.test(text);
 }
 
 const SKIP_FIELD_ROW_IDS = new Set([
