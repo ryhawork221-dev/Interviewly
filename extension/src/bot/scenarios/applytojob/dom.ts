@@ -361,6 +361,15 @@ export function isProfileRow(row: Element): boolean {
   return isProfileFieldLabel(normalizedLabel(row));
 }
 
+export function hasRecaptcha(): boolean {
+  const form = getForm();
+  if (!form) return false;
+  return (
+    form.querySelector("#resumator-recaptcha") != null ||
+    form.querySelector(".g-recaptcha") != null
+  );
+}
+
 export function recaptchaTokenPresent(): boolean {
   const token =
     document.querySelector<HTMLInputElement>("#recaptcha-token")?.value ??

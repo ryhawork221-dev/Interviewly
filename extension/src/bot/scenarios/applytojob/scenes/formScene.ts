@@ -2,7 +2,7 @@ import { buildQuestionsPayload, assertQuestionAnswers } from "../../../answers";
 import { requestAnswers } from "../../../contentRequests";
 import { loadPageAnswers, loadPageConfig, mergePageAnswers } from "../../../pageSession";
 import type { BotSceneHandler } from "../../base";
-import { clickSubmitApplication, fillProfileFields, getForm, recaptchaTokenPresent } from "../dom";
+import { clickSubmitApplication, fillProfileFields, getForm, hasRecaptcha, recaptchaTokenPresent } from "../dom";
 import { extractForm, fillForm, validateForm } from "../form";
 
 const VALIDATE_DELAY_MS = 2000;
@@ -56,7 +56,7 @@ export class ApplyToJobFormScene implements BotSceneHandler {
       return false;
     }
 
-    if (!recaptchaTokenPresent()) {
+    if (hasRecaptcha() && !recaptchaTokenPresent()) {
       console.log("[bot] form not yet valid — recaptcha token missing");
       return false;
     }
