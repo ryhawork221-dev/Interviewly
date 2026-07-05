@@ -1,4 +1,4 @@
-import { buildQuestionsPayload } from "../../../answers";
+import { assertQuestionAnswers, buildQuestionsPayload } from "../../../answers";
 import { requestAnswers } from "../../../contentRequests";
 import { loadPageAnswers, loadPageConfig, loadPageResume, mergePageAnswers } from "../../../pageSession";
 import type { BotSceneHandler } from "../../base";
@@ -33,6 +33,7 @@ export class JobdivaQuickApplyScene implements BotSceneHandler {
       if (!config.qaPath) throw new Error("Q&A path missing — quick apply has questions to answer");
       const raw = await requestAnswers(config.applicationId, buildQuestionsPayload(unanswered));
       answers = mergePageAnswers(raw);
+      assertQuestionAnswers(unanswered, answers);
     }
     fillQuickApplyQuestions(answers);
 

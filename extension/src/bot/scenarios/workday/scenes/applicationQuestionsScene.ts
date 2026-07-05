@@ -1,4 +1,4 @@
-import { buildQuestionsPayload } from "../../../answers";
+import { assertQuestionAnswers, buildQuestionsPayload } from "../../../answers";
 import { requestAnswers } from "../../../contentRequests";
 import { loadPageAnswers, loadPageConfig, mergePageAnswers } from "../../../pageSession";
 import type { BotSceneHandler } from "../../base";
@@ -40,6 +40,7 @@ export class WorkdayApplicationQuestionsScene implements BotSceneHandler {
         buildQuestionsPayload(unanswered)
       );
       answers = mergePageAnswers(raw);
+      assertQuestionAnswers(unanswered, answers);
     }
 
     await fillQuestionsForm(answers, fields);

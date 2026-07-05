@@ -1,4 +1,4 @@
-import { buildQuestionsPayload } from "../../../answers";
+import { buildQuestionsPayload, assertQuestionAnswers } from "../../../answers";
 import { requestAnswers } from "../../../contentRequests";
 import { loadPageAnswers, loadPageConfig, mergePageAnswers } from "../../../pageSession";
 import type { BotSceneHandler } from "../../base";
@@ -37,6 +37,7 @@ export class ApplyToJobFormScene implements BotSceneHandler {
       if (!config.qaPath) throw new Error("Q&A path missing — form has questions to answer");
       const raw = await requestAnswers(config.applicationId, buildQuestionsPayload(questionFields));
       answers = mergePageAnswers(raw);
+      assertQuestionAnswers(questionFields, answers);
     }
 
     await fillForm(answers, config.profileDetail, fields);

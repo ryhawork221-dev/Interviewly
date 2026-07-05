@@ -20,3 +20,34 @@ export function buildQuestionsPayload(fields: BotFormField[]): string {
   }));
   return `Required application questions\n${JSON.stringify(questions, null, 2)}`;
 }
+
+function isAnswerEmpty(value: string | string[] | null | undefined): boolean {
+  if (value == null) return true;
+  if (Array.isArray(value)) {
+    return value.length === 0 || value.every((entry) => String(entry).trim().length === 0);
+  }
+  return String(value).trim().length === 0;
+}
+
+export class EmptyQuestionAnswersError extends Error {
+  constructor(emptyLabels: string[]) {
+    super(`ChatGPT returned empty answers for: ${emptyLabels.join(", ")}`);
+    this.name = "EmptyQuestionAnswersError";
+  }
+}
+
+export function isQAError(error: unknown): boolean {
+  return error instanceof EmptyQuestionAnswersError;
+}
+
+/** Throw when ChatGPT did not return a non-empty answer for every requested question. */
+export function assertQuestionAnswers(
+  fields: BotFormField[],
+  answers: Record<string, string | string[]>
+): void {
+  const empty = fields
+    .filter((field) => isAnswerEmpty(answers[field.id]))
+    .map((field) => field.label || field.id);
+  if (empty.length === 0) return;
+  throw new EmptyQuestionAnswersError(empty);
+}

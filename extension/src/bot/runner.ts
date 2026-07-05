@@ -1,9 +1,12 @@
 import {
   reportDone,
 } from "./contentRequests";
+import { isQAError } from "./answers";
 import {
   clearStop,
+  clearTerminalReported,
   isStopped,
+  isTerminalReported,
   loadPageConfig,
   requestStop,
   savePageConfig,
@@ -23,7 +26,8 @@ export function stopBotRunner(): void {
 }
 
 export function maybeResumeBotApply(): void {
-  if (!loadPageConfig() || runnerActive) return;
+  const config = loadPageConfig();
+  if (!config || runnerActive || isTerminalReported(config.applicationId)) return;
   void startBotRunner();
 }
 
@@ -32,7 +36,7 @@ const STUCK_UNKNOWN_ERROR = `Stuck on scene "${DEFAULT_SCENES.unknown}"`;
 export async function startBotRunner(): Promise<void> {
   const config = loadPageConfig();
   if (!config) return;
-  if (runnerActive) return;
+  if (runnerActive || isTerminalReported(config.applicationId)) return;
 
   runnerActive = true;
   clearStop();
@@ -41,7 +45,7 @@ export async function startBotRunner(): Promise<void> {
     await runLoop(config);
   } catch (e) {
     const message = e instanceof Error ? e.message : "Bot apply failed";
-    if (message === STUCK_UNKNOWN_ERROR) {
+    if (message === STUCK_UNKNOWN_ERROR || isQAError(e)) {
       await reportDone(config.applicationId, "withheld");
     } else {
       await reportDone(config.applicationId, "error", message);
@@ -117,6 +121,7 @@ async function runLoop(config: BotStartConfig): Promise<void> {
 
 /** Persist a fresh botStart config and kick off the runner. */
 export function handleBotStart(config: BotStartConfig): void {
+  clearTerminalReported();
   savePageConfig(config);
   void startBotRunner();
 }

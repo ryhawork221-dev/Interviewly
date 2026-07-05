@@ -1,6 +1,6 @@
 // Bot-apply content script. Injected on demand into the job tab when a bot
-// apply starts, and re-injected by the side panel after each navigation so the
-// autonomous runner can resume.
+// apply starts, and re-injected by the side panel after navigations so
+// maybeResumeBotApply can pick up from sessionStorage.
 import { handleBotMessage, isBotMessage, maybeResumeBotApply } from "../bot/contentBot";
 import type { BotContentMessage } from "../bot/types";
 import { runOnce } from "./lib/guard";

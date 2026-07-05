@@ -1,4 +1,4 @@
-import { buildQuestionsPayload } from "../../answers";
+import { assertQuestionAnswers, buildQuestionsPayload } from "../../answers";
 import { requestAnswers } from "../../contentRequests";
 import { loadPageAnswers, mergePageAnswers } from "../../pageSession";
 import { attachWorkdayResume, hasVisibleApplyFlowPage, setNativeValue, sleep } from "./dom";
@@ -153,6 +153,7 @@ async function fillMyExperienceRequiredQuestions(
     if (!qaPath) throw new Error("Q&A path missing — My Experience required fields need answers");
     const raw = await requestAnswers(applicationId, buildQuestionsPayload(unanswered));
     answers = mergePageAnswers(raw);
+    assertQuestionAnswers(unanswered, answers);
   }
 
   await fillQuestionsForm(answers, fields, root);

@@ -3,6 +3,12 @@ import type { BotProfileDetail, BotResumeBlob, BotStartConfig } from "./types";
 const CONFIG_KEY = "botApply.config";
 const ANSWERS_KEY = "botApply.answers";
 const STOP_KEY = "botApply.stop";
+const REPORTED_KEY = "botApply.reported";
+
+type TerminalReport = {
+  applicationId: string;
+  reason: string;
+};
 
 function readJson<T>(key: string): T | null {
   try {
@@ -75,6 +81,23 @@ export function isStopped(): boolean {
     return window.sessionStorage.getItem(STOP_KEY) === "1";
   } catch {
     return false;
+  }
+}
+
+export function isTerminalReported(applicationId: string): boolean {
+  const reported = readJson<TerminalReport>(REPORTED_KEY);
+  return reported?.applicationId === applicationId;
+}
+
+export function markTerminalReported(applicationId: string, reason: string): void {
+  writeJson(REPORTED_KEY, { applicationId, reason });
+}
+
+export function clearTerminalReported(): void {
+  try {
+    window.sessionStorage.removeItem(REPORTED_KEY);
+  } catch {
+    /* ignore */
   }
 }
 

@@ -48,7 +48,30 @@ export function isClosedPage(): boolean {
 }
 
 export function fieldRows(form: HTMLFormElement): Element[] {
-  return Array.from(form.querySelectorAll(".job-form-fields > .form-group"));
+  const classic = Array.from(form.querySelectorAll(".job-form-fields > .form-group"));
+  if (classic.length > 0) return classic;
+
+  return Array.from(form.querySelectorAll(".resumator-field-wrapper")).filter((row) => {
+    const id = row.id ?? "";
+    if (
+      !id ||
+      id === "resumator-message-required" ||
+      id === "resumator-submit" ||
+      id === "resumator-recaptcha" ||
+      id === "resumator-resumes-title"
+    ) {
+      return false;
+    }
+    return row.querySelector("input, textarea, select") != null;
+  });
+}
+
+function labelElement(row: Element): HTMLElement | null {
+  return (
+    row.querySelector<HTMLElement>("label.control-label") ??
+    row.querySelector<HTMLElement>(".resumator-label") ??
+    row.querySelector<HTMLElement>("label")
+  );
 }
 
 function cleanLabelText(text: string): string {
@@ -56,15 +79,18 @@ function cleanLabelText(text: string): string {
 }
 
 export function normalizedLabel(row: Element): string {
-  const label =
-    row.querySelector<HTMLElement>("label.control-label") ??
-    row.querySelector<HTMLElement>(".resumator-label") ??
-    row.querySelector<HTMLElement>("label");
+  if (row.id === "resumator-linkedin") return "LinkedIn profile URL";
+
+  const label = labelElement(row);
   return cleanLabelText(label?.textContent ?? "");
 }
 
 export function isRequiredRow(row: Element): boolean {
   if (row.querySelector(".asterisk")) return true;
+
+  const labelText = labelElement(row)?.textContent ?? "";
+  if (/\*/.test(labelText)) return true;
+
   return Array.from(
     row.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
       "input, textarea, select"
@@ -83,12 +109,25 @@ export function isQuestionnaireCheckboxRow(row: Element): boolean {
   return questionnaireCheckboxInputs(row).length > 0;
 }
 
+export function isMultiQuestionnaireCheckboxRow(row: Element): boolean {
+  return questionnaireCheckboxInputs(row).length > 2;
+}
+
+export function isSingleChoiceQuestionnaireCheckboxRow(row: Element): boolean {
+  const count = questionnaireCheckboxInputs(row).length;
+  return count > 0 && count <= 2;
+}
+
 export function controlType(row: Element): RowControl | null {
   if (row.querySelector('input[type="file"]')) return "file";
-  if (row.querySelector("textarea")) return "textarea";
+  if (row.querySelector("textarea") && !row.querySelector('input[type="file"]')) return "textarea";
   if (row.querySelector("select")) return "select";
-  if (row.querySelector('input[type="radio"]') || isQuestionnaireCheckboxRow(row)) return "radio";
-  if (row.querySelector('input[type="checkbox"]')) return "checkbox";
+  if (row.querySelector('input[type="radio"]') || isSingleChoiceQuestionnaireCheckboxRow(row)) {
+    return "radio";
+  }
+  if (isMultiQuestionnaireCheckboxRow(row) || row.querySelector('input[type="checkbox"]')) {
+    return "checkbox";
+  }
   if (textInput(row)) return "text";
   return null;
 }
@@ -156,7 +195,56 @@ export function fillSelect(row: Element, value: string): boolean {
 function choiceInputs(row: Element): HTMLInputElement[] {
   const radios = Array.from(row.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
   if (radios.length > 0) return radios;
-  return questionnaireCheckboxInputs(row);
+  return isSingleChoiceQuestionnaireCheckboxRow(row) ? questionnaireCheckboxInputs(row) : [];
+}
+
+export function extractCheckboxOptions(row: Element): string[] {
+  return questionnaireCheckboxInputs(row)
+    .map((input) => optionLabelForInput(input, row))
+    .filter(Boolean);
+}
+
+function wantedCheckboxValues(value: string | string[]): string[] {
+  const raw = Array.isArray(value) ? value : [value];
+  return raw
+    .flatMap((entry) => String(entry).split(","))
+    .map(normalizeChoice)
+    .filter(Boolean);
+}
+
+function findCheckboxInput(
+  inputs: HTMLInputElement[],
+  row: Element,
+  choice: string
+): HTMLInputElement | undefined {
+  return (
+    inputs.find((input) => normalizeChoice(input.value || optionLabelForInput(input, row)) === choice) ??
+    inputs.find((input) => normalizeChoice(optionLabelForInput(input, row)) === choice) ??
+    inputs.find((input) => {
+      const label = normalizeChoice(optionLabelForInput(input, row));
+      return label.includes(choice) || choice.includes(label);
+    })
+  );
+}
+
+export function fillCheckboxGroup(row: Element, value: string | string[]): boolean {
+  const wanted = wantedCheckboxValues(value);
+  if (wanted.length === 0) return false;
+
+  const inputs = questionnaireCheckboxInputs(row);
+  for (const choice of wanted) {
+    const match = findCheckboxInput(inputs, row, choice);
+    if (match && !match.checked) match.click();
+  }
+
+  return wanted.every((choice) => findCheckboxInput(inputs, row, choice)?.checked ?? false);
+}
+
+export function checkboxGroupHasValue(row: Element): boolean {
+  if (questionnaireCheckboxInputs(row).some((input) => input.checked)) return true;
+
+  const hidden = row.querySelector<HTMLInputElement>("input.resumator-questionnaire-checkbox-answer");
+  return (hidden?.value ?? "").trim().length > 0;
 }
 
 function optionLabelForInput(input: HTMLInputElement, row: Element): string {
@@ -241,6 +329,8 @@ export function rowIsFilled(row: Element): boolean {
       return fileInputHasValue();
     case "radio":
       return radioHasValue(row);
+    case "checkbox":
+      return checkboxGroupHasValue(row);
     default:
       return false;
   }
@@ -262,8 +352,9 @@ export function fillProfileFields(profile: BotProfileDetail): void {
   fillInputById("resumator-phone-value", values.Phone ?? "");
   fillInputById("resumator-address-value", values.Address ?? "");
   fillInputById("resumator-city-value", values.City ?? "");
-  fillInputById("resumator-state-value", values["State/Province"] ?? "");
+  fillInputById("resumator-state-value", values["State/Province"] ?? values.State ?? "");
   fillInputById("resumator-postal-value", values.Postal ?? "");
+  fillInputById("resumator-linkedin-value", values["LinkedIn profile URL"] ?? values.LinkedIn ?? "");
 }
 
 export function isProfileRow(row: Element): boolean {

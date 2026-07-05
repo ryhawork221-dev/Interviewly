@@ -8,14 +8,17 @@ import {
   attachResumeFile,
   clickChooseUpload,
   controlType,
+  extractCheckboxOptions,
   extractRadioOptions,
   extractSelectOptions,
   fieldRows,
+  fillCheckboxGroup,
   fillProfileFields,
   fillRadio,
   fillSelect,
   fillTextInput,
   getForm,
+  isMultiQuestionnaireCheckboxRow,
   isProfileRow,
   isRequiredRow,
   normalizedLabel,
@@ -35,7 +38,7 @@ function fieldType(row: Element): BotFormField["type"] {
     case "radio":
       return "radio";
     case "checkbox":
-      return "checkbox";
+      return isMultiQuestionnaireCheckboxRow(row) ? "multiselect" : "checkbox";
     default:
       return "text";
   }
@@ -83,6 +86,11 @@ export async function extractForm(options: {
       field.options = optionsList.length > 0 ? optionsList : undefined;
     }
 
+    if (field.type === "multiselect") {
+      const optionsList = extractCheckboxOptions(row);
+      field.options = optionsList.length > 0 ? optionsList : undefined;
+    }
+
     fields.push(field);
   }
 
@@ -93,10 +101,18 @@ function fieldValue(
   field: BotFormField,
   profileValues: Record<string, string>,
   answers: Record<string, string | string[]>
-): string {
+): string | string[] {
   if (field.source === "profile") return profileValues[field.label] ?? "";
-  const answer = answers[field.id];
-  return Array.isArray(answer) ? answer.join(", ") : (answer ?? "");
+  return answers[field.id] ?? "";
+}
+
+function fieldValueString(
+  field: BotFormField,
+  profileValues: Record<string, string>,
+  answers: Record<string, string | string[]>
+): string {
+  const value = fieldValue(field, profileValues, answers);
+  return Array.isArray(value) ? value.join(", ") : value;
 }
 
 function findRowByLabel(label: string): Element | null {
@@ -138,7 +154,7 @@ export async function fillForm(
       }
 
       if (field.type === "select") {
-        const value = fieldValue(field, profileValues, answers);
+        const value = fieldValueString(field, profileValues, answers);
         const ok = value && fillSelect(row, value);
         if (ok) filled.push(field.id);
         else if (field.required) missingRequired.push(field.id);
@@ -146,22 +162,30 @@ export async function fillForm(
       }
 
       if (field.type === "radio") {
-        const value = fieldValue(field, profileValues, answers);
+        const value = fieldValueString(field, profileValues, answers);
         const ok = value && fillRadio(row, value);
+        if (ok) filled.push(field.id);
+        else if (field.required) missingRequired.push(field.id);
+        continue;
+      }
+
+      if (field.type === "multiselect") {
+        const value = fieldValue(field, profileValues, answers);
+        const ok = value && fillCheckboxGroup(row, value);
         if (ok) filled.push(field.id);
         else if (field.required) missingRequired.push(field.id);
         continue;
       }
 
       if (field.type === "checkbox") {
-        const value = fieldValue(field, profileValues, answers);
+        const value = fieldValueString(field, profileValues, answers);
         const ok = value && fillRadio(row, value);
         if (ok) filled.push(field.id);
         else if (field.required) missingRequired.push(field.id);
         continue;
       }
 
-      const value = fieldValue(field, profileValues, answers);
+      const value = fieldValueString(field, profileValues, answers);
       if (value && fillTextInput(row, value)) filled.push(field.id);
       else if (field.required) missingRequired.push(field.id);
     } catch (e) {

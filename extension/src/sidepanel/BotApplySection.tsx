@@ -13,7 +13,7 @@ import {
 import { parseBatchAnswers } from "../bot/answers";
 import { resolveBotJobOpenUrl } from "../bot/jobOpenUrl";
 import type { BotResumeBlob, BotStartConfig } from "../bot/types";
-import { sendToBotScript } from "../tabsMessage";
+import { injectContentScript, sendToBotScript } from "../tabsMessage";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -132,6 +132,7 @@ export default function BotApplySection() {
   const qaPathRef = useRef("");
   const jobTabIdRef = useRef<number | null>(null);
   const botConfigRef = useRef<BotStartConfig | null>(null);
+  const botStartedForTabRef = useRef(false);
   const runningRef = useRef(false);
 
   const closeJobTab = useCallback(async () => {
@@ -193,6 +194,7 @@ export default function BotApplySection() {
     const tabId = tab.id ?? null;
     if (tabId == null) throw new Error("Could not open job tab");
     jobTabIdRef.current = tabId;
+    botStartedForTabRef.current = false;
 
     const config: BotStartConfig = {
       applicationId: next.applicationId,
@@ -207,6 +209,7 @@ export default function BotApplySection() {
 
     setStatus("Starting bot on job tab…");
     await sendBotStart(tabId, config);
+    botStartedForTabRef.current = true;
     setStatus("Running — content script is driving the apply flow");
   }, [stopBatch]);
 
@@ -349,15 +352,14 @@ export default function BotApplySection() {
     return () => chrome.runtime.onMessage.removeListener(listener);
   }, []);
 
-  // Re-start bot after SPA navigations (Workday reloads wipe the content context).
+  // Re-inject bot.js after navigations/reloads; content script resumes via sessionStorage.
   useEffect(() => {
     const onUpdated = (tabId: number, changeInfo: chrome.tabs.TabChangeInfo) => {
       if (!runningRef.current) return;
       if (tabId !== jobTabIdRef.current) return;
       if (changeInfo.status !== "complete") return;
-      const config = botConfigRef.current;
-      if (!config) return;
-      void sendBotStart(tabId, config).catch(() => {
+      if (!botStartedForTabRef.current) return;
+      void injectContentScript(tabId, "bot.js").catch(() => {
         /* tab may be gone or not injectable */
       });
     };

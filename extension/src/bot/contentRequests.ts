@@ -1,3 +1,8 @@
+import {
+  clearPageBotState,
+  isTerminalReported,
+  markTerminalReported,
+} from "./pageSession";
 import type { BotAnswersResponse, BotGreenhouseCodeResponse, BotWorkdayVerificationLinkResponse } from "./types";
 
 /**
@@ -43,7 +48,11 @@ export async function reportDone(
   reason: "success" | "closed" | "stopped" | "withheld" | "error",
   error?: string
 ): Promise<void> {
+  if (isTerminalReported(applicationId)) return;
+
+  markTerminalReported(applicationId, reason);
   await sendCoordinator({ action: "botDone", applicationId, reason, error });
+  clearPageBotState();
 }
 
 /** Single attempt to fetch a Greenhouse security code via the side panel. */
