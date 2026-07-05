@@ -1,0 +1,187 @@
+import {
+  type BotFillResult,
+  type BotFormField,
+  type BotProfileDetail,
+} from "../../types";
+import { loadPageResume } from "../../pageSession";
+import {
+  attachResumeFile,
+  clickChooseUpload,
+  controlType,
+  extractRadioOptions,
+  extractSelectOptions,
+  fieldRows,
+  fillProfileFields,
+  fillRadio,
+  fillSelect,
+  fillTextInput,
+  getForm,
+  isProfileRow,
+  isRequiredRow,
+  normalizedLabel,
+  rowIsFilled,
+} from "./dom";
+import { buildProfileFormValues } from "./profileMap";
+
+function fieldType(row: Element): BotFormField["type"] {
+  const type = controlType(row);
+  switch (type) {
+    case "textarea":
+      return "textarea";
+    case "select":
+      return "select";
+    case "file":
+      return "file";
+    case "radio":
+      return "radio";
+    case "checkbox":
+      return "checkbox";
+    default:
+      return "text";
+  }
+}
+
+function rowToField(row: Element): BotFormField | null {
+  const label = normalizedLabel(row);
+  if (!label || !isRequiredRow(row)) return null;
+
+  const type = controlType(row);
+  if (!type) return null;
+
+  return {
+    id: label,
+    label,
+    type: fieldType(row),
+    required: true,
+    source: isProfileRow(row) ? "profile" : "question",
+  };
+}
+
+/** Extract ONLY required fields, classified as profile vs question. */
+export async function extractForm(options: {
+  loadSelectOptions?: boolean;
+  onlyInvalid?: boolean;
+} = {}): Promise<BotFormField[]> {
+  const loadSelectOptions = options.loadSelectOptions !== false;
+  const onlyInvalid = options.onlyInvalid === true;
+  const form = getForm();
+  if (!form) return [];
+
+  const fields: BotFormField[] = [];
+  for (const row of fieldRows(form)) {
+    const field = rowToField(row);
+    if (!field) continue;
+    if (onlyInvalid && rowIsFilled(row)) continue;
+
+    if (field.type === "select" && loadSelectOptions) {
+      const optionsList = extractSelectOptions(row);
+      field.options = optionsList.length > 0 ? optionsList : undefined;
+    }
+
+    if (field.type === "radio") {
+      const optionsList = extractRadioOptions(row);
+      field.options = optionsList.length > 0 ? optionsList : undefined;
+    }
+
+    fields.push(field);
+  }
+
+  return fields;
+}
+
+function fieldValue(
+  field: BotFormField,
+  profileValues: Record<string, string>,
+  answers: Record<string, string | string[]>
+): string {
+  if (field.source === "profile") return profileValues[field.label] ?? "";
+  const answer = answers[field.id];
+  return Array.isArray(answer) ? answer.join(", ") : (answer ?? "");
+}
+
+function findRowByLabel(label: string): Element | null {
+  const form = getForm();
+  if (!form) return null;
+
+  for (const row of fieldRows(form)) {
+    if (normalizedLabel(row) === label) return row;
+  }
+  return null;
+}
+
+export async function fillForm(
+  answers: Record<string, string | string[]>,
+  profileDetail: BotProfileDetail,
+  fields: BotFormField[]
+): Promise<BotFillResult> {
+  const filled: string[] = [];
+  const missingRequired: string[] = [];
+  const profileValues = buildProfileFormValues(profileDetail);
+
+  fillProfileFields(profileDetail);
+
+  for (const field of fields) {
+    const row = findRowByLabel(field.label);
+    if (!row) {
+      if (field.required) missingRequired.push(field.id);
+      continue;
+    }
+
+    try {
+      if (field.type === "file") {
+        clickChooseUpload();
+        const resume = loadPageResume();
+        if (resume?.dataBase64 && attachResumeFile(resume.dataBase64, resume.filename ?? "resume.pdf")) {
+          filled.push(field.id);
+        } else if (field.required) missingRequired.push(field.id);
+        continue;
+      }
+
+      if (field.type === "select") {
+        const value = fieldValue(field, profileValues, answers);
+        const ok = value && fillSelect(row, value);
+        if (ok) filled.push(field.id);
+        else if (field.required) missingRequired.push(field.id);
+        continue;
+      }
+
+      if (field.type === "radio") {
+        const value = fieldValue(field, profileValues, answers);
+        const ok = value && fillRadio(row, value);
+        if (ok) filled.push(field.id);
+        else if (field.required) missingRequired.push(field.id);
+        continue;
+      }
+
+      if (field.type === "checkbox") {
+        const value = fieldValue(field, profileValues, answers);
+        const ok = value && fillRadio(row, value);
+        if (ok) filled.push(field.id);
+        else if (field.required) missingRequired.push(field.id);
+        continue;
+      }
+
+      const value = fieldValue(field, profileValues, answers);
+      if (value && fillTextInput(row, value)) filled.push(field.id);
+      else if (field.required) missingRequired.push(field.id);
+    } catch (e) {
+      if (field.required) missingRequired.push(field.id);
+      console.warn(`[applytojob] fill failed for ${field.id}`, e);
+    }
+  }
+
+  return { filled, missingRequired, valid: missingRequired.length === 0 };
+}
+
+export function validateForm(fields: BotFormField[]): { valid: boolean; missing: string[] } {
+  if (fields.length === 0) return { valid: false, missing: [] };
+
+  const missing: string[] = [];
+  for (const field of fields) {
+    if (!field.required) continue;
+    const row = findRowByLabel(field.label);
+    if (!row || !rowIsFilled(row)) missing.push(field.id);
+  }
+
+  return { valid: missing.length === 0, missing };
+}

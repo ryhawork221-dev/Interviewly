@@ -1,5 +1,11 @@
 /** Host suffixes for ATS sites the extension auto-fill bot supports. */
-export const BOT_APPLICATION_HOST_SUFFIXES = ["gem.com", "greenhouse.io", "jobdiva.com", "myworkdayjobs.com"] as const;
+export const BOT_APPLICATION_HOST_SUFFIXES = [
+  "applytojob.com",
+  "gem.com",
+  "greenhouse.io",
+  "jobdiva.com",
+  "myworkdayjobs.com",
+] as const;
 
 /** True when the original job post URL is on a domain the apply bot can handle. */
 export function isBotSupportedJobUrl(url: string): boolean {

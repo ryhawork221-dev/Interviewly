@@ -1,4 +1,5 @@
 import { type BotScenario } from "./base";
+import { applyToJobScenario } from "./applytojob";
 import { gemScenario } from "./gem";
 import { greenhouseScenario } from "./greenhouse";
 import { jobdivaScenario } from "./jobdiva";
@@ -9,6 +10,7 @@ import { workdayScenario } from "./workday";
  * returns true for the current URL handles the page.
  */
 export const SCENARIOS: BotScenario[] = [
+  applyToJobScenario,
   gemScenario,
   greenhouseScenario,
   jobdivaScenario,
