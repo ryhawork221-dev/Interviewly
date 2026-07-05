@@ -47,21 +47,26 @@ export function isClosedPage(): boolean {
   return /this position is no longer available/i.test(bodyText());
 }
 
+const SKIP_FIELD_ROW_IDS = new Set([
+  "resumator-message-required",
+  "resumator-submit",
+  "resumator-recaptcha",
+  "resumator-resumes-title",
+]);
+
+function isFieldRow(row: Element): boolean {
+  const id = row.id ?? "";
+  if (SKIP_FIELD_ROW_IDS.has(id)) return false;
+  return row.querySelector('input:not([type="hidden"]), textarea, select') != null;
+}
+
 export function fieldRows(form: HTMLFormElement): Element[] {
-  const classic = Array.from(form.querySelectorAll(".job-form-fields > .form-group"));
+  const classic = Array.from(form.querySelectorAll(".form-group")).filter(isFieldRow);
   if (classic.length > 0) return classic;
 
   return Array.from(form.querySelectorAll(".resumator-field-wrapper")).filter((row) => {
     const id = row.id ?? "";
-    if (
-      !id ||
-      id === "resumator-message-required" ||
-      id === "resumator-submit" ||
-      id === "resumator-recaptcha" ||
-      id === "resumator-resumes-title"
-    ) {
-      return false;
-    }
+    if (!id || SKIP_FIELD_ROW_IDS.has(id)) return false;
     return row.querySelector("input, textarea, select") != null;
   });
 }
@@ -163,11 +168,21 @@ function normalizeChoice(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+function isPlaceholderSelectOption(option: HTMLOptionElement): boolean {
+  if (option.value === "resumator_no_selection") return true;
+  const text = (option.textContent ?? "").trim().toLowerCase();
+  if (/^--\s*no answer/i.test(text) || text === "no answer") return true;
+  return option.value === "0" && text === "no answer";
+}
+
+function selectableOptions(select: HTMLSelectElement): HTMLOptionElement[] {
+  return Array.from(select.options).filter((option) => !isPlaceholderSelectOption(option));
+}
+
 export function extractSelectOptions(row: Element): string[] {
   const select = row.querySelector<HTMLSelectElement>("select");
   if (!select) return [];
-  return Array.from(select.options)
-    .filter((option) => option.value !== "resumator_no_selection")
+  return selectableOptions(select)
     .map((option) => (option.textContent ?? option.value).trim())
     .filter(Boolean);
 }
@@ -178,7 +193,7 @@ export function fillSelect(row: Element, value: string): boolean {
   if (selectHasValue(row)) return true;
 
   const wanted = normalizeChoice(value);
-  const options = Array.from(select.options).filter((option) => option.value !== "resumator_no_selection");
+  const options = selectableOptions(select);
   const match =
     options.find((option) => normalizeChoice(option.textContent ?? option.value) === wanted) ??
     options.find((option) => normalizeChoice(option.textContent ?? option.value).includes(wanted)) ??
@@ -302,7 +317,9 @@ export function nativeInputHasValue(row: Element): boolean {
 export function selectHasValue(row: Element): boolean {
   const select = row.querySelector<HTMLSelectElement>("select");
   if (!select) return false;
-  return select.value.trim().length > 0 && select.value !== "resumator_no_selection";
+  const selected = select.selectedOptions[0];
+  if (!selected) return false;
+  return !isPlaceholderSelectOption(selected);
 }
 
 export function radioHasValue(row: Element): boolean {
@@ -315,6 +332,82 @@ export function radioHasValue(row: Element): boolean {
 export function fileInputHasValue(): boolean {
   const input = document.querySelector<HTMLInputElement>("#resumator-resume-value");
   return input instanceof HTMLInputElement && (input.files?.length ?? 0) > 0;
+}
+
+export function rowFieldError(row: Element): string {
+  const error = row.querySelector(".dv_error, .resumator-error");
+  return (error?.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
+export function rowHasError(row: Element): boolean {
+  return rowFieldError(row).length > 0;
+}
+
+export function extractFieldErrors(): Record<string, string> {
+  const form = getForm();
+  if (!form) return {};
+
+  const errors: Record<string, string> = {};
+  for (const row of fieldRows(form)) {
+    const message = rowFieldError(row);
+    if (!message) continue;
+    const label = normalizedLabel(row);
+    if (label) errors[label] = message;
+  }
+  return errors;
+}
+
+export function clearRowValue(row: Element): void {
+  const type = controlType(row);
+  switch (type) {
+    case "textarea":
+    case "text": {
+      const el = textInput(row);
+      if (el) setNativeValue(el, "");
+      break;
+    }
+    case "select": {
+      const select = row.querySelector<HTMLSelectElement>("select");
+      if (!select) break;
+      const placeholder = Array.from(select.options).find(isPlaceholderSelectOption);
+      select.value = placeholder?.value ?? select.options[0]?.value ?? "";
+      select.dispatchEvent(new Event("input", { bubbles: true }));
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      break;
+    }
+    case "radio": {
+      for (const input of choiceInputs(row)) {
+        if (input.checked) input.click();
+      }
+      break;
+    }
+    case "checkbox": {
+      for (const input of questionnaireCheckboxInputs(row)) {
+        if (input.checked) input.click();
+      }
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+/** Clear values for fields showing validation errors; returns label → error message. */
+export function clearFieldsWithErrors(): Record<string, string> {
+  const errors = extractFieldErrors();
+  const form = getForm();
+  if (!form || Object.keys(errors).length === 0) return errors;
+
+  for (const row of fieldRows(form)) {
+    if (rowHasError(row)) clearRowValue(row);
+  }
+  return errors;
+}
+
+export function removeFieldErrorNodes(): void {
+  const form = getForm();
+  if (!form) return;
+  form.querySelectorAll(".dv_error, .resumator-error").forEach((el) => el.remove());
 }
 
 export function rowIsFilled(row: Element): boolean {

@@ -59,6 +59,13 @@ export function mergePageAnswers(
   return next;
 }
 
+export function removePageAnswers(ids: string[]): void {
+  if (ids.length === 0) return;
+  const answers = loadPageAnswers();
+  for (const id of ids) delete answers[id];
+  savePageAnswers(answers);
+}
+
 /** Cooperative stop flag, stored so any context/function can read or set it. */
 export function requestStop(): void {
   try {

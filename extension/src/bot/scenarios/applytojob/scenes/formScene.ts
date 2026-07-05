@@ -1,8 +1,16 @@
 import { buildQuestionsPayload, assertQuestionAnswers } from "../../../answers";
 import { requestAnswers } from "../../../contentRequests";
-import { loadPageAnswers, loadPageConfig, mergePageAnswers } from "../../../pageSession";
+import { loadPageAnswers, loadPageConfig, mergePageAnswers, removePageAnswers } from "../../../pageSession";
 import type { BotSceneHandler } from "../../base";
-import { clickSubmitApplication, fillProfileFields, getForm, hasRecaptcha, recaptchaTokenPresent } from "../dom";
+import {
+  clearFieldsWithErrors,
+  clickSubmitApplication,
+  fillProfileFields,
+  getForm,
+  hasRecaptcha,
+  recaptchaTokenPresent,
+  removeFieldErrorNodes,
+} from "../dom";
 import { extractForm, fillForm, validateForm } from "../form";
 
 const VALIDATE_DELAY_MS = 2000;
@@ -23,6 +31,14 @@ export class ApplyToJobFormScene implements BotSceneHandler {
 
     let answers = { ...loadPageAnswers() };
 
+    const fieldErrors = clearFieldsWithErrors();
+    if (Object.keys(fieldErrors).length > 0) {
+      console.log("[bot] clearing fields with validation errors", fieldErrors);
+      removeFieldErrorNodes();
+      removePageAnswers(Object.keys(fieldErrors));
+      for (const id of Object.keys(fieldErrors)) delete answers[id];
+    }
+
     const fields = await extractForm({ loadSelectOptions: true, onlyInvalid: true });
     if (fields.length === 0) {
       console.log("[bot] no invalid fields to fill");
@@ -35,7 +51,15 @@ export class ApplyToJobFormScene implements BotSceneHandler {
     );
     if (questionFields.length > 0) {
       if (!config.qaPath) throw new Error("Q&A path missing — form has questions to answer");
-      const raw = await requestAnswers(config.applicationId, buildQuestionsPayload(questionFields));
+      const feedback = Object.fromEntries(
+        questionFields
+          .filter((field) => fieldErrors[field.id])
+          .map((field) => [field.id, fieldErrors[field.id] as string])
+      );
+      const raw = await requestAnswers(
+        config.applicationId,
+        buildQuestionsPayload(questionFields, feedback)
+      );
       answers = mergePageAnswers(raw);
       assertQuestionAnswers(questionFields, answers);
     }

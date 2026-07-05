@@ -11,14 +11,26 @@ export function parseBatchAnswers(raw: string): Record<string, string | string[]
   return {};
 }
 
-export function buildQuestionsPayload(fields: BotFormField[]): string {
-  const questions = fields.map((f) => ({
-    id: f.id,
-    label: f.label,
-    type: f.type,
-    options: f.options,
-  }));
-  return `Required application questions\n${JSON.stringify(questions, null, 2)}`;
+export function buildQuestionsPayload(
+  fields: BotFormField[],
+  feedback: Record<string, string> = {}
+): string {
+  const questions = fields.map((f) => {
+    const question: Record<string, unknown> = {
+      id: f.id,
+      label: f.label,
+      type: f.type,
+      options: f.options,
+    };
+    const validationError = feedback[f.id];
+    if (validationError) question.validationError = validationError;
+    return question;
+  });
+  const header =
+    Object.keys(feedback).length > 0
+      ? "Required application questions (fix validation errors from the form)\n"
+      : "Required application questions\n";
+  return `${header}${JSON.stringify(questions, null, 2)}`;
 }
 
 function isAnswerEmpty(value: string | string[] | null | undefined): boolean {
