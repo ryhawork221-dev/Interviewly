@@ -27,6 +27,8 @@ export function maybeResumeBotApply(): void {
   void startBotRunner();
 }
 
+const STUCK_UNKNOWN_ERROR = `Stuck on scene "${DEFAULT_SCENES.unknown}"`;
+
 export async function startBotRunner(): Promise<void> {
   const config = loadPageConfig();
   if (!config) return;
@@ -39,7 +41,11 @@ export async function startBotRunner(): Promise<void> {
     await runLoop(config);
   } catch (e) {
     const message = e instanceof Error ? e.message : "Bot apply failed";
-    await reportDone(config.applicationId, "error", message);
+    if (message === STUCK_UNKNOWN_ERROR) {
+      await reportDone(config.applicationId, "withheld");
+    } else {
+      await reportDone(config.applicationId, "error", message);
+    }
   } finally {
     runnerActive = false;
   }
@@ -99,7 +105,7 @@ async function runLoop(config: BotStartConfig): Promise<void> {
     const current = scenario?.detectScene() ?? DEFAULT_SCENES.unknown;
     if (current === scene) {
       retry++;
-      if (retry > MAX_SCENE_RETRY) throw new Error(`Stuck on scene "${scene}"`);
+      if (retry > MAX_SCENE_RETRY) throw new Error(STUCK_UNKNOWN_ERROR);
     } else {
       scene = current;
       retry = 0;

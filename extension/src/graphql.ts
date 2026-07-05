@@ -336,21 +336,36 @@ export async function gqlApplyBatchApplications(): Promise<ApplyBatchApplication
   return rows.map(mapApplyBatchApplication);
 }
 
+export async function gqlUpdateApplication(
+  applicationId: string,
+  input: { status?: string }
+): Promise<void> {
+  const res = await extensionApollo.mutate<{ updateApplication: { ok: boolean } }>({
+    mutation: gql`
+      mutation UpdateApplication($id: ID!, $input: ApplicationInput!) {
+        updateApplication(id: $id, input: $input) {
+          ok
+        }
+      }
+    `,
+    variables: { id: applicationId, input },
+  });
+  if (!res.data?.updateApplication?.ok) throw new Error("Update failed");
+}
+
 export async function gqlMarkApplicationApplied(applicationId: string): Promise<void> {
   try {
-    const res = await extensionApollo.mutate<{ updateApplicationStatus: { ok: boolean } }>({
-      mutation: gql`
-        mutation MarkApplicationApplied($id: ID!) {
-          updateApplicationStatus(id: $id, status: applied) {
-            ok
-          }
-        }
-      `,
-      variables: { id: applicationId },
-    });
-    if (!res.data?.updateApplicationStatus?.ok) throw new Error("Update failed");
+    await gqlUpdateApplication(applicationId, { status: "applied" });
   } catch (err) {
     throw new Error(gqlErrorMessage(err, "Mark applied failed"));
+  }
+}
+
+export async function gqlMarkApplicationWithheld(applicationId: string): Promise<void> {
+  try {
+    await gqlUpdateApplication(applicationId, { status: "withheld" });
+  } catch (err) {
+    throw new Error(gqlErrorMessage(err, "Mark withheld failed"));
   }
 }
 

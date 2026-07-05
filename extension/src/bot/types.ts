@@ -103,7 +103,7 @@ export type BotCoordinatorRequest =
   | {
       action: "botDone";
       applicationId: string;
-      reason: "success" | "closed" | "stopped" | "error";
+      reason: "success" | "closed" | "stopped" | "withheld" | "error";
       error?: string;
     };
 

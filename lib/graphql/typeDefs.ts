@@ -5,6 +5,7 @@ export const typeDefs = /* GraphQL */ `
   enum ApplicationStatus {
     applying
     applied
+    withheld
     accepted
     declined
     cancelled

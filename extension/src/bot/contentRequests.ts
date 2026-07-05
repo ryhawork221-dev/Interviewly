@@ -40,7 +40,7 @@ export async function requestAnswers(
 
 export async function reportDone(
   applicationId: string,
-  reason: "success" | "closed" | "stopped" | "error",
+  reason: "success" | "closed" | "stopped" | "withheld" | "error",
   error?: string
 ): Promise<void> {
   await sendCoordinator({ action: "botDone", applicationId, reason, error });

@@ -7,6 +7,7 @@ import {
   gqlSendApplicationQuestions,
   gqlDeleteApplication,
   gqlMarkApplicationApplied,
+  gqlMarkApplicationWithheld,
   subscribeApplicationAnswer,
 } from "../graphql";
 import { parseBatchAnswers } from "../bot/answers";
@@ -221,6 +222,9 @@ export default function BotApplySection() {
       } else if (msg.reason === "success" && applicationId) {
         await gqlMarkApplicationApplied(applicationId);
         setStatus("Applied");
+      } else if (msg.reason === "withheld" && applicationId) {
+        await gqlMarkApplicationWithheld(applicationId);
+        setStatus("Withheld");
       } else if (msg.reason === "error") {
         setError(msg.error ?? "Bot apply failed");
         setStatus("Error");

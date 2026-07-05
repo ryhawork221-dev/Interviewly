@@ -21,6 +21,8 @@ function applicationStatusBadgeClass(status: string): string {
   switch (status) {
     case "applied":
       return "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200";
+    case "withheld":
+      return "bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-200";
     case "accepted":
       return "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200";
     case "declined":

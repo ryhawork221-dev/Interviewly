@@ -245,29 +245,35 @@ export const applicationMutationResolvers = {
         status,
         bot,
       } = args.input;
-      if (!company?.trim() || !title?.trim()) {
-        throw badRequest("Company and job title are required");
-      }
-      if (!resume || typeof resume !== "object") throw badRequest("Resume (JSON object) is required");
-
-      const job: AssociatedJob = {
-        company: company.trim(),
-        aboutCompany: (aboutCompany ?? "").trim(),
-        title: title.trim(),
-        description: (description ?? "").trim(),
-        link: (link ?? "").trim(),
-        originalLink: (originalLink ?? link ?? "").trim() || undefined,
-      };
 
       const update: {
-        associatedJob: AssociatedJob;
-        resume: ResumeData;
+        associatedJob?: AssociatedJob;
+        resume?: ResumeData;
         updatedAt: Date;
         associatedProfile?: ObjectId;
         templateId?: ObjectId;
         status?: ApplicationStatus;
         bot?: boolean;
-      } = { associatedJob: job, resume, updatedAt: new Date() };
+      } = { updatedAt: new Date() };
+
+      const hasJobPayload =
+        company !== undefined || title !== undefined || resume !== undefined;
+      if (hasJobPayload) {
+        if (!company?.trim() || !title?.trim()) {
+          throw badRequest("Company and job title are required");
+        }
+        if (!resume || typeof resume !== "object") throw badRequest("Resume (JSON object) is required");
+
+        update.associatedJob = {
+          company: company.trim(),
+          aboutCompany: (aboutCompany ?? "").trim(),
+          title: title.trim(),
+          description: (description ?? "").trim(),
+          link: (link ?? "").trim(),
+          originalLink: (originalLink ?? link ?? "").trim() || undefined,
+        };
+        update.resume = resume;
+      }
 
       if (status !== undefined) {
         const normalized = normalizeStatus(status);
@@ -287,6 +293,10 @@ export const applicationMutationResolvers = {
           throw forbidden("You do not have access to this profile");
         }
         update.associatedProfile = new ObjectId(newProfileId);
+      }
+
+      if (Object.keys(update).length === 1) {
+        throw badRequest("Nothing to update");
       }
 
       await ctx.db.collection(collections.applications).updateOne({ _id: oid }, { $set: update });

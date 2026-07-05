@@ -130,6 +130,7 @@ export interface UserDoc {
 export const APPLICATION_STATUSES = [
   "applying",
   "applied",
+  "withheld",
   "accepted",
   "declined",
   "cancelled",
@@ -143,6 +144,7 @@ export const DEFAULT_APPLICATION_STATUS: ApplicationStatus = "applying";
 export const APPLICATION_STATUS_LABELS: Record<ApplicationStatus, string> = {
   applying: "Applying",
   applied: "Applied",
+  withheld: "Withheld",
   accepted: "Accepted",
   declined: "Declined",
   cancelled: "Cancelled",
