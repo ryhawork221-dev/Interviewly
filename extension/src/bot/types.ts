@@ -60,6 +60,8 @@ export type BotFieldType =
 export interface BotFormField {
   id: string;
   label: string;
+  /** Extra question context shown below the label (e.g. Ashby description text). */
+  description?: string;
   type: BotFieldType;
   required: boolean;
   options?: string[];

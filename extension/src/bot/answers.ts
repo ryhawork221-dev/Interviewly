@@ -22,6 +22,7 @@ export function buildQuestionsPayload(
       type: f.type,
       options: f.options,
     };
+    if (f.description) question.description = f.description;
     const validationError = feedback[f.id];
     if (validationError) question.validationError = validationError;
     return question;

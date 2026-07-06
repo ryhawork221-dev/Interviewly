@@ -1,5 +1,6 @@
 import { type BotScenario } from "./base";
 import { applyToJobScenario } from "./applytojob";
+import { ashbyScenario } from "./ashby";
 import { bamboohrScenario } from "./bamboohr";
 import { gemScenario } from "./gem";
 import { greenhouseScenario } from "./greenhouse";
@@ -12,6 +13,7 @@ import { workdayScenario } from "./workday";
  */
 export const SCENARIOS: BotScenario[] = [
   applyToJobScenario,
+  ashbyScenario,
   bamboohrScenario,
   gemScenario,
   greenhouseScenario,
