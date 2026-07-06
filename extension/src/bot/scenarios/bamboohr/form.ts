@@ -1,0 +1,191 @@
+import {
+  type BotFillResult,
+  type BotFormField,
+  type BotProfileDetail,
+} from "../../types";
+import { loadPageResume } from "../../pageSession";
+import {
+  attachResumeFile,
+  extractFieldRefs,
+  extractRadioOptions,
+  extractSelectOptionsByName,
+  fieldRefIsFilled,
+  fieldSource,
+  fillRadioGroup,
+  fillSelectByName,
+  getForm,
+  resumeUploaded,
+  setNativeValue,
+  type BambooFieldRef,
+} from "./dom";
+import { buildProfileFormValues } from "./profileMap";
+
+function fieldType(ref: BambooFieldRef): BotFormField["type"] {
+  switch (ref.kind) {
+    case "textarea":
+      return "textarea";
+    case "select":
+      return "select";
+    case "radio":
+      return "radio";
+    case "file":
+      return "file";
+    case "date":
+      return "date";
+    default:
+      return "text";
+  }
+}
+
+function refToField(ref: BambooFieldRef): BotFormField {
+  return {
+    id: ref.id,
+    label: ref.label,
+    type: fieldType(ref),
+    required: true,
+    source: fieldSource(ref),
+  };
+}
+
+/** Extract ONLY required fields, classified as profile vs question. */
+export async function extractForm(options: {
+  loadSelectOptions?: boolean;
+  onlyInvalid?: boolean;
+} = {}): Promise<BotFormField[]> {
+  const loadSelectOptions = options.loadSelectOptions !== false;
+  const onlyInvalid = options.onlyInvalid === true;
+  const form = getForm();
+  if (!form) return [];
+
+  const refs = extractFieldRefs(form);
+  const fields: BotFormField[] = [];
+
+  for (const ref of refs) {
+    if (onlyInvalid && fieldRefIsFilled(ref)) continue;
+
+    const field = refToField(ref);
+
+    if (field.type === "select" && loadSelectOptions && ref.name) {
+      const optionsList = await extractSelectOptionsByName(ref.name);
+      field.options = optionsList.length > 0 ? optionsList : undefined;
+    }
+
+    if (field.type === "radio") {
+      const optionsList = extractRadioOptions(ref.element as HTMLFieldSetElement);
+      field.options = optionsList.length > 0 ? optionsList : undefined;
+    }
+
+    fields.push(field);
+  }
+
+  return fields;
+}
+
+function fieldValue(
+  field: BotFormField,
+  profileValues: Record<string, string>,
+  answers: Record<string, string | string[]>
+): string | string[] {
+  if (field.source === "profile") return profileValues[field.label] ?? "";
+  return answers[field.id] ?? "";
+}
+
+function fieldValueString(
+  field: BotFormField,
+  profileValues: Record<string, string>,
+  answers: Record<string, string | string[]>
+): string {
+  const value = fieldValue(field, profileValues, answers);
+  return Array.isArray(value) ? value.join(", ") : value;
+}
+
+function findRefByLabel(label: string): BambooFieldRef | null {
+  const form = getForm();
+  if (!form) return null;
+  return extractFieldRefs(form).find((ref) => ref.label === label) ?? null;
+}
+
+function fillTextRef(ref: BambooFieldRef, value: string): boolean {
+  const el = ref.element;
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+    if (textControlHasValue(el)) return true;
+    setNativeValue(el, value);
+    return textControlHasValue(el);
+  }
+  return false;
+}
+
+function textControlHasValue(el: HTMLInputElement | HTMLTextAreaElement): boolean {
+  return (el.value ?? "").trim().length > 0;
+}
+
+export async function fillForm(
+  answers: Record<string, string | string[]>,
+  profileDetail: BotProfileDetail,
+  fields: BotFormField[]
+): Promise<BotFillResult> {
+  const filled: string[] = [];
+  const missingRequired: string[] = [];
+  const profileValues = buildProfileFormValues(profileDetail);
+  const form = getForm();
+
+  for (const field of fields) {
+    const ref = findRefByLabel(field.label);
+    if (!ref) {
+      if (field.required) missingRequired.push(field.id);
+      continue;
+    }
+
+    try {
+      if (field.type === "file") {
+        if (form && resumeUploaded(form)) {
+          filled.push(field.id);
+          continue;
+        }
+        const resume = loadPageResume();
+        if (resume?.dataBase64 && attachResumeFile(resume.dataBase64, resume.filename ?? "resume.pdf")) {
+          filled.push(field.id);
+        } else if (field.required) missingRequired.push(field.id);
+        continue;
+      }
+
+      if (field.type === "select") {
+        const value = fieldValueString(field, profileValues, answers);
+        const ok = value && ref.name ? await fillSelectByName(ref.name, value) : false;
+        if (ok) filled.push(field.id);
+        else if (field.required) missingRequired.push(field.id);
+        continue;
+      }
+
+      if (field.type === "radio") {
+        const value = fieldValueString(field, profileValues, answers);
+        const ok = value && fillRadioGroup(ref.element as HTMLFieldSetElement, value);
+        if (ok) filled.push(field.id);
+        else if (field.required) missingRequired.push(field.id);
+        continue;
+      }
+
+      const value = fieldValueString(field, profileValues, answers);
+      if (value && fillTextRef(ref, value)) filled.push(field.id);
+      else if (field.required) missingRequired.push(field.id);
+    } catch (e) {
+      if (field.required) missingRequired.push(field.id);
+      console.warn(`[bamboohr] fill failed for ${field.id}`, e);
+    }
+  }
+
+  return { filled, missingRequired, valid: missingRequired.length === 0 };
+}
+
+export function validateForm(fields: BotFormField[]): { valid: boolean; missing: string[] } {
+  if (fields.length === 0) return { valid: false, missing: [] };
+
+  const missing: string[] = [];
+  for (const field of fields) {
+    if (!field.required) continue;
+    const ref = findRefByLabel(field.label);
+    if (!ref || !fieldRefIsFilled(ref)) missing.push(field.id);
+  }
+
+  return { valid: missing.length === 0, missing };
+}
