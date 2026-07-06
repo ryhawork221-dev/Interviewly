@@ -643,7 +643,6 @@ export async function gqlProfileDetail(profileId: string): Promise<BotProfileDet
             county
             phone
             email
-            link
             linkedin
           }
         }
