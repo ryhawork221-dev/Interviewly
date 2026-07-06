@@ -11,6 +11,21 @@ export function parseBatchAnswers(raw: string): Record<string, string | string[]
   return {};
 }
 
+/** Field ids with `type: "file"` from a questions JSON payload. */
+export function fileFieldIdsFromQuestionsPayload(questions: string): string[] {
+  const idx = questions.indexOf("[");
+  if (idx < 0) return [];
+  try {
+    const parsed = JSON.parse(questions.slice(idx)) as { id?: string; type?: string }[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((q) => q.type === "file" && typeof q.id === "string" && q.id.length > 0)
+      .map((q) => q.id as string);
+  } catch {
+    return [];
+  }
+}
+
 export function buildQuestionsPayload(
   fields: BotFormField[],
   feedback: Record<string, string> = {}

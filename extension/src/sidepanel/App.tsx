@@ -13,7 +13,6 @@ import { parseAndValidateResumeFromCode } from "../parseResumeJson";
 import ApplyBatchSection from "./ApplyBatchSection";
 import BotApplySection from "./BotApplySection";
 import { sendToChatGptScript, sendToPageScript } from "../tabsMessage";
-// import { downloadCoverLetterPdf } from "../coverLetterPdf";
 
 interface Profile {
   _id: string;
@@ -531,23 +530,6 @@ export default function App() {
   //     a.download = `resume-${lastResult.company.replace(/[^a-zA-Z0-9-_]/g, "-")}.pdf`;
   //     a.click();
   //     URL.revokeObjectURL(url);
-  //   } catch (e) {
-  //     setError(e instanceof Error ? e.message : "Download failed");
-  //   }
-  // };
-
-  // const handleDownloadCoverLetter = async () => {
-  //   if (!lastResult) return;
-  //   setError("");
-  //   try {
-  //     const res = await fetchWithAuth(`/api/applications/${lastResult.applicationId}`);
-  //     if (!res.ok) throw new Error("Failed to load application");
-  //     const app = await res.json();
-  //     const coverLetter = (app as { coverLetter?: string }).coverLetter ?? "";
-  //     downloadCoverLetterPdf(
-  //       coverLetter,
-  //       `cover-letter-${lastResult.company.replace(/[^a-zA-Z0-9-_]/g, "-")}.pdf`
-  //     );
   //   } catch (e) {
   //     setError(e instanceof Error ? e.message : "Download failed");
   //   }

@@ -3,7 +3,7 @@
   "name": "Interviewly",
   "version": "1.0.0",
   "description": "Interviewly — resumes and job tools from the web app",
-  "permissions": ["storage", "cookies", "tabs", "scripting", "activeTab", "sidePanel", "contextMenus"],
+  "permissions": ["storage", "cookies", "tabs", "scripting", "activeTab", "sidePanel", "contextMenus", "debugger"],
   "host_permissions": ["<all_urls>"],
   "side_panel": {
     "default_path": "sidepanel.html"

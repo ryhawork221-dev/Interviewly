@@ -1,12 +1,14 @@
 const WORKDAY_AUTOFILL_SUFFIX = "/apply/autofillWithResume";
 const ASHBY_APPLICATION_SUFFIX = "/application";
 const FRESHTEAM_APPLICANT_HASH = "#applicant-form";
+const RIPPLING_APPLY_SUFFIX = "/apply";
 
 /** Normalize a job URL before opening the tab (side panel only). */
 export function resolveBotJobOpenUrl(url: string): string {
   if (/\.wd\d+\.myworkdayjobs\.com/i.test(url)) return resolveWorkdayUrl(url);
   if (/jobs\.ashbyhq\.com/i.test(url)) return resolveAshbyUrl(url);
   if (/\.freshteam\.com/i.test(url)) return resolveFreshteamUrl(url);
+  if (/ats\.rippling\.com/i.test(url)) return resolveRipplingUrl(url);
   return url;
 }
 
@@ -30,6 +32,20 @@ function resolveAshbyUrl(url: string): string {
     const path = u.pathname.replace(/\/$/, "");
     if (!path.endsWith(ASHBY_APPLICATION_SUFFIX)) {
       u.pathname = `${path}${ASHBY_APPLICATION_SUFFIX}`;
+    }
+    return u.href;
+  } catch {
+    return url;
+  }
+}
+
+/** Rippling job URLs (ats.rippling.com/[org]/jobs/[jobId]) need /apply appended. */
+function resolveRipplingUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    const path = u.pathname.replace(/\/$/, "");
+    if (!path.endsWith(RIPPLING_APPLY_SUFFIX)) {
+      u.pathname = `${path}${RIPPLING_APPLY_SUFFIX}`;
     }
     return u.href;
   } catch {

@@ -6,6 +6,7 @@ import { freshteamScenario } from "./freshteam";
 import { gemScenario } from "./gem";
 import { greenhouseScenario } from "./greenhouse";
 import { jobdivaScenario } from "./jobdiva";
+import { ripplingScenario } from "./rippling";
 import { workdayScenario } from "./workday";
 
 /**
@@ -20,6 +21,7 @@ export const SCENARIOS: BotScenario[] = [
   gemScenario,
   greenhouseScenario,
   jobdivaScenario,
+  ripplingScenario,
   workdayScenario,
 ];
 

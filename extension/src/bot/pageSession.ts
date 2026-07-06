@@ -2,6 +2,7 @@ import type { BotProfileDetail, BotResumeBlob, BotStartConfig } from "./types";
 
 const CONFIG_KEY = "botApply.config";
 const ANSWERS_KEY = "botApply.answers";
+const COVER_LETTER_BLOBS_KEY = "botApply.coverLetterBlobs";
 const STOP_KEY = "botApply.stop";
 const REPORTED_KEY = "botApply.reported";
 
@@ -41,6 +42,22 @@ export function loadPageProfile(): BotProfileDetail | null {
 
 export function loadPageResume(): BotResumeBlob | null {
   return loadPageConfig()?.resume ?? null;
+}
+
+export function loadPageCoverLetterBlobs(): Record<string, BotResumeBlob> {
+  return readJson<Record<string, BotResumeBlob>>(COVER_LETTER_BLOBS_KEY) ?? {};
+}
+
+export function loadPageCoverLetter(fieldId: string): BotResumeBlob | null {
+  return loadPageCoverLetterBlobs()[fieldId] ?? null;
+}
+
+export function mergePageCoverLetterBlobs(
+  patch: Record<string, BotResumeBlob>
+): Record<string, BotResumeBlob> {
+  const next = { ...loadPageCoverLetterBlobs(), ...patch };
+  writeJson(COVER_LETTER_BLOBS_KEY, next);
+  return next;
 }
 
 export function loadPageAnswers(): Record<string, string | string[]> {
@@ -112,6 +129,7 @@ export function clearPageBotState(): void {
   try {
     window.sessionStorage.removeItem(CONFIG_KEY);
     window.sessionStorage.removeItem(ANSWERS_KEY);
+    window.sessionStorage.removeItem(COVER_LETTER_BLOBS_KEY);
     window.sessionStorage.removeItem(STOP_KEY);
   } catch {
     /* ignore */

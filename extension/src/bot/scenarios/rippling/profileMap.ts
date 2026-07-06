@@ -1,0 +1,61 @@
+import type { BotProfileDetail } from "../../types";
+
+/** Rippling `data-input` keys for standard application fields. */
+/** Rippling cover letter file upload (`data-testid="cover_letter"`). */
+export const RIPPLING_COVER_LETTER_FIELD = "cover_letter";
+
+export const RIPPLING_PROFILE_FIELDS = {
+  resume: "resume",
+  first_name: "first_name",
+  last_name: "last_name",
+  email: "email",
+  phone_number: "phone_number",
+  location: "location",
+  current_company: "current_company",
+  linkedin_link: "linkedin_link",
+  website_link: "website_link",
+  sms_opt_in: "sms_opt_in",
+} as const;
+
+const PROFILE_DATA_INPUTS = new Set<string>([
+  RIPPLING_PROFILE_FIELDS.first_name,
+  RIPPLING_PROFILE_FIELDS.last_name,
+  RIPPLING_PROFILE_FIELDS.email,
+  RIPPLING_PROFILE_FIELDS.phone_number,
+  RIPPLING_PROFILE_FIELDS.location,
+  RIPPLING_PROFILE_FIELDS.current_company,
+  RIPPLING_PROFILE_FIELDS.linkedin_link,
+  RIPPLING_PROFILE_FIELDS.website_link,
+]);
+
+export function isProfileDataInput(dataInput: string): boolean {
+  return PROFILE_DATA_INPUTS.has(dataInput);
+}
+
+function formatLocation(profile: BotProfileDetail): string {
+  const city = profile.city?.trim() ?? "";
+  const state = profile.state?.trim() ?? "";
+  if (city && state) return `${city}, ${state}`;
+  return city || state || profile.addressLine1?.trim() || "";
+}
+
+/** Fill values keyed by Rippling `data-input` attribute. */
+export function buildProfileValuesByDataInput(profile: BotProfileDetail): Record<string, string> {
+  const values: Record<string, string> = {};
+
+  if (profile.firstName?.trim()) values[RIPPLING_PROFILE_FIELDS.first_name] = profile.firstName.trim();
+  if (profile.lastName?.trim()) values[RIPPLING_PROFILE_FIELDS.last_name] = profile.lastName.trim();
+  if (profile.email?.trim()) values[RIPPLING_PROFILE_FIELDS.email] = profile.email.trim();
+  if (profile.phone?.trim()) values[RIPPLING_PROFILE_FIELDS.phone_number] = profile.phone.trim();
+
+  const linkedin = profile.linkedin?.trim();
+  if (linkedin) values[RIPPLING_PROFILE_FIELDS.linkedin_link] = linkedin;
+
+  const link = profile.link?.trim();
+  if (link) values[RIPPLING_PROFILE_FIELDS.website_link] = link;
+
+  const location = formatLocation(profile);
+  if (location) values[RIPPLING_PROFILE_FIELDS.location] = location;
+
+  return values;
+}

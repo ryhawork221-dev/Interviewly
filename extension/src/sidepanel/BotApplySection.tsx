@@ -10,9 +10,10 @@ import {
   gqlMarkApplicationWithheld,
   subscribeApplicationAnswer,
 } from "../graphql";
-import { parseBatchAnswers } from "../bot/answers";
+import { parseBatchAnswers, fileFieldIdsFromQuestionsPayload } from "../bot/answers";
 import { resolveBotJobOpenUrl } from "../bot/jobOpenUrl";
 import type { BotResumeBlob, BotStartConfig } from "../bot/types";
+import { coverLetterTextToBlob } from "../coverLetterPdf";
 import { injectContentScript, sendToBotScript } from "../tabsMessage";
 
 function sleep(ms: number): Promise<void> {
@@ -60,6 +61,39 @@ function askChatGpt(
       })
       .catch(reject);
   });
+}
+
+function buildCoverLetterBlobsFromAnswers(
+  questions: string,
+  answers: Record<string, string | string[]>
+): Record<string, BotResumeBlob> | undefined {
+  const fileIds = fileFieldIdsFromQuestionsPayload(questions);
+  if (fileIds.length === 0) return undefined;
+
+  const blobs: Record<string, BotResumeBlob> = {};
+  for (const id of fileIds) {
+    const raw = answers[id];
+    const text = Array.isArray(raw) ? raw.join("\n") : raw;
+    if (typeof text !== "string" || !text.trim()) continue;
+
+    const filename = "cover letter.pdf";
+    blobs[id] = coverLetterTextToBlob(text.trim(), filename);
+  }
+
+  return Object.keys(blobs).length > 0 ? blobs : undefined;
+}
+
+async function askChatGptWithFileBlobs(
+  applicationId: string,
+  path: string,
+  questions: string
+): Promise<{
+  answers: Record<string, string | string[]>;
+  coverLetterBlobs?: Record<string, BotResumeBlob>;
+}> {
+  const answers = await askChatGpt(applicationId, path, questions);
+  const coverLetterBlobs = buildCoverLetterBlobsFromAnswers(questions, answers);
+  return { answers, coverLetterBlobs };
 }
 
 async function waitForTabComplete(tabId: number, timeoutMs = 60_000): Promise<void> {
@@ -271,8 +305,10 @@ export default function BotApplySection() {
       if (msg?.action === "botRequestAnswers") {
         const applicationId = msg.applicationId ?? "";
         const questions = msg.questions ?? "";
-        void askChatGpt(applicationId, qaPathRef.current, questions)
-          .then((answers) => sendResponse({ ok: true, answers }))
+        void askChatGptWithFileBlobs(applicationId, qaPathRef.current, questions)
+          .then(({ answers, coverLetterBlobs }) =>
+            sendResponse({ ok: true, answers, coverLetterBlobs })
+          )
           .catch((e) =>
             sendResponse({
               ok: false,

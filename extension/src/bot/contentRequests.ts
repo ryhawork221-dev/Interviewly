@@ -2,6 +2,7 @@ import {
   clearPageBotState,
   isTerminalReported,
   markTerminalReported,
+  mergePageCoverLetterBlobs,
 } from "./pageSession";
 import type { BotAnswersResponse, BotGreenhouseCodeResponse, BotWorkdayVerificationLinkResponse } from "./types";
 
@@ -39,6 +40,9 @@ export async function requestAnswers(
   });
   if (!res?.ok || !res.answers) {
     throw new Error(res?.error ?? "Failed to get ChatGPT answers");
+  }
+  if (res.coverLetterBlobs && Object.keys(res.coverLetterBlobs).length > 0) {
+    mergePageCoverLetterBlobs(res.coverLetterBlobs);
   }
   return res.answers;
 }
@@ -99,5 +103,17 @@ export async function requestOpenTabUntilLoadedAndClose(
   });
   if (!res?.ok) {
     throw new Error(res?.error ?? "Failed to open and close verification tab");
+  }
+}
+
+/** Trusted viewport click via Chrome DevTools Protocol (background service worker). */
+export async function requestRealMouseClick(clientX: number, clientY: number): Promise<void> {
+  const res = await sendCoordinator<{ ok: boolean; error?: string }>({
+    action: "botDispatchRealMouseClick",
+    clientX,
+    clientY,
+  });
+  if (!res?.ok) {
+    throw new Error(res?.error ?? "Trusted mouse click failed");
   }
 }

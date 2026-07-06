@@ -1,10 +1,18 @@
 import { jsPDF } from "jspdf";
+import type { BotResumeBlob } from "./bot/types";
 
 const MARGIN = 20;
 const LINE_HEIGHT = 6;
 const FONT_SIZE = 12;
 
-export function downloadCoverLetterPdf(text: string, filename: string): void {
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+
+function buildCoverLetterPdf(text: string): jsPDF {
   const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const pageWidth = pdf.internal.pageSize.getWidth();
   const pageHeight = pdf.internal.pageSize.getHeight();
@@ -31,5 +39,16 @@ export function downloadCoverLetterPdf(text: string, filename: string): void {
     y += LINE_HEIGHT * 0.3;
   }
 
-  pdf.save(filename);
+  return pdf;
+}
+
+/** Build a PDF blob for bot file upload (e.g. Rippling cover letter field). */
+export function coverLetterTextToBlob(text: string, filename = "cover letter.pdf"): BotResumeBlob {
+  const pdf = buildCoverLetterPdf(text);
+  const buffer = pdf.output("arraybuffer") as ArrayBuffer;
+  return { dataBase64: arrayBufferToBase64(buffer), filename };
+}
+
+export function downloadCoverLetterPdf(text: string, filename: string): void {
+  buildCoverLetterPdf(text).save(filename);
 }

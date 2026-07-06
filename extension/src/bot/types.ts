@@ -103,6 +103,11 @@ export type BotCoordinatorRequest =
       settleMs?: number;
     }
   | {
+      action: "botDispatchRealMouseClick";
+      clientX: number;
+      clientY: number;
+    }
+  | {
       action: "botDone";
       applicationId: string;
       reason: "success" | "closed" | "stopped" | "withheld" | "error";
@@ -112,6 +117,8 @@ export type BotCoordinatorRequest =
 export interface BotAnswersResponse {
   ok: boolean;
   answers?: Record<string, string | string[]>;
+  /** PDF blobs for file-type question answers (field id → blob). */
+  coverLetterBlobs?: Record<string, BotResumeBlob>;
   error?: string;
 }
 

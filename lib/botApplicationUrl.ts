@@ -7,6 +7,7 @@ export const BOT_APPLICATION_HOST_SUFFIXES = [
   "greenhouse.io",
   "jobdiva.com",
   "myworkdayjobs.com",
+  "rippling.com",
 ] as const;
 
 /** True when the original job post URL is on a domain the apply bot can handle. */
