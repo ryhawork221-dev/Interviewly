@@ -30,20 +30,21 @@ export function hasApplyForm(): boolean {
   return form.querySelector("#btn-submit, #resume-upload-input") != null;
 }
 
-/** Post-submit confirmation — /[org]/[jobId]/thanks. */
-export function isThanksUrl(url = location.href): boolean {
+/** Post-submit confirmation — /[org]/[jobId]/thanks or /already-received. */
+export function isSuccessUrl(url = location.href): boolean {
   try {
-    return /^\/[^/]+\/[^/]+\/thanks\/?$/i.test(new URL(url).pathname);
+    return /^\/[^/]+\/[^/]+\/(thanks|already-received)\/?$/i.test(new URL(url).pathname);
   } catch {
-    return /jobs\.lever\.co\/[^/]+\/[^/]+\/(thanks | already-received)\/?/i.test(url);
+    return /jobs\.lever\.co\/[^/]+\/[^/]+\/(thanks|already-received)\/?/i.test(url);
   }
 }
 
 export function hasApplySuccess(): boolean {
-  if (isThanksUrl()) return true;
+  if (isSuccessUrl()) return true;
 
   const text = bodyText();
   return (
+    /your application was already submitted/i.test(text) ||
     /thank you for applying/i.test(text) ||
     /application (has been )?(submitted|received)/i.test(text) ||
     /successfully applied/i.test(text)
