@@ -10,6 +10,8 @@ export interface GraphQLContext {
   isAdmin: boolean;
   /** Loads (and memoizes for this request) the full user document. */
   loadUser: () => Promise<WithId<Document> | null>;
+  /** Incoming HTTP request (subscriptions: aborts when the client disconnects). */
+  request?: Request;
 }
 
 /**

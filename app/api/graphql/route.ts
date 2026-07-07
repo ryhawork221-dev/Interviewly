@@ -1,4 +1,4 @@
-import { createYoga } from "graphql-yoga";
+import { createYoga, useExecutionCancellation } from "graphql-yoga";
 import { schema } from "@/lib/graphql/schema";
 import { createGraphQLContext } from "@/lib/graphql/context";
 
@@ -7,7 +7,11 @@ export const dynamic = "force-dynamic";
 
 const yoga = createYoga({
   schema,
-  context: () => createGraphQLContext(),
+  plugins: [useExecutionCancellation()],
+  context: async ({ request }) => ({
+    ...(await createGraphQLContext()),
+    request,
+  }),
   graphqlEndpoint: "/api/graphql",
   fetchAPI: { Response },
 });

@@ -57,6 +57,21 @@ const sseClient = createSSEClient({
   retryAttempts: Number.POSITIVE_INFINITY,
 });
 
+/** Listener subscriptions: no auto-retry — RelayListener reconnects only while actively listening. */
+const listenerSseClient = createSSEClient({
+  url: async () => {
+    const baseUrl = await getBaseUrl();
+    return `${baseUrl.replace(/\/$/, "")}/api/graphql`;
+  },
+  fetchFn: (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const cookie = await getSessionCookie();
+    const headers = new Headers(init?.headers);
+    if (cookie) headers.set("Cookie", cookie);
+    return fetch(input, { ...init, headers, credentials: "include" });
+  }) as typeof fetch,
+  retryAttempts: 0,
+});
+
 export interface ExtensionProfile {
   _id: string;
   profile?: { info?: { name?: string } };
@@ -502,7 +517,7 @@ export function subscribeJobPrompts(
   path: string,
   handlers: RelaySubscriptionHandlers<RelayJobPrompt>
 ): () => void {
-  return sseClient.subscribe<{ jobPrompts: RelayJobPrompt }>(
+  return listenerSseClient.subscribe<{ jobPrompts: RelayJobPrompt }>(
     {
       query: `
         subscription JobPrompts($path: String!) {

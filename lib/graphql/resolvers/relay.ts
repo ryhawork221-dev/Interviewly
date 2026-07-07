@@ -145,10 +145,10 @@ export const relayMutationResolvers = {
 export const relaySubscriptionResolvers = {
   jobPrompts: {
     subscribe: requireAuth(
-      (_parent: unknown, args: { path: string }): AsyncGenerator<JobPrompt> => {
+      (_parent: unknown, args: { path: string }, ctx: GraphQLContext): AsyncGenerator<JobPrompt> => {
         const path = String(args.path ?? "").trim();
         if (!path) throw badRequest("path is required");
-        return subscribeJobs(path);
+        return subscribeJobs(path, ctx.request?.signal);
       }
     ),
     resolve: (payload: JobPrompt): JobPrompt => payload,

@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import { createPubSub } from "graphql-yoga";
 
 export interface JobPrompt {
@@ -25,8 +26,8 @@ type RelayPubSub = ReturnType<
 
 interface RelayBroker {
   pubSub: RelayPubSub;
-  /** path -> number of active listener subscriptions */
-  pathCounts: Map<string, number>;
+  /** path -> active listener subscription ids */
+  pathListeners: Map<string, Set<string>>;
   /** trackId -> answer awaiting a (possibly not-yet-subscribed) sender */
   answerBuffer: Map<string, { answer: AnswerResult; expiresAt: number }>;
 }
@@ -39,7 +40,7 @@ function createBroker(): RelayBroker {
       job: [path: string, payload: JobPrompt];
       answer: [trackId: string, payload: AnswerResult];
     }>(),
-    pathCounts: new Map(),
+    pathListeners: new Map(),
     answerBuffer: new Map(),
   };
 }
@@ -51,20 +52,23 @@ const broker: RelayBroker = globalRef.__relayBroker ?? (globalRef.__relayBroker 
 
 /** Currently-listening paths (deduplicated, sorted). */
 export function getActivePaths(): string[] {
-  return [...broker.pathCounts.entries()]
-    .filter(([, count]) => count > 0)
-    .map(([path]) => path)
-    .sort((a, b) => a.localeCompare(b));
+  return [...broker.pathListeners.keys()].sort((a, b) => a.localeCompare(b));
 }
 
-function registerPath(path: string): void {
-  broker.pathCounts.set(path, (broker.pathCounts.get(path) ?? 0) + 1);
+function registerPath(path: string, listenerId: string): void {
+  let listeners = broker.pathListeners.get(path);
+  if (!listeners) {
+    listeners = new Set();
+    broker.pathListeners.set(path, listeners);
+  }
+  listeners.add(listenerId);
 }
 
-function unregisterPath(path: string): void {
-  const next = (broker.pathCounts.get(path) ?? 0) - 1;
-  if (next <= 0) broker.pathCounts.delete(path);
-  else broker.pathCounts.set(path, next);
+function unregisterPath(path: string, listenerId: string): void {
+  const listeners = broker.pathListeners.get(path);
+  if (!listeners) return;
+  listeners.delete(listenerId);
+  if (listeners.size === 0) broker.pathListeners.delete(path);
 }
 
 export function publishJob(job: JobPrompt): void {
@@ -72,14 +76,21 @@ export function publishJob(job: JobPrompt): void {
 }
 
 /** Listener stream for a path. Registers the path while iterating. */
-export async function* subscribeJobs(path: string): AsyncGenerator<JobPrompt> {
-  registerPath(path);
+export async function* subscribeJobs(path: string, signal?: AbortSignal): AsyncGenerator<JobPrompt> {
+  const listenerId = randomUUID();
+  registerPath(path, listenerId);
+
+  const cleanup = () => unregisterPath(path, listenerId);
+  signal?.addEventListener("abort", cleanup, { once: true });
+
   try {
     for await (const payload of broker.pubSub.subscribe("job", path)) {
+      if (signal?.aborted) break;
       yield payload;
     }
   } finally {
-    unregisterPath(path);
+    signal?.removeEventListener("abort", cleanup);
+    cleanup();
   }
 }
 

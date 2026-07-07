@@ -84,8 +84,19 @@ export default function RelayListener() {
 
   const listeningRef = useRef(false);
   const unsubscribeRef = useRef<null | (() => void)>(null);
+  const resubscribeTimerRef = useRef<number | undefined>(undefined);
   const masterRef = useRef("");
   const queueRef = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => {
+    return () => {
+      listeningRef.current = false;
+      if (resubscribeTimerRef.current) clearTimeout(resubscribeTimerRef.current);
+      unsubscribeRef.current?.();
+      unsubscribeRef.current = null;
+      void chrome.storage.local.set({ [LISTENING_KEY]: false });
+    };
+  }, []);
 
   useEffect(() => {
     void gqlRelayPrompts()
@@ -140,12 +151,13 @@ export default function RelayListener() {
     }
   }, []);
 
-  // (Re)subscribe whenever listening turns on. graphql-sse auto-retries the
-  // transport; we also re-subscribe on error/complete so a stray drop while the
-  // panel is open never silently stops the listener.
+  // (Re)subscribe whenever listening turns on. We re-subscribe on error/complete
+  // so a stray drop while the panel is open never silently stops the listener.
   useEffect(() => {
     listeningRef.current = listening;
     if (!listening) {
+      if (resubscribeTimerRef.current) clearTimeout(resubscribeTimerRef.current);
+      resubscribeTimerRef.current = undefined;
       unsubscribeRef.current?.();
       unsubscribeRef.current = null;
       return;
@@ -153,8 +165,6 @@ export default function RelayListener() {
 
     const activePath = path.trim();
     if (!activePath) return;
-
-    let resubscribeTimer: number | undefined;
 
     const start = () => {
       if (!listeningRef.current) return;
@@ -166,11 +176,11 @@ export default function RelayListener() {
         error: () => {
           if (!listeningRef.current) return;
           setStatus("Connection dropped — reconnecting…");
-          resubscribeTimer = window.setTimeout(start, 2000);
+          resubscribeTimerRef.current = window.setTimeout(start, 2000);
         },
         complete: () => {
           if (!listeningRef.current) return;
-          resubscribeTimer = window.setTimeout(start, 2000);
+          resubscribeTimerRef.current = window.setTimeout(start, 2000);
         },
       });
     };
@@ -179,7 +189,8 @@ export default function RelayListener() {
     start();
 
     return () => {
-      if (resubscribeTimer) clearTimeout(resubscribeTimer);
+      if (resubscribeTimerRef.current) clearTimeout(resubscribeTimerRef.current);
+      resubscribeTimerRef.current = undefined;
       unsubscribeRef.current?.();
       unsubscribeRef.current = null;
     };
