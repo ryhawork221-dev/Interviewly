@@ -4,7 +4,7 @@ import { typeDefs } from "./typeDefs";
 import { JSONScalar, DateTimeScalar } from "./scalars";
 import { buildReadResolvers, COLLECTION_CONFIGS } from "./collections";
 import { entityMutationResolvers, entityTypeResolvers } from "./resolvers/entities";
-import { applicationMutationResolvers, applicationQueryResolvers } from "./resolvers/applications";
+import { applicationMutationResolvers, applicationQueryResolvers, applicationTypeResolvers } from "./resolvers/applications";
 import { interviewMutationResolvers, interviewQueryResolvers } from "./resolvers/interviews";
 import { dashboardQueryResolvers } from "./resolvers/dashboard";
 import { miscMutationResolvers, miscQueryResolvers } from "./resolvers/misc";
@@ -30,6 +30,7 @@ export const schema = createSchema<GraphQLContext>({
     JSON: JSONScalar,
     DateTime: DateTimeScalar,
     ...entityTypeResolvers,
+    ...applicationTypeResolvers,
     Query: {
       ...miscQueryResolvers,
       profiles: profiles.list,
