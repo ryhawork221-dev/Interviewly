@@ -53,7 +53,6 @@ export const entityTypeResolvers = {
     ...common,
     name: (doc: Doc) => String(doc.name ?? ""),
     prompt: (doc: Doc) => (typeof doc.prompt === "string" ? doc.prompt : ""),
-    default: (doc: Doc) => Boolean(doc.default),
   },
   Interviewer: {
     ...common,
@@ -194,20 +193,16 @@ export const entityMutationResolvers = {
   createPrompt: requireAdmin(
     async (
       _p: unknown,
-      args: { name?: string; prompt?: string; default?: boolean },
+      args: { name?: string; prompt?: string },
       ctx: GraphQLContext
     ) => {
       const now = new Date();
       const doc = {
         name: args.name ?? "New Prompt",
         prompt: args.prompt ?? "",
-        default: Boolean(args.default),
         createdAt: now,
         updatedAt: now,
       };
-      if (doc.default) {
-        await ctx.db.collection(collections.prompts).updateMany({}, { $set: { default: false } });
-      }
       const result = await ctx.db.collection(collections.prompts).insertOne(doc);
       return { id: result.insertedId.toString() };
     }
@@ -215,20 +210,16 @@ export const entityMutationResolvers = {
   updatePrompt: requireAdmin(
     async (
       _p: unknown,
-      args: { id: string; name?: string; prompt?: string; default?: boolean },
+      args: { id: string; name?: string; prompt?: string },
       ctx: GraphQLContext
     ) => {
       const oid = requireValidId(args.id);
-      if (args.default === true) {
-        await ctx.db.collection(collections.prompts).updateMany({}, { $set: { default: false } });
-      }
       const result = await ctx.db.collection(collections.prompts).updateOne(
         { _id: oid },
         {
           $set: {
             name: args.name,
             prompt: args.prompt,
-            default: Boolean(args.default),
             updatedAt: new Date(),
           },
         }

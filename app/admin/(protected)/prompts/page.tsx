@@ -9,7 +9,6 @@ interface Prompt {
   _id: string;
   name: string;
   prompt: string;
-  default?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -63,7 +62,6 @@ export default function PromptManagementPage() {
           <thead className="border-b border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800">
             <tr>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Name</th>
-              <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Default</th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Created</th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Updated</th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Actions</th>
@@ -78,15 +76,6 @@ export default function PromptManagementPage() {
               >
                 <td className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">
                   {prompt.name}
-                </td>
-                <td className="px-4 py-3">
-                  {prompt.default ? (
-                    <span className="rounded bg-green-100 px-2 py-0.5 text-xs dark:bg-green-900/30">
-                      Default
-                    </span>
-                  ) : (
-                    "—"
-                  )}
                 </td>
                 <td className="px-4 py-3 text-zinc-600 dark:text-zinc-400">
                   {prompt.createdAt

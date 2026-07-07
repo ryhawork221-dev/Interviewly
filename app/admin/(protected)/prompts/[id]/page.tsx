@@ -10,7 +10,6 @@ interface PromptDoc {
   _id: string;
   name: string;
   prompt: string;
-  default?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -22,7 +21,6 @@ export default function EditPromptPage() {
   const [doc, setDoc] = useState<PromptDoc | null>(null);
   const [name, setName] = useState("");
   const [promptContent, setPromptContent] = useState("");
-  const [isDefault, setIsDefault] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -35,7 +33,6 @@ export default function EditPromptPage() {
           setDoc(data as unknown as PromptDoc);
           setName(data.name ?? "");
           setPromptContent(data.prompt ?? "");
-          setIsDefault(!!data.default);
         }
         setLoading(false);
       })
@@ -47,7 +44,7 @@ export default function EditPromptPage() {
     setError("");
     setSaving(true);
     try {
-      await updatePrompt({ id, name, prompt: promptContent, default: isDefault });
+      await updatePrompt({ id, name, prompt: promptContent });
       setSaving(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Save failed");
@@ -74,27 +71,16 @@ export default function EditPromptPage() {
         </Link>
       </div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-4">
-          <div>
-            <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-              Name
-            </label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="rounded border border-zinc-300 px-3 py-2 text-zinc-900 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
-            />
-          </div>
-          <label className="flex items-center gap-2 pt-6">
-            <input
-              type="checkbox"
-              checked={isDefault}
-              onChange={(e) => setIsDefault(e.target.checked)}
-              className="h-4 w-4 rounded border-zinc-300"
-            />
-            <span className="text-sm text-zinc-700 dark:text-zinc-300">Default</span>
+        <div>
+          <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
+            Name
           </label>
+          <input
+            type="text"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="rounded border border-zinc-300 px-3 py-2 text-zinc-900 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
+          />
         </div>
         <button
           type="button"

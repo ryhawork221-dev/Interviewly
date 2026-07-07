@@ -211,7 +211,6 @@ async function seed() {
       await promptsCol.insertOne({
         name: "Default Prompt",
         prompt: DEFAULT_PROMPT,
-        default: true,
         createdAt: now,
         updatedAt: now,
       });

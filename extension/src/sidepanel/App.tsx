@@ -6,6 +6,8 @@ import {
   gqlExtensionPendingJobJson,
   gqlExtensionStoreJob,
   gqlProfiles,
+  gqlRelayPromptContent,
+  gqlRelayPrompts,
   gqlTemplates,
 } from "../graphql";
 import { flattenJobLinksFromJson } from "../flattenJobLinks";
@@ -127,11 +129,13 @@ export default function App() {
   // const [chatQAList, setChatQAList] = useState<{ q: string; a: string }[]>([]);
   // const [chatLoading, setChatLoading] = useState(false);
   const [storeLoading, setStoreLoading] = useState(false);
-  const [autoInitialPrompt, setAutoInitialPrompt] = useState("");
+  const [autoPromptId, setAutoPromptId] = useState("");
+  const [autoPromptOptions, setAutoPromptOptions] = useState<{ id: string; name: string }[]>([]);
   const [autoBatchSize, setAutoBatchSize] = useState("10");
   const [autoDelayBeforePollMs, setAutoDelayBeforePollMs] = useState("2000");
   const [autoDelayAfterDoneMs, setAutoDelayAfterDoneMs] = useState("1200");
   const [autoRunning, setAutoRunning] = useState(false);
+  const [autoStarting, setAutoStarting] = useState(false);
   const [autoProcessed, setAutoProcessed] = useState(0);
   const [autoRemaining, setAutoRemaining] = useState<number | null>(null);
   const [autoStatus, setAutoStatus] = useState("Idle");
@@ -148,6 +152,7 @@ export default function App() {
   const [pagePositiveCount, setPagePositiveCount] = useState<number | null>(null);
   const [autoFillStatus, setAutoFillStatus] = useState("");
   const autoRunningRef = useRef(false);
+  const autoInitialPromptRef = useRef("");
   const handleStoreRef = useRef<(() => Promise<void>) | undefined>(undefined);
 
   const [linkQueueUrls, setLinkQueueUrls] = useState<string[]>([]);
@@ -299,19 +304,32 @@ export default function App() {
   useEffect(() => {
     chrome.storage.local.get(
       [
-        "autoInitialPrompt",
+        "autoPromptId",
         "autoBatchSize",
         "autoDelayBeforePollMs",
         "autoDelayAfterDoneMs",
       ],
       (data) => {
-        if (typeof data.autoInitialPrompt === "string") setAutoInitialPrompt(data.autoInitialPrompt);
+        if (typeof data.autoPromptId === "string") setAutoPromptId(data.autoPromptId);
         if (typeof data.autoBatchSize === "string") setAutoBatchSize(data.autoBatchSize);
         if (typeof data.autoDelayBeforePollMs === "string") setAutoDelayBeforePollMs(data.autoDelayBeforePollMs);
         if (typeof data.autoDelayAfterDoneMs === "string") setAutoDelayAfterDoneMs(data.autoDelayAfterDoneMs);
       }
     );
   }, []);
+
+  useEffect(() => {
+    if (!loggedIn) return;
+    void gqlRelayPrompts()
+      .then((options) => {
+        setAutoPromptOptions(options);
+        setAutoPromptId((current) => {
+          if (current && options.some((o) => o.id === current)) return current;
+          return options[0]?.id ?? "";
+        });
+      })
+      .catch(() => {});
+  }, [loggedIn]);
 
   useEffect(() => {
     chrome.storage.local.get(["highlightNegativeKeywords", "highlightPositiveKeywords"], (data) => {
@@ -343,13 +361,13 @@ export default function App() {
 
   useEffect(() => {
     chrome.storage.local.set({
-      autoInitialPrompt,
+      autoPromptId,
       autoBatchSize,
       autoDelayBeforePollMs,
       autoDelayAfterDoneMs,
     });
   }, [
-    autoInitialPrompt,
+    autoPromptId,
     autoBatchSize,
     autoDelayBeforePollMs,
     autoDelayAfterDoneMs,
@@ -754,22 +772,40 @@ export default function App() {
     return match ?? null;
   }, []);
 
-  const openChatGptTab = useCallback(async () => {
-    const tab = await chrome.tabs.create({ url: "https://chatgpt.com/" });
-    if (tab.id != null) setAutoChatTabId(tab.id);
-  }, []);
+  const toggleAutoRun = useCallback(async () => {
+    if (autoRunningRef.current) {
+      autoRunningRef.current = false;
+      setAutoRunning(false);
+      setAutoStarting(false);
+      setAutoStatus("Stopping...");
+      return;
+    }
 
-  const stopAutoRun = useCallback(() => {
-    autoRunningRef.current = false;
-    setAutoRunning(false);
-    setAutoStatus("Stopping...");
-  }, []);
+    if (!autoPromptId) {
+      setAutoStatus("Select a prompt first.");
+      return;
+    }
 
-  const runAutomation = useCallback(async () => {
     autoRunningRef.current = true;
     setAutoRunning(true);
+    setAutoStarting(true);
     setAutoLastError("");
-    setAutoStatus("Finding chatgpt.com tab...");
+    setAutoStatus("Starting...");
+
+    try {
+      const promptText = await gqlRelayPromptContent(autoPromptId);
+      if (!promptText.trim()) throw new Error("Selected prompt is empty");
+      autoInitialPromptRef.current = promptText;
+      await sleep(400);
+    } catch (err) {
+      autoRunningRef.current = false;
+      setAutoRunning(false);
+      setAutoStarting(false);
+      setAutoStatus(err instanceof Error ? err.message : "Failed to start");
+      return;
+    }
+
+    setAutoStarting(false);
 
     const batchSize = Math.max(1, Number.parseInt(autoBatchSize, 10) || 10);
     const delayBeforePoll = Math.max(0, Number.parseInt(autoDelayBeforePollMs, 10) || 2000);
@@ -819,7 +855,7 @@ export default function App() {
           setAutoStatus("Creating new chat...");
           const newChatRes = (await sendMessageToTab(chatTabId, {
             action: "chatgptNewChat",
-            initialPrompt: autoInitialPrompt,
+            initialPrompt: autoInitialPromptRef.current,
             delayMsAfterCreate: 1500,
             timeoutMs: 90000,
           })) as { ok: boolean; error?: string };
@@ -878,11 +914,12 @@ export default function App() {
     setAutoStatus("Stopped");
     autoRunningRef.current = false;
     setAutoRunning(false);
+    setAutoStarting(false);
   }, [
     autoBatchSize,
     autoDelayAfterDoneMs,
     autoDelayBeforePollMs,
-    autoInitialPrompt,
+    autoPromptId,
     getChatGptTab,
     sendMessageToTab,
   ]);
@@ -1189,19 +1226,16 @@ export default function App() {
         <summary style={{ margin: "0 0 6px", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}>
           ChatGPT Auto Script
         </summary>
-        <div style={{ marginBottom: "6px" }}>
-          <label>Initial prompt for each new chat</label>
-          <textarea
-            value={autoInitialPrompt}
-            onChange={(e) => setAutoInitialPrompt(e.target.value)}
-            placeholder="Paste your initial prompt here"
-            rows={3}
-          />
-        </div>
         <div style={{ marginBottom: "6px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px" }}>
           <div>
             <label>New chat every N items</label>
-            <input type="number" min={1} value={autoBatchSize} onChange={(e) => setAutoBatchSize(e.target.value)} />
+            <input
+              type="number"
+              min={1}
+              value={autoBatchSize}
+              onChange={(e) => setAutoBatchSize(e.target.value)}
+              disabled={autoRunning}
+            />
           </div>
           <div>
             <label>Delay before poll (ms)</label>
@@ -1210,6 +1244,7 @@ export default function App() {
               min={0}
               value={autoDelayBeforePollMs}
               onChange={(e) => setAutoDelayBeforePollMs(e.target.value)}
+              disabled={autoRunning}
             />
           </div>
         </div>
@@ -1220,25 +1255,43 @@ export default function App() {
             min={0}
             value={autoDelayAfterDoneMs}
             onChange={(e) => setAutoDelayAfterDoneMs(e.target.value)}
+            disabled={autoRunning}
           />
         </div>
-        <div style={{ display: "flex", gap: "6px", marginBottom: "6px" }}>
-          <button type="button" className="btn-secondary" onClick={openChatGptTab} style={{ flex: 1 }}>
-            Open chatgpt.com
-          </button>
+        <div className="inline-row" style={{ marginTop: 0 }}>
+          <select
+            value={autoPromptId}
+            onChange={(e) => setAutoPromptId(e.target.value)}
+            disabled={autoRunning || autoPromptOptions.length === 0}
+            title="Initial prompt for each new chat"
+          >
+            {autoPromptOptions.length === 0 ? (
+              <option value="">No prompts</option>
+            ) : (
+              autoPromptOptions.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.name}
+                </option>
+              ))
+            )}
+          </select>
           <button
             type="button"
-            className="btn-primary"
-            onClick={runAutomation}
-            disabled={autoRunning}
-            style={{ flex: 1 }}
+            className={`${autoRunning ? "btn-primary btn-listening" : "btn-secondary"}`}
+            onClick={() => void toggleAutoRun()}
+            disabled={autoStarting || (!autoRunning && !autoPromptId)}
+            title={autoRunning ? "Click to stop" : "Start auto"}
           >
-            {autoRunning ? "Running..." : "Start auto"}
+            {autoRunning ? (
+              <>
+                <span className="btn-spinner" aria-hidden />
+                Running…
+              </>
+            ) : (
+              "Start auto"
+            )}
           </button>
         </div>
-        <button type="button" className="btn-secondary" onClick={stopAutoRun} disabled={!autoRunning}>
-          Stop auto
-        </button>
         <p style={{ margin: "6px 0 0", fontSize: "11px", color: "#3f3f46" }}>
           Status: {autoStatus}
           {autoChatTabId != null ? ` · Tab ${autoChatTabId}` : ""}

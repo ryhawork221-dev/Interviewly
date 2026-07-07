@@ -421,17 +421,34 @@ export async function gqlListeningPaths(): Promise<string[]> {
   return res.data?.listeningPaths ?? [];
 }
 
-/** The Application QA master prompt (data/Application_QA_Master.md). */
-export async function gqlQaMasterPrompt(): Promise<string> {
-  const res = await extensionApollo.query<{ qaMasterPrompt: string }>({
+/** Relay prompt options (id + name) for the listener select. */
+export async function gqlRelayPrompts(): Promise<{ id: string; name: string }[]> {
+  const res = await extensionApollo.query<{ relayPrompts: { id: string; name: string }[] }>({
     query: gql`
-      query QaMasterPrompt {
-        qaMasterPrompt
+      query RelayPrompts {
+        relayPrompts {
+          id
+          name
+        }
       }
     `,
     fetchPolicy: "network-only",
   });
-  return res.data?.qaMasterPrompt ?? "";
+  return res.data?.relayPrompts ?? [];
+}
+
+/** Full prompt text for relay listening (from DB prompts collection). */
+export async function gqlRelayPromptContent(id: string): Promise<string> {
+  const res = await extensionApollo.query<{ relayPromptContent: string }>({
+    query: gql`
+      query RelayPromptContent($id: ID!) {
+        relayPromptContent(id: $id)
+      }
+    `,
+    variables: { id },
+    fetchPolicy: "network-only",
+  });
+  return res.data?.relayPromptContent ?? "";
 }
 
 /** Sender: publish questions for an application to a listening path; get a trackId. */

@@ -422,7 +422,6 @@ export async function loadPrompts() {
       _id: string;
       name: string;
       prompt: string;
-      default: boolean;
       createdAt: string;
       updatedAt: string;
     }[];
@@ -433,7 +432,6 @@ export async function loadPrompts() {
           _id
           name
           prompt
-          default
           createdAt
           updatedAt
         }
@@ -445,7 +443,7 @@ export async function loadPrompts() {
 
 export async function loadPrompt(id: string) {
   const data = await runQuery<{
-    prompt: { _id: string; name: string; prompt: string; default: boolean } | null;
+    prompt: { _id: string; name: string; prompt: string } | null;
   }>(
     gql`
       query Prompt($id: ID!) {
@@ -453,7 +451,6 @@ export async function loadPrompt(id: string) {
           _id
           name
           prompt
-          default
         }
       }
     `,
@@ -462,28 +459,11 @@ export async function loadPrompt(id: string) {
   return data.prompt;
 }
 
-export async function loadDefaultPrompt() {
-  const data = await runQuery<{
-    defaultPrompt: { _id: string; name: string; prompt: string } | null;
-  }>(
-    gql`
-      query DefaultPrompt {
-        defaultPrompt {
-          _id
-          name
-          prompt
-        }
-      }
-    `
-  );
-  return data.defaultPrompt;
-}
-
-export async function createPrompt(input: { name?: string; prompt?: string; default?: boolean }) {
+export async function createPrompt(input: { name?: string; prompt?: string }) {
   const data = await runMutation<{ createPrompt: { id: string } }>(
     gql`
-      mutation CreatePrompt($name: String, $prompt: String, $default: Boolean) {
-        createPrompt(name: $name, prompt: $prompt, default: $default) {
+      mutation CreatePrompt($name: String, $prompt: String) {
+        createPrompt(name: $name, prompt: $prompt) {
           id
         }
       }
@@ -497,12 +477,11 @@ export async function updatePrompt(input: {
   id: string;
   name?: string;
   prompt?: string;
-  default?: boolean;
 }) {
   await runMutation(
     gql`
-      mutation UpdatePrompt($id: ID!, $name: String, $prompt: String, $default: Boolean) {
-        updatePrompt(id: $id, name: $name, prompt: $prompt, default: $default) {
+      mutation UpdatePrompt($id: ID!, $name: String, $prompt: String) {
+        updatePrompt(id: $id, name: $name, prompt: $prompt) {
           ok
         }
       }

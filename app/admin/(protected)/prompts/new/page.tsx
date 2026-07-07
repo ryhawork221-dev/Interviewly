@@ -10,7 +10,6 @@ export default function NewPromptPage() {
   const router = useRouter();
   const [name, setName] = useState("New Prompt");
   const [promptContent, setPromptContent] = useState("");
-  const [isDefault, setIsDefault] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -18,7 +17,7 @@ export default function NewPromptPage() {
     setError("");
     setSaving(true);
     try {
-      await createPrompt({ name, prompt: promptContent, default: isDefault });
+      await createPrompt({ name, prompt: promptContent });
       router.push("/admin/prompts");
       router.refresh();
     } catch (err) {
@@ -38,27 +37,16 @@ export default function NewPromptPage() {
         </Link>
       </div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-4">
-          <div>
-            <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-              Name
-            </label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="rounded border border-zinc-300 px-3 py-2 text-zinc-900 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
-            />
-          </div>
-          <label className="flex items-center gap-2 pt-6">
-            <input
-              type="checkbox"
-              checked={isDefault}
-              onChange={(e) => setIsDefault(e.target.checked)}
-              className="h-4 w-4 rounded border-zinc-300"
-            />
-            <span className="text-sm text-zinc-700 dark:text-zinc-300">Default</span>
+        <div>
+          <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
+            Name
           </label>
+          <input
+            type="text"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="rounded border border-zinc-300 px-3 py-2 text-zinc-900 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
+          />
         </div>
         <button
           type="button"

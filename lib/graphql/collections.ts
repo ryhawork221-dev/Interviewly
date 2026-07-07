@@ -136,7 +136,6 @@ export const COLLECTION_CONFIGS = {
     projectionMap: {
       name: "name",
       prompt: "prompt",
-      default: "default",
       createdAt: "createdAt",
       updatedAt: "updatedAt",
     },

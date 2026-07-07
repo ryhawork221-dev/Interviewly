@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  gqlQaMasterPrompt,
+  gqlRelayPromptContent,
+  gqlRelayPrompts,
   gqlSubmitApplicationAnswer,
   subscribeJobPrompts,
   type RelayJobPrompt,
@@ -9,6 +10,7 @@ import { sendToChatGptScript } from "../tabsMessage";
 
 const LISTENING_KEY = "relayListening";
 const PATH_KEY = "relayListeningPath";
+const PROMPT_KEY = "relayListeningPromptId";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -33,7 +35,7 @@ async function ensureChatGptTab(): Promise<number> {
   return tab.id;
 }
 
-/** Start a fresh chat seeded with the QA master prompt. */
+/** Start a fresh chat seeded with the selected relay prompt. */
 async function newChatWithMaster(tabId: number, master: string): Promise<void> {
   const res = (await sendMessageToTab(tabId, {
     action: "chatgptNewChat",
@@ -76,7 +78,9 @@ function extractAnswer(result: { code?: string; text?: string }): { valid: boole
 export default function RelayListener() {
   const [listening, setListening] = useState(false);
   const [path, setPath] = useState("");
-  const [status, setStatus] = useState("Off — enter a path and click Listen");
+  const [promptId, setPromptId] = useState("");
+  const [promptOptions, setPromptOptions] = useState<{ id: string; name: string }[]>([]);
+  const [status, setStatus] = useState("Off — select a prompt, enter a path, and click Listen");
 
   const listeningRef = useRef(false);
   const unsubscribeRef = useRef<null | (() => void)>(null);
@@ -84,10 +88,28 @@ export default function RelayListener() {
   const queueRef = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
-    chrome.storage.local.get([LISTENING_KEY, PATH_KEY], (data) => {
-      if (typeof data[PATH_KEY] === "string") setPath(data[PATH_KEY]);
-      if (data[LISTENING_KEY] === true) setListening(true);
-    });
+    void gqlRelayPrompts()
+      .then((options) => {
+        setPromptOptions(options);
+        chrome.storage.local.get([LISTENING_KEY, PATH_KEY, PROMPT_KEY], (data) => {
+          if (typeof data[PATH_KEY] === "string") setPath(data[PATH_KEY]);
+          if (data[LISTENING_KEY] === true) setListening(true);
+
+          const savedId = typeof data[PROMPT_KEY] === "string" ? data[PROMPT_KEY] : "";
+          if (savedId && options.some((o) => o.id === savedId)) {
+            setPromptId(savedId);
+          } else if (options.length > 0) {
+            setPromptId(options[0].id);
+          }
+        });
+      })
+      .catch(() => {
+        chrome.storage.local.get([LISTENING_KEY, PATH_KEY, PROMPT_KEY], (data) => {
+          if (typeof data[PATH_KEY] === "string") setPath(data[PATH_KEY]);
+          if (data[LISTENING_KEY] === true) setListening(true);
+          if (typeof data[PROMPT_KEY] === "string") setPromptId(data[PROMPT_KEY]);
+        });
+      });
   }, []);
 
   const handleJob = useCallback(async (job: RelayJobPrompt) => {
@@ -167,7 +189,7 @@ export default function RelayListener() {
     if (listening) {
       await chrome.storage.local.set({ [LISTENING_KEY]: false });
       setListening(false);
-      setStatus("Off — enter a path and click Listen");
+      setStatus("Off — select a prompt, enter a path, and click Listen");
       return;
     }
 
@@ -177,25 +199,50 @@ export default function RelayListener() {
       return;
     }
 
-    setStatus("Starting — seeding master prompt…");
+    if (!promptId) {
+      setStatus("Select a prompt first.");
+      return;
+    }
+
+    setStatus("Starting — seeding prompt…");
     try {
-      const master = await gqlQaMasterPrompt();
-      if (!master.trim()) throw new Error("Master prompt is empty");
+      const master = await gqlRelayPromptContent(promptId);
+      if (!master.trim()) throw new Error("Selected prompt is empty");
       masterRef.current = master;
 
       const tabId = await ensureChatGptTab();
       await newChatWithMaster(tabId, master);
 
-      await chrome.storage.local.set({ [LISTENING_KEY]: true, [PATH_KEY]: activePath });
+      await chrome.storage.local.set({
+        [LISTENING_KEY]: true,
+        [PATH_KEY]: activePath,
+        [PROMPT_KEY]: promptId,
+      });
       setListening(true);
     } catch (e) {
       setStatus(e instanceof Error ? e.message : "Failed to start listening");
     }
-  }, [listening, path]);
+  }, [listening, path, promptId]);
 
   return (
     <div style={{ marginTop: "8px", borderTop: "1px solid #e4e4e7", paddingTop: "8px" }}>
       <div className="inline-row" style={{ marginTop: 0 }}>
+        <select
+          value={promptId}
+          onChange={(e) => setPromptId(e.target.value)}
+          disabled={listening || promptOptions.length === 0}
+          title="Relay prompt"
+        >
+          {promptOptions.length === 0 ? (
+            <option value="">No prompts</option>
+          ) : (
+            promptOptions.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.name}
+              </option>
+            ))
+          )}
+        </select>
         <input
           type="text"
           value={path}
@@ -207,6 +254,7 @@ export default function RelayListener() {
           type="button"
           className={`${listening ? "btn-primary btn-listening" : "btn-secondary"}`}
           onClick={() => void toggleListening()}
+          disabled={!listening && (!promptId || !path.trim())}
           title={listening ? "Click to stop listening" : "Start listening"}
         >
           {listening ? (
@@ -221,7 +269,7 @@ export default function RelayListener() {
       </div>
       <p style={{ margin: "6px 0 0", fontSize: "11px", color: "#52525b" }}>
         Enable in your <strong>ChatGPT Chrome profile</strong>. Listening seeds a new chat with the
-        master prompt, then answers each job sent to this path and returns the result to the sender.
+        selected prompt, then answers each job sent to this path and returns the result to the sender.
       </p>
       <p style={{ margin: "6px 0 0", fontSize: "11px", color: listening ? "#2563eb" : "#71717a" }}>{status}</p>
     </div>

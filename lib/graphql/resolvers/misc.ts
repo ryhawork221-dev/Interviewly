@@ -1,4 +1,4 @@
-import { ObjectId, type Document, type WithId } from "mongodb";
+import { ObjectId } from "mongodb";
 import { collections } from "@/lib/db";
 import { generateResumeContent } from "@/lib/openai";
 import {
@@ -19,12 +19,6 @@ export const miscQueryResolvers = {
       email: ctx.email,
       isAdmin: ctx.isAdmin,
     };
-  }),
-
-  defaultPrompt: requireAuth(async (_p: unknown, _a: unknown, ctx: GraphQLContext) => {
-    return (await ctx.db
-      .collection(collections.prompts)
-      .findOne({ default: true })) as WithId<Document> | null;
   }),
 
   bannedCompanies: requireAdmin(async (_p: unknown, _a: unknown, ctx: GraphQLContext) => {
@@ -80,9 +74,11 @@ export const miscMutationResolvers = {
       }
       const profileDoc = await ctx.db.collection(collections.profiles).findOne({ _id: profileOid });
       if (!profileDoc || !profileDoc.profile) throw notFound("Profile not found");
-      const defaultPromptDoc = await ctx.db.collection(collections.prompts).findOne({ default: true });
+      const promptDoc = await ctx.db
+        .collection(collections.prompts)
+        .findOne({}, { sort: { createdAt: 1 } });
       const systemPrompt =
-        defaultPromptDoc?.prompt ??
+        (typeof promptDoc?.prompt === "string" ? promptDoc.prompt : null) ??
         "You are a resume writer. Tailor the resume to the job.";
       const job: AssociatedJob = {
         company: company.trim(),

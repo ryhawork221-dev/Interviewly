@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import { ObjectId } from "mongodb";
 import type { Document, WithId } from "mongodb";
 import { collections } from "@/lib/db";
-import { buildApplicationQaPrompt, loadQaMasterPrompt } from "@/lib/applicationQa";
+import { buildApplicationQaPrompt } from "@/lib/applicationQa";
 import { normalizeProfileDetail } from "@/lib/profileJson";
 import type { GraphQLContext } from "../context";
 import { requireAuth } from "../middleware";
@@ -35,7 +35,28 @@ async function assertApplicationAccess(
 
 export const relayQueryResolvers = {
   listeningPaths: requireAuth(async (): Promise<string[]> => getActivePaths()),
-  qaMasterPrompt: requireAuth(async (): Promise<string> => loadQaMasterPrompt()),
+
+  relayPrompts: requireAuth(async (_p: unknown, _a: unknown, ctx: GraphQLContext) => {
+    const docs = await ctx.db
+      .collection(collections.prompts)
+      .find({}, { projection: { name: 1 } })
+      .sort({ name: 1 })
+      .toArray();
+    return docs.map((doc) => ({
+      id: doc._id.toString(),
+      name: typeof doc.name === "string" ? doc.name : "",
+    }));
+  }),
+
+  relayPromptContent: requireAuth(
+    async (_p: unknown, args: { id: string }, ctx: GraphQLContext): Promise<string> => {
+      const id = String(args.id ?? "");
+      if (!ObjectId.isValid(id)) throw badRequest("Invalid prompt ID");
+      const doc = await ctx.db.collection(collections.prompts).findOne({ _id: new ObjectId(id) });
+      if (!doc) throw notFound("Prompt not found");
+      return typeof doc.prompt === "string" ? doc.prompt : "";
+    }
+  ),
 };
 
 export const relayMutationResolvers = {

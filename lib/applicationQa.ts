@@ -1,10 +1,7 @@
-import { promises as fs } from "fs";
-import path from "path";
-
 /**
  * Builds the per-question prompt the extension submits to ChatGPT.
- * The master instructions (Application_QA_Master.md) are sent separately by the
- * listener when it starts a new chat; this prompt only carries job context.
+ * The master instructions are sent separately by the listener when it starts a
+ * new chat; this prompt only carries job context.
  */
 export function buildApplicationQaPrompt(input: {
   company: string;
@@ -40,18 +37,4 @@ export function buildApplicationQaPrompt(input: {
     "Questions",
     input.questions,
   ].join("\n");
-}
-
-let masterCache: { value: string; at: number } | null = null;
-const MASTER_TTL_MS = 60 * 1000;
-
-/** Reads data/Application_QA_Master.md (cached briefly). */
-export async function loadQaMasterPrompt(): Promise<string> {
-  if (masterCache && Date.now() - masterCache.at < MASTER_TTL_MS) {
-    return masterCache.value;
-  }
-  const filePath = path.join(process.cwd(), "data", "Application_QA_Master.md");
-  const value = await fs.readFile(filePath, "utf8");
-  masterCache = { value, at: Date.now() };
-  return value;
 }

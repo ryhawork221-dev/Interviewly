@@ -114,9 +114,13 @@ export const typeDefs = /* GraphQL */ `
     _id: ID!
     name: String!
     prompt: String
-    default: Boolean
     createdAt: String
     updatedAt: String
+  }
+
+  type RelayPromptOption {
+    id: ID!
+    name: String!
   }
 
   type Interviewer {
@@ -248,7 +252,6 @@ export const typeDefs = /* GraphQL */ `
 
     prompts(ids: [ID!]): [Prompt!]!
     prompt(id: ID!): Prompt
-    defaultPrompt: Prompt
 
     interviewers(ids: [ID!]): [Interviewer!]!
     interviewer(id: ID!): Interviewer
@@ -283,7 +286,8 @@ export const typeDefs = /* GraphQL */ `
     extensionCheckApplication(company: String, profileId: ID): ExtensionCheckApplication!
 
     listeningPaths: [String!]!
-    qaMasterPrompt: String!
+    relayPrompts: [RelayPromptOption!]!
+    relayPromptContent(id: ID!): String!
   }
 
   type Mutation {
@@ -295,8 +299,8 @@ export const typeDefs = /* GraphQL */ `
     updateTemplate(id: ID!, name: String, template: String, default: Boolean): MutationResult!
     deleteTemplate(id: ID!): MutationResult!
 
-    createPrompt(name: String, prompt: String, default: Boolean): CreateResult!
-    updatePrompt(id: ID!, name: String, prompt: String, default: Boolean): MutationResult!
+    createPrompt(name: String, prompt: String): CreateResult!
+    updatePrompt(id: ID!, name: String, prompt: String): MutationResult!
     deletePrompt(id: ID!): MutationResult!
 
     createInterviewer(
