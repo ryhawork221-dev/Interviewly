@@ -1,17 +1,118 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { fetchWithAuth } from "../api";
 import {
   gqlApplyBatchApplications,
   gqlDeleteApplication,
   gqlListeningPaths,
   gqlMarkApplicationApplied,
+  gqlProfiles,
   gqlSendApplicationQuestions,
   subscribeApplicationAnswer,
   type ApplyBatchApplication,
+  type ExtensionProfile,
 } from "../graphql";
 import RelayListener from "./RelayListener";
 
+const APPLY_BATCH_STORAGE_KEY = "applyBatchState";
+
+interface ApplyBatchPersistedState {
+  profileId: string;
+  jobs: ApplyBatchApplication[];
+  selectedId: string | null;
+  questions: string;
+  targetPath: string;
+  answer: string;
+}
+
+function isApplyBatchApplication(value: unknown): value is ApplyBatchApplication {
+  if (!value || typeof value !== "object") return false;
+  const row = value as ApplyBatchApplication;
+  return typeof row.applicationId === "string";
+}
+
+function readPersistedApplyBatchState(raw: unknown): ApplyBatchPersistedState | null {
+  if (!raw || typeof raw !== "object") return null;
+  const data = raw as Partial<ApplyBatchPersistedState>;
+  const jobs = Array.isArray(data.jobs) ? data.jobs.filter(isApplyBatchApplication) : [];
+  return {
+    profileId: typeof data.profileId === "string" ? data.profileId : "",
+    jobs,
+    selectedId: typeof data.selectedId === "string" ? data.selectedId : null,
+    questions: typeof data.questions === "string" ? data.questions : "",
+    targetPath: typeof data.targetPath === "string" ? data.targetPath : "",
+    answer: typeof data.answer === "string" ? data.answer : "",
+  };
+}
+
+function safeResumeFilename(company: string): string {
+  const base = (company || "job").replace(/[^a-zA-Z0-9-_]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
+  return `resume-${base || "job"}.pdf`;
+}
+
+function MenuIcon({ children }: { children: ReactNode }) {
+  return (
+    <span className="apply-batch-menu-item-icon" aria-hidden>
+      {children}
+    </span>
+  );
+}
+
+function DownloadIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M12 3v12" strokeLinecap="round" />
+      <path d="m7 10 5 5 5-5" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M5 21h14" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M5 12l4 4L19 6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function TrashIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M4 7h16" strokeLinecap="round" />
+      <path d="M10 11v6M14 11v6" strokeLinecap="round" />
+      <path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" strokeLinecap="round" />
+      <path d="M7 7l1 12a1 1 0 0 0 1 .9h6a1 1 0 0 0 1-.9l1-12" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function JobMenuItem({
+  label,
+  icon,
+  onClick,
+  variant = "default",
+}: {
+  label: string;
+  icon: ReactNode;
+  onClick: () => void;
+  variant?: "default" | "danger";
+}) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      className={`apply-batch-menu-item${variant === "danger" ? " apply-batch-menu-item-danger" : ""}`}
+      onClick={onClick}
+    >
+      <MenuIcon>{icon}</MenuIcon>
+      <span>{label}</span>
+    </button>
+  );
+}
+
 export default function ApplyBatchSection() {
+  const [profiles, setProfiles] = useState<ExtensionProfile[]>([]);
+  const [profileId, setProfileId] = useState("");
   const [jobs, setJobs] = useState<ApplyBatchApplication[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [questions, setQuestions] = useState("");
@@ -21,12 +122,15 @@ export default function ApplyBatchSection() {
   const [sending, setSending] = useState(false);
   const [canStop, setCanStop] = useState(false);
   const [actingId, setActingId] = useState<string | null>(null);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
   const [paths, setPaths] = useState<string[]>(["Select target"]);
   const [targetPath, setTargetPath] = useState("");
   const [answer, setAnswer] = useState("");
   const answerUnsubRef = useRef<null | (() => void)>(null);
   const stopTimerRef = useRef<number | null>(null);
+  const hydratedRef = useRef(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
 
   const clearStopTimer = useCallback(() => {
     if (stopTimerRef.current != null) {
@@ -60,11 +164,68 @@ export default function ApplyBatchSection() {
 
   useEffect(() => {
     void refreshPaths();
+
+    const loadStored = (): Promise<ApplyBatchPersistedState | null> =>
+      new Promise((resolve) => {
+        chrome.storage.local.get(APPLY_BATCH_STORAGE_KEY, (data) => {
+          resolve(readPersistedApplyBatchState(data[APPLY_BATCH_STORAGE_KEY]));
+        });
+      });
+
+    void Promise.all([loadStored(), gqlProfiles().catch(() => [] as ExtensionProfile[])])
+      .then(([stored, list]) => {
+        setProfiles(list);
+        if (stored) {
+          if (stored.profileId) setProfileId(stored.profileId);
+          else if (list.length) setProfileId(list[0]!._id);
+          setJobs(stored.jobs);
+          setSelectedId(
+            stored.selectedId && stored.jobs.some((j) => j.applicationId === stored.selectedId)
+              ? stored.selectedId
+              : stored.jobs[0]?.applicationId ?? null
+          );
+          setQuestions(stored.questions);
+          if (stored.targetPath) setTargetPath(stored.targetPath);
+          setAnswer(stored.answer);
+        } else if (list.length) {
+          setProfileId(list[0]!._id);
+        }
+        hydratedRef.current = true;
+      })
+      .catch(() => {
+        hydratedRef.current = true;
+      });
+
     return () => {
       answerUnsubRef.current?.();
       clearStopTimer();
     };
   }, [refreshPaths, clearStopTimer]);
+
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    const state: ApplyBatchPersistedState = {
+      profileId,
+      jobs,
+      selectedId,
+      questions,
+      targetPath,
+      answer,
+    };
+    void chrome.storage.local.set({ [APPLY_BATCH_STORAGE_KEY]: state });
+  }, [profileId, jobs, selectedId, questions, targetPath, answer]);
+
+  useEffect(() => {
+    if (!openMenuId) return;
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (menuRef.current?.contains(target)) return;
+      setOpenMenuId(null);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [openMenuId]);
 
   const selectFirst = useCallback((list: ApplyBatchApplication[]) => {
     setSelectedId(list[0]?.applicationId ?? null);
@@ -84,14 +245,19 @@ export default function ApplyBatchSection() {
   );
 
   const loadJobs = useCallback(async () => {
+    if (!profileId) {
+      setError("Select a profile first.");
+      setStatus("");
+      return [];
+    }
     setError("");
     setLoading(true);
     setStatus("Loading applications…");
     try {
-      const list = await gqlApplyBatchApplications();
+      const list = await gqlApplyBatchApplications(profileId);
       setJobs(list);
       selectFirst(list);
-      setStatus(list.length ? `Loaded ${list.length} job(s)` : "No applying jobs found");
+      setStatus(list.length ? `Loaded ${list.length} job(s)` : "No applying jobs found for this profile");
       return list;
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Failed to load";
@@ -103,7 +269,7 @@ export default function ApplyBatchSection() {
     } finally {
       setLoading(false);
     }
-  }, [selectFirst]);
+  }, [selectFirst, profileId]);
 
   const handleOpen = useCallback(async () => {
     const list = await loadJobs();
@@ -137,6 +303,7 @@ export default function ApplyBatchSection() {
 
   const handleMarkApplied = useCallback(
     async (job: ApplyBatchApplication) => {
+      setOpenMenuId(null);
       setActingId(job.applicationId);
       setError("");
       try {
@@ -154,6 +321,7 @@ export default function ApplyBatchSection() {
 
   const handleDelete = useCallback(
     async (job: ApplyBatchApplication) => {
+      setOpenMenuId(null);
       setActingId(job.applicationId);
       setError("");
       try {
@@ -168,6 +336,32 @@ export default function ApplyBatchSection() {
     },
     [removeJob]
   );
+
+  const handleDownloadResume = useCallback(async (job: ApplyBatchApplication) => {
+    setOpenMenuId(null);
+    setActingId(job.applicationId);
+    setError("");
+    try {
+      const params = new URLSearchParams({ applicationId: job.applicationId });
+      const res = await fetchWithAuth(`/api/file/download?${params}`);
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error ?? "Download failed");
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = safeResumeFilename(job.company);
+      a.click();
+      URL.revokeObjectURL(url);
+      setStatus(`Downloaded resume · ${job.company || "job"}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Download failed");
+    } finally {
+      setActingId(null);
+    }
+  }, []);
 
   const handleSendQuestions = useCallback(async () => {
     const text = questions.trim();
@@ -232,23 +426,53 @@ export default function ApplyBatchSection() {
         Apply batch (5 jobs)
       </summary>
       <p style={{ margin: "0 0 6px", fontSize: "11px", color: "#71717a" }}>
-        Loads the 5 earliest applications with status applying (non-bot), opens their original job
-        links, and lets you mark applied or delete each row.
+        Loads the 5 earliest applying (non-bot) applications for the selected profile, opens their
+        original job links, and use the menu on each row to download a resume, mark applied, or delete.
       </p>
-      <button
-        type="button"
-        className="btn-primary"
-        onClick={() => void handleOpen()}
-        disabled={loading}
-        style={{ width: "100%", marginBottom: "8px" }}
-      >
-        {loading ? "Working…" : "Open 5 jobs"}
-      </button>
+      <div style={{ display: "flex", gap: "6px", marginBottom: "8px", alignItems: "stretch" }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <label style={{ fontSize: "11px" }}>Profile</label>
+          <select
+            value={profileId}
+            onChange={(e) => {
+              const nextProfileId = e.target.value;
+              setProfileId(nextProfileId);
+              setJobs([]);
+              setSelectedId(null);
+              setQuestions("");
+              setAnswer("");
+              setStatus("");
+              setError("");
+            }}
+            disabled={loading || profiles.length === 0}
+            style={{ width: "100%" }}
+          >
+            <option value="">Select profile</option>
+            {profiles.map((p) => (
+              <option key={p._id} value={p._id}>
+                {p.profile?.info?.name || p._id}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div style={{ display: "flex", alignItems: "flex-end" }}>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => void handleOpen()}
+            disabled={loading || !profileId}
+            style={{ whiteSpace: "nowrap" }}
+          >
+            {loading ? "Working…" : "Open 5 jobs"}
+          </button>
+        </div>
+      </div>
       {jobs.length > 0 && (
         <ul style={{ margin: "0 0 8px", padding: 0, listStyle: "none" }}>
           {jobs.map((job) => {
             const isSelected = selectedId === job.applicationId;
             const isActing = actingId === job.applicationId;
+            const isMenuOpen = openMenuId === job.applicationId;
             const jobUrl = job.originalLink || job.link;
 
             return (
@@ -294,26 +518,53 @@ export default function ApplyBatchSection() {
                       </div>
                     </div>
                   </label>
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    title="Mark applied"
-                    disabled={isActing || loading}
-                    onClick={() => void handleMarkApplied(job)}
-                    style={{ padding: "4px 8px", minWidth: "32px", fontSize: "14px", lineHeight: 1 }}
+                  <div
+                    ref={isMenuOpen ? menuRef : undefined}
+                    style={{ position: "relative", flexShrink: 0 }}
                   >
-                    {isActing ? "…" : "✓"}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    title="Delete application"
-                    disabled={isActing || loading}
-                    onClick={() => void handleDelete(job)}
-                    style={{ padding: "4px 8px", minWidth: "32px", fontSize: "14px", lineHeight: 1 }}
-                  >
-                    {isActing ? "…" : "🗑"}
-                  </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      title="Actions"
+                      disabled={isActing || loading}
+                      onClick={() =>
+                        setOpenMenuId((prev) => (prev === job.applicationId ? null : job.applicationId))
+                      }
+                      style={{
+                        padding: "4px 8px",
+                        minWidth: "32px",
+                        fontSize: "16px",
+                        lineHeight: 1,
+                        fontWeight: 700,
+                        letterSpacing: "0.02em",
+                        height: "100%",
+                      }}
+                      aria-expanded={isMenuOpen}
+                      aria-haspopup="menu"
+                    >
+                      {isActing ? "…" : "⋮"}
+                    </button>
+                    {isMenuOpen ? (
+                      <div role="menu" className="apply-batch-menu">
+                        <JobMenuItem
+                          label="Download resume"
+                          icon={<DownloadIcon />}
+                          onClick={() => void handleDownloadResume(job)}
+                        />
+                        <JobMenuItem
+                          label="Mark applied"
+                          icon={<CheckIcon />}
+                          onClick={() => void handleMarkApplied(job)}
+                        />
+                        <JobMenuItem
+                          label="Delete"
+                          icon={<TrashIcon />}
+                          variant="danger"
+                          onClick={() => void handleDelete(job)}
+                        />
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
               </li>
             );

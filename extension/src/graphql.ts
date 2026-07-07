@@ -287,7 +287,7 @@ function mapApplyBatchApplication(app: {
 }
 
 /** Earliest applying, non-bot applications for the apply-batch panel. */
-export async function gqlApplyBatchApplications(): Promise<ApplyBatchApplication[]> {
+export async function gqlApplyBatchApplications(profileId: string): Promise<ApplyBatchApplication[]> {
   const appsRes = await extensionApollo.query<{
     applications: {
       applications: {
@@ -303,10 +303,11 @@ export async function gqlApplyBatchApplications(): Promise<ApplyBatchApplication
     };
   }>({
     query: gql`
-      query ApplyBatchApplications {
+      query ApplyBatchApplications($profileId: ID!) {
         applications(
           page: 1
           pageSize: 5
+          profileId: $profileId
           status: applying
           bot: false
           sortBy: "createdAt"
@@ -329,6 +330,7 @@ export async function gqlApplyBatchApplications(): Promise<ApplyBatchApplication
         }
       }
     `,
+    variables: { profileId },
     fetchPolicy: "network-only",
   });
 
