@@ -1,17 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 
-type RelayRole = "apply" | "chatgpt";
-
 export default function App() {
   const [negativeKeywordsText, setNegativeKeywordsText] = useState("");
   const [positiveKeywordsText, setPositiveKeywordsText] = useState("");
-  const [relayRole, setRelayRole] = useState<RelayRole>("apply");
   const [status, setStatus] = useState("Loading...");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     chrome.storage.local.get(
-      ["highlightNegativeKeywords", "highlightPositiveKeywords", "extensionRelayRole"],
+      ["highlightNegativeKeywords", "highlightPositiveKeywords"],
       (data) => {
         const negativeValue =
           typeof data.highlightNegativeKeywords === "string" ? data.highlightNegativeKeywords : "";
@@ -19,9 +16,6 @@ export default function App() {
           typeof data.highlightPositiveKeywords === "string" ? data.highlightPositiveKeywords : "";
         setNegativeKeywordsText(negativeValue);
         setPositiveKeywordsText(positiveValue);
-        if (data.extensionRelayRole === "chatgpt" || data.extensionRelayRole === "apply") {
-          setRelayRole(data.extensionRelayRole);
-        }
         setStatus("Ready");
       }
     );
@@ -48,7 +42,6 @@ export default function App() {
       await chrome.storage.local.set({
         highlightNegativeKeywords: negativeKeywordsText,
         highlightPositiveKeywords: positiveKeywordsText,
-        extensionRelayRole: relayRole,
       });
       setStatus("Saved");
     } catch {
@@ -79,16 +72,7 @@ export default function App() {
         placeholder={"remote\nvisa support, full-time"}
         rows={8}
       />
-      <p style={{ margin: "6px 0", fontSize: "12px", color: "#52525b" }}>Positive count: {positiveCount}</p>
-      <label>Extension role (for two Chrome profiles)</label>
-      <select value={relayRole} onChange={(e) => setRelayRole(e.target.value as RelayRole)} style={{ marginBottom: "10px" }}>
-        <option value="apply">Apply profile — send questions from side panel</option>
-        <option value="chatgpt">ChatGPT profile — auto-submit relayed prompts</option>
-      </select>
-      <p style={{ margin: "0 0 10px", fontSize: "11px", color: "#71717a" }}>
-        Install the extension in both Chrome profiles. In the ChatGPT profile, open the side panel and click{" "}
-        <strong>Listen</strong> before sending questions from the apply profile.
-      </p>
+      <p style={{ margin: "6px 0 10px", fontSize: "12px", color: "#52525b" }}>Positive count: {positiveCount}</p>
       <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
         <button type="button" className="btn-primary" onClick={saveKeywords} disabled={saving}>
           {saving ? "Saving..." : "Save keywords"}
