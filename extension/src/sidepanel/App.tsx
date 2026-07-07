@@ -14,6 +14,7 @@ import { flattenJobLinksFromJson } from "../flattenJobLinks";
 import { parseAndValidateResumeFromCode } from "../parseResumeJson";
 import ApplyBatchSection from "./ApplyBatchSection";
 import BotApplySection from "./BotApplySection";
+import { usePanelSectionOpen } from "./usePanelSectionOpen";
 import { sendToChatGptScript, sendToPageScript } from "../tabsMessage";
 
 interface Profile {
@@ -163,6 +164,9 @@ export default function App() {
   const [linkQueueLoadTimeoutMs, setLinkQueueLoadTimeoutMs] = useState("90000");
   const linkQueueRunningRef = useRef(false);
   const jobLinksFileInputRef = useRef<HTMLInputElement>(null);
+
+  const autofillSection = usePanelSectionOpen("autofill");
+  const chatgptAutoSection = usePanelSectionOpen("chatgpt-auto");
 
   const profileIdRef = useRef(profileId);
   const templateIdRef = useRef(templateId);
@@ -991,7 +995,12 @@ export default function App() {
   return (
     <div>
       <h2 style={{ margin: "0 0 6px", fontSize: "13px" }}>Interviewly</h2>
-      <details className="panel-section" open style={{ marginTop: 0, borderTop: "none", paddingTop: 0 }}>
+      <details
+        className="panel-section"
+        open={autofillSection.open}
+        onToggle={autofillSection.onToggle}
+        style={{ marginTop: 0, borderTop: "none", paddingTop: 0 }}
+      >
         <summary style={{ margin: "0 0 6px", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}>
           Auto-fill form
         </summary>
@@ -1143,6 +1152,9 @@ export default function App() {
           >
             {storeLoading ? "Storing…" : "Store to app"}
           </button>
+          <p style={{ margin: "6px 0 8px", fontSize: "10px", color: "#71717a" }}>
+            Ctrl+Delete Auto-fill · Ctrl+Insert Store · Ctrl+Q Check webpage
+          </p>
 
           <div style={{ borderTop: "1px solid #e4e4e7", paddingTop: "8px" }}>
             <p style={{ margin: "0 0 6px", fontSize: "11px", color: "#71717a" }}>
@@ -1219,10 +1231,11 @@ export default function App() {
       */}
       {/* Chat module hidden for now */}
       {/* <div className="chat-section">...</div> */}
-      <p style={{ marginTop: "6px", fontSize: "10px", color: "#71717a" }}>
-        Ctrl+Delete Auto-fill · Ctrl+Insert Store · Ctrl+Q Check webpage
-      </p>
-      <details className="panel-section">
+      <details
+        className="panel-section"
+        open={chatgptAutoSection.open}
+        onToggle={chatgptAutoSection.onToggle}
+      >
         <summary style={{ margin: "0 0 6px", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}>
           ChatGPT Auto Script
         </summary>

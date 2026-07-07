@@ -15,6 +15,7 @@ import { resolveBotJobOpenUrl } from "../bot/jobOpenUrl";
 import type { BotResumeBlob, BotStartConfig } from "../bot/types";
 import { coverLetterTextToBlob } from "../coverLetterPdf";
 import { injectContentScript, sendToBotScript } from "../tabsMessage";
+import { usePanelSectionOpen } from "./usePanelSectionOpen";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -168,6 +169,8 @@ export default function BotApplySection() {
   const botConfigRef = useRef<BotStartConfig | null>(null);
   const botStartedForTabRef = useRef(false);
   const runningRef = useRef(false);
+
+  const botApplySection = usePanelSectionOpen("bot-apply");
 
   const closeJobTab = useCallback(async () => {
     const tabId = jobTabIdRef.current;
@@ -473,7 +476,11 @@ export default function BotApplySection() {
   }, [path, runNextApplication, stopBatch]);
 
   return (
-    <details className="panel-section" open>
+    <details
+      className="panel-section"
+      open={botApplySection.open}
+      onToggle={botApplySection.onToggle}
+    >
       <summary style={{ margin: "0 0 6px", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}>
         Full bot apply
       </summary>
