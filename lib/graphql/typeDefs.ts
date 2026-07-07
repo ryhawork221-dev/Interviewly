@@ -202,7 +202,7 @@ export const typeDefs = /* GraphQL */ `
   }
 
   type ExtensionStoreJobResult {
-    file: String!
+    id: ID!
     duplicateCompany: Boolean!
   }
 

@@ -194,15 +194,15 @@ export interface ExtensionStoreJobInput {
 
 export async function gqlExtensionStoreJob(
   input: ExtensionStoreJobInput
-): Promise<{ file: string; duplicateCompany: boolean }> {
+): Promise<{ id: string; duplicateCompany: boolean }> {
   try {
     const res = await extensionApollo.mutate<{
-      extensionStoreJob: { file: string; duplicateCompany: boolean };
+      extensionStoreJob: { id: string; duplicateCompany: boolean };
     }>({
       mutation: gql`
         mutation ExtensionStoreJob($input: ExtensionStoreJobInput!) {
           extensionStoreJob(input: $input) {
-            file
+            id
             duplicateCompany
           }
         }
@@ -210,7 +210,7 @@ export async function gqlExtensionStoreJob(
       variables: { input },
     });
     const result = res.data?.extensionStoreJob;
-    if (!result?.file) throw new Error("Store failed");
+    if (!result?.id) throw new Error("Store failed");
     return result;
   } catch (err) {
     throw new Error(gqlErrorMessage(err, "Store failed"));

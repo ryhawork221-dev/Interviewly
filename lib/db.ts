@@ -44,4 +44,6 @@ export const collections = {
   bannedCompaniesGlobal: "banned_companies_global",
   /** Connected Google accounts for Gmail monitoring; singleton uses `_id: "gmailMonitor"`. */
   googleAccounts: "google_accounts",
+  /** Incomplete jobs stored from the extension before resume generation completes. */
+  pendingJobs: "pending_jobs",
 } as const;

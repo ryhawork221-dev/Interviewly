@@ -1,18 +1,17 @@
 import { ObjectId } from "mongodb";
-import { promises as fs } from "fs";
-import path from "path";
 import { collections } from "@/lib/db";
 import { loadGlobalBannedCompanySet, normalizeCompanyName } from "@/lib/bannedCompanies";
 import { isBotSupportedJobUrl } from "@/lib/botApplicationUrl";
 import {
-  ensureExtensionStorageDirExists,
-  findBestMatchingJobJsonFile,
-  hasEmptyProfileTitle,
-  isDuplicateCompanyInStore,
-  jobJsonStoreHasCompanyProfile,
-  listTopLevelJsonFiles,
-  safeJobJsonFilename,
-} from "@/lib/extension-job-json";
+  deletePendingJob,
+  findBestMatchingPendingJob,
+  getNextPendingExtensionJob,
+  insertPendingJob,
+  pendingJobDisplayName,
+  pendingJobHasCompanyProfile,
+  pendingJobHasDuplicateCompany,
+  pendingJobToExtensionData,
+} from "@/lib/pending-jobs";
 import { DEFAULT_APPLICATION_STATUS, type AssociatedJob, type ResumeData } from "@/types";
 import type { GraphQLContext } from "../context";
 import { badRequest, forbidden, notFound } from "../errors";
@@ -48,16 +47,17 @@ async function buildApplicationScopeFilter(ctx: GraphQLContext): Promise<Record<
   };
 }
 
-function filePathBasename(filePath: string): string {
-  const parts = filePath.replace(/\\/g, "/").split("/");
-  return parts[parts.length - 1] ?? filePath;
-}
-
 async function loadAppAccess(ctx: GraphQLContext) {
   const user = await ctx.loadUser();
   if (!user) throw notFound("User not found");
   const profileIds = (user.accessibleProfiles || []) as ObjectId[];
-  return { profileIds };
+  return { user, profileIds };
+}
+
+async function requireUserId(ctx: GraphQLContext): Promise<ObjectId> {
+  const user = await ctx.loadUser();
+  if (!user?._id) throw forbidden();
+  return user._id as ObjectId;
 }
 
 export interface ExtensionApplicationCheck {
@@ -93,7 +93,7 @@ async function checkExtensionApplication(
   const scopeFilter = await buildApplicationScopeFilter(ctx);
   const coll = ctx.db.collection(collections.applications);
   const profileOid = new ObjectId(profileId);
-  const storageDir = await ensureExtensionStorageDirExists();
+  const userId = await requireUserId(ctx).catch(() => null);
 
   const [dbMatch, storeMatch] = await Promise.all([
     coll.findOne(
@@ -104,7 +104,9 @@ async function checkExtensionApplication(
       },
       { projection: { _id: 1 } }
     ),
-    jobJsonStoreHasCompanyProfile(storageDir, companyNorm, profileId),
+    userId
+      ? pendingJobHasCompanyProfile(ctx.db, companyNorm, profileId, userId, ctx.isAdmin)
+      : Promise.resolve(false),
   ]);
 
   return {
@@ -127,28 +129,13 @@ function assertCanStoreJob(check: ExtensionApplicationCheck): void {
 }
 
 export const extensionQueryResolvers = {
-  extensionPendingJobJson: requireAuth(async (_p: unknown, _a: unknown, _ctx: GraphQLContext) => {
-    const storageDir = await ensureExtensionStorageDirExists();
-    const files = await listTopLevelJsonFiles(storageDir);
-
-    const pending: Array<{ filePath: string; data: Record<string, unknown> }> = [];
-    for (const filePath of files) {
-      try {
-        const raw = await fs.readFile(filePath, "utf8");
-        const parsed = JSON.parse(raw) as Record<string, unknown>;
-        if (hasEmptyProfileTitle(parsed)) {
-          pending.push({ filePath, data: parsed });
-        }
-      } catch {
-        // ignore malformed files
-      }
-    }
-
-    const first = pending[0];
+  extensionPendingJobJson: requireAuth(async (_p: unknown, _a: unknown, ctx: GraphQLContext) => {
+    const userId = await requireUserId(ctx);
+    const { remaining, doc } = await getNextPendingExtensionJob(ctx.db, userId, ctx.isAdmin);
     return {
-      remaining: pending.length,
-      data: first?.data ?? null,
-      filename: first ? filePathBasename(first.filePath) : null,
+      remaining,
+      data: doc ? pendingJobToExtensionData(doc) : null,
+      filename: doc ? pendingJobDisplayName(doc) : null,
     };
   }),
 
@@ -194,49 +181,50 @@ export const extensionMutationResolvers = {
         throw badRequest("Company, title, JD, and link are required");
       }
 
+      const userId = await requireUserId(ctx);
+
       const profileIdForCheck =
         profileId && ObjectId.isValid(profileId) ? profileId : null;
       const check = await checkExtensionApplication(ctx, company, profileIdForCheck);
       assertCanStoreJob(check);
 
       const companyNorm = normalizeCompanyName(company);
-      const storageDir = await ensureExtensionStorageDirExists();
-
-      const duplicateCompany = await isDuplicateCompanyInStore(storageDir, companyNorm);
+      const duplicateCompany = await pendingJobHasDuplicateCompany(
+        ctx.db,
+        companyNorm,
+        userId,
+        ctx.isAdmin
+      );
 
       let profileJson: unknown = null;
+      let profileOid: ObjectId | undefined;
       if (profileId && ObjectId.isValid(profileId)) {
-        const profileDoc = await ctx.db
-          .collection(collections.profiles)
-          .findOne({ _id: new ObjectId(profileId) });
+        profileOid = new ObjectId(profileId);
+        const profileDoc = await ctx.db.collection(collections.profiles).findOne({ _id: profileOid });
         if (profileDoc) {
           const doc = profileDoc as unknown as { profile?: unknown };
           if (doc.profile) profileJson = doc.profile;
         }
       }
 
-      const timestamp = Date.now();
-      const filename = `${timestamp}_${safeJobJsonFilename(company)}.json`;
-      const filePath = path.join(storageDir, filename);
-      const storedAt = new Date().toISOString();
-      const toWrite: Record<string, unknown> = {
+      const storedAt = new Date();
+      const doc = await insertPendingJob(ctx.db, {
         company,
         title,
         jd,
         link,
         originalLink,
-        about,
-        profileId: profileId || undefined,
-        templateId: templateId || undefined,
-        profile: profileJson,
-        _storedAt: storedAt,
-        _userId: ctx.email,
-        ...(duplicateCompany ? { _duplicateCompany: true } : {}),
-      };
-      await fs.writeFile(filePath, JSON.stringify(toWrite, null, 2), "utf8");
+        about: about || undefined,
+        profileId: profileOid,
+        templateId:
+          templateId && ObjectId.isValid(templateId) ? new ObjectId(templateId) : undefined,
+        profile: profileJson ?? undefined,
+        storedAt,
+        userId,
+      });
 
       return {
-        file: filePath,
+        id: doc._id.toString(),
         duplicateCompany,
       };
     }
@@ -260,13 +248,19 @@ export const extensionMutationResolvers = {
       }
       const resume = args.input.resume as unknown as ResumeData;
 
-      const storageDir = await ensureExtensionStorageDirExists();
-      const match = await findBestMatchingJobJsonFile(storageDir, incomingData);
+      const userId = await requireUserId(ctx);
+      const match = await findBestMatchingPendingJob(
+        ctx.db,
+        incomingData,
+        undefined,
+        userId,
+        ctx.isAdmin
+      );
       if (!match) {
-        throw notFound("Cannot match job json file for import");
+        throw notFound("Cannot match pending job for import");
       }
 
-      const { filePath, data: jobData } = match;
+      const jobData = pendingJobToExtensionData(match);
       const company = readString(jobData.company);
       const title = readString(jobData.title);
       const profileId = readString(jobData.profileId);
@@ -277,7 +271,7 @@ export const extensionMutationResolvers = {
       const templateIdStr = readString(jobData.templateId);
 
       if (!company || !title || !profileId || !ObjectId.isValid(profileId)) {
-        throw badRequest("Job JSON is missing company, title, or valid profileId");
+        throw badRequest("Pending job is missing company, title, or valid profileId");
       }
 
       const profileOid = new ObjectId(profileId);
@@ -328,7 +322,10 @@ export const extensionMutationResolvers = {
       }
 
       const result = await ctx.db.collection(collections.applications).insertOne(appDoc);
-      await fs.unlink(filePath);
+      const deleted = await deletePendingJob(ctx.db, match._id, userId, ctx.isAdmin);
+      if (!deleted) {
+        throw notFound("Pending job not found after import");
+      }
 
       return { id: result.insertedId.toString() };
     }
