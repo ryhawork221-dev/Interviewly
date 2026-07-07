@@ -1,7 +1,7 @@
 // ApplyToJob / Resumator DOM helpers.
 
 import type { BotProfileDetail } from "../../types";
-import { buildProfileFormValues, isProfileFieldLabel } from "./profileMap";
+import { buildProfileFormValues, isProfileFieldId } from "./profileMap";
 
 export function bodyText(): string {
   return document.body?.innerText ?? "";
@@ -38,15 +38,17 @@ export function isSuccessPage(): boolean {
   );
 }
 
-/** Closed or inactive posting — position removed or employer account deactivated. */
+/** Closed or inactive posting — position removed, on hold, or employer account deactivated. */
 export function isClosedPage(): boolean {
   const text = bodyText();
   if (/this account is no longer active/i.test(text)) return true;
+  if (/hiring for this position has been put on hold/i.test(text)) return true;
 
   const header = document.querySelector(".job-header");
-  if (header && /this position is no longer available/i.test(header.textContent ?? "")) {
-    return true;
-  }
+  const headerText = header?.textContent ?? "";
+  if (header && /this position is no longer available/i.test(headerText)) return true;
+  if (header && /hiring for this position has been put on hold/i.test(headerText)) return true;
+
   return /this position is no longer available|position is no longer available/i.test(text);
 }
 
@@ -440,21 +442,31 @@ function fillInputById(id: string, value: string): void {
   }
 }
 
+/** Primary input id for a form row (file input preferred over paste-resume textarea). */
+export function rowPrimaryInputId(row: Element): string | null {
+  const file = row.querySelector<HTMLInputElement>('input[type="file"]');
+  if (file?.id) return file.id;
+
+  const select = row.querySelector<HTMLSelectElement>("select");
+  if (select?.id) return select.id;
+
+  const textarea = row.querySelector<HTMLTextAreaElement>("textarea");
+  if (textarea?.id && textarea.id !== "resumator-resumetext-value") return textarea.id;
+
+  const input = row.querySelector<HTMLInputElement>(visibleTextInputSelector());
+  return input?.id ?? null;
+}
+
 export function fillProfileFields(profile: BotProfileDetail): void {
   const values = buildProfileFormValues(profile);
-  fillInputById("resumator-firstname-value", values["First Name"] ?? "");
-  fillInputById("resumator-lastname-value", values["Last Name"] ?? "");
-  fillInputById("resumator-email-value", values["Email Address"] ?? "");
-  fillInputById("resumator-phone-value", values.Phone ?? "");
-  fillInputById("resumator-address-value", values.Address ?? "");
-  fillInputById("resumator-city-value", values.City ?? "");
-  fillInputById("resumator-state-value", values["State/Province"] ?? values.State ?? "");
-  fillInputById("resumator-postal-value", values.Postal ?? "");
-  fillInputById("resumator-linkedin-value", values["LinkedIn profile URL"] ?? values.LinkedIn ?? "");
+  for (const [id, value] of Object.entries(values)) {
+    fillInputById(id, value);
+  }
 }
 
 export function isProfileRow(row: Element): boolean {
-  return isProfileFieldLabel(normalizedLabel(row));
+  const inputId = rowPrimaryInputId(row);
+  return inputId != null && isProfileFieldId(inputId);
 }
 
 export function hasRecaptcha(): boolean {

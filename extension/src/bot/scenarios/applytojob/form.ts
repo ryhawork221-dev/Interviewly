@@ -23,6 +23,7 @@ import {
   isRequiredRow,
   normalizedLabel,
   rowIsFilled,
+  rowPrimaryInputId,
 } from "./dom";
 import { buildProfileFormValues } from "./profileMap";
 
@@ -99,19 +100,24 @@ export async function extractForm(options: {
 
 function fieldValue(
   field: BotFormField,
+  row: Element | null,
   profileValues: Record<string, string>,
   answers: Record<string, string | string[]>
 ): string | string[] {
-  if (field.source === "profile") return profileValues[field.label] ?? "";
+  if (field.source === "profile") {
+    const inputId = row ? rowPrimaryInputId(row) : null;
+    return inputId ? (profileValues[inputId] ?? "") : "";
+  }
   return answers[field.id] ?? "";
 }
 
 function fieldValueString(
   field: BotFormField,
+  row: Element | null,
   profileValues: Record<string, string>,
   answers: Record<string, string | string[]>
 ): string {
-  const value = fieldValue(field, profileValues, answers);
+  const value = fieldValue(field, row, profileValues, answers);
   return Array.isArray(value) ? value.join(", ") : value;
 }
 
@@ -154,7 +160,7 @@ export async function fillForm(
       }
 
       if (field.type === "select") {
-        const value = fieldValueString(field, profileValues, answers);
+        const value = fieldValueString(field, row, profileValues, answers);
         const ok = value && fillSelect(row, value);
         if (ok) filled.push(field.id);
         else if (field.required) missingRequired.push(field.id);
@@ -162,7 +168,7 @@ export async function fillForm(
       }
 
       if (field.type === "radio") {
-        const value = fieldValueString(field, profileValues, answers);
+        const value = fieldValueString(field, row, profileValues, answers);
         const ok = value && fillRadio(row, value);
         if (ok) filled.push(field.id);
         else if (field.required) missingRequired.push(field.id);
@@ -170,7 +176,7 @@ export async function fillForm(
       }
 
       if (field.type === "multiselect") {
-        const value = fieldValue(field, profileValues, answers);
+        const value = fieldValue(field, row, profileValues, answers);
         const ok = value && fillCheckboxGroup(row, value);
         if (ok) filled.push(field.id);
         else if (field.required) missingRequired.push(field.id);
@@ -178,14 +184,14 @@ export async function fillForm(
       }
 
       if (field.type === "checkbox") {
-        const value = fieldValueString(field, profileValues, answers);
+        const value = fieldValueString(field, row, profileValues, answers);
         const ok = value && fillRadio(row, value);
         if (ok) filled.push(field.id);
         else if (field.required) missingRequired.push(field.id);
         continue;
       }
 
-      const value = fieldValueString(field, profileValues, answers);
+      const value = fieldValueString(field, row, profileValues, answers);
       if (value && fillTextInput(row, value)) filled.push(field.id);
       else if (field.required) missingRequired.push(field.id);
     } catch (e) {

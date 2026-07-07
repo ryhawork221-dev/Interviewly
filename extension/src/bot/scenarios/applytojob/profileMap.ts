@@ -1,62 +1,54 @@
 import type { BotProfileDetail } from "../../types";
 
-const PROFILE_LABEL_PREFIXES = [
-  "first name",
-  "last name",
-  "email",
-  "email address",
-  "phone",
-  "phone number",
-  "address",
-  "location",
-  "city",
-  "state",
-  "state/province",
-  "postal",
-  "zip",
-  "resume",
-  "linkedin",
-] as const;
+/** ApplyToJob / Resumator control ids we fill from profile data (not ChatGPT). */
+export const APPLYTOJOB_PROFILE_FIELD_IDS = new Set([
+  "resumator-firstname-value",
+  "resumator-lastname-value",
+  "resumator-email-value",
+  "resumator-phone-value",
+  "resumator-address-value",
+  "resumator-city-value",
+  "resumator-state-value",
+  "resumator-postal-value",
+  "resumator-resume-value",
+  "resumator-linkedin-value",
+]);
 
-export function isProfileFieldLabel(label: string): boolean {
-  const norm = label.trim().toLowerCase();
-  return PROFILE_LABEL_PREFIXES.some((prefix) => norm.startsWith(prefix));
+export function isProfileFieldId(id: string): boolean {
+  return APPLYTOJOB_PROFILE_FIELD_IDS.has(id);
 }
 
-/** Fill values keyed by ApplyToJob's normalized visible labels. */
+/** Fill values keyed by ApplyToJob input id. */
 export function buildProfileFormValues(profile: BotProfileDetail): Record<string, string> {
   const values: Record<string, string> = {};
+  const pick = (v?: string | null) => v?.trim() ?? "";
 
-  if (profile.firstName?.trim()) {
-    const v = profile.firstName.trim();
-    values["First Name"] = v;
-    values["First name"] = v;
-  }
-  if (profile.lastName?.trim()) {
-    const v = profile.lastName.trim();
-    values["Last Name"] = v;
-    values["Last name"] = v;
-  }
-  if (profile.email?.trim()) {
-    const v = profile.email.trim();
-    values["Email Address"] = v;
-    values["Email address"] = v;
-  }
-  if (profile.phone?.trim()) {
-    const v = profile.phone.trim();
-    values.Phone = v;
-    values["Phone number"] = v;
-  }
-  if (profile.addressLine1?.trim()) values.Address = profile.addressLine1.trim();
-  if (profile.city?.trim()) values.City = profile.city.trim();
-  if (profile.state?.trim()) values["State/Province"] = profile.state.trim();
-  if (profile.zipCode?.trim()) values.Postal = profile.zipCode.trim();
+  const first = pick(profile.firstName);
+  if (first) values["resumator-firstname-value"] = first;
 
-  const linkedin = profile.linkedin?.trim();
-  if (linkedin) {
-    values["LinkedIn profile URL"] = linkedin;
-    values.LinkedIn = linkedin;
-  }
+  const last = pick(profile.lastName);
+  if (last) values["resumator-lastname-value"] = last;
+
+  const email = pick(profile.email);
+  if (email) values["resumator-email-value"] = email;
+
+  const phone = pick(profile.phone);
+  if (phone) values["resumator-phone-value"] = phone;
+
+  const address = pick(profile.addressLine1);
+  if (address) values["resumator-address-value"] = address;
+
+  const city = pick(profile.city);
+  if (city) values["resumator-city-value"] = city;
+
+  const state = pick(profile.state);
+  if (state) values["resumator-state-value"] = state;
+
+  const postal = pick(profile.zipCode);
+  if (postal) values["resumator-postal-value"] = postal;
+
+  const linkedin = pick(profile.linkedin);
+  if (linkedin) values["resumator-linkedin-value"] = linkedin;
 
   return values;
 }
