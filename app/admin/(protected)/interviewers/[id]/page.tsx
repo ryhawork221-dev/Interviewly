@@ -1,12 +1,26 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { createInterviewer } from "@/lib/graphql/api";
+import { loadInterviewer, updateInterviewer } from "@/lib/graphql/api";
 
-export default function NewInterviewerPage() {
+interface InterviewerDoc {
+  _id: string;
+  name: string;
+  email: string;
+  location: string;
+  linkedin: string;
+  phone: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export default function EditInterviewerPage() {
+  const params = useParams();
   const router = useRouter();
+  const id = params.id as string;
+  const [doc, setDoc] = useState<InterviewerDoc | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [location, setLocation] = useState("");
@@ -14,8 +28,30 @@ export default function NewInterviewerPage() {
   const [phone, setPhone] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!id) return;
+    loadInterviewer(id)
+      .then((data) => {
+        if (!data || !data._id) {
+          setDoc(null);
+          setLoading(false);
+          return;
+        }
+        setDoc(data);
+        setName(data.name ?? "");
+        setEmail(data.email ?? "");
+        setLocation(data.location ?? "");
+        setLinkedin(data.linkedin ?? "");
+        setPhone(data.phone ?? "");
+        setLoading(false);
+      })
+      .catch(() => setLoading(false));
+  }, [id]);
 
   const handleSave = async () => {
+    if (!id) return;
     setError("");
     if (!name.trim()) {
       setError("Name is required");
@@ -23,17 +59,18 @@ export default function NewInterviewerPage() {
     }
     setSaving(true);
     try {
-      await createInterviewer({
+      await updateInterviewer({
+        id,
         name: name.trim(),
         email: email.trim(),
         location: location.trim(),
         linkedin: linkedin.trim(),
         phone: phone.trim(),
       });
-      router.push("/admin/interviewer-management");
+      router.push("/admin/interviewers");
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Create failed");
+      setError(err instanceof Error ? err.message : "Save failed");
       setSaving(false);
     }
   };
@@ -41,18 +78,36 @@ export default function NewInterviewerPage() {
   const fieldClass =
     "mt-0.5 w-full rounded border border-zinc-300 px-2 py-1.5 text-sm text-zinc-900 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100";
 
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-8">
+        <p className="text-zinc-500">Loading...</p>
+      </div>
+    );
+  }
+
+  if (!doc) {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-8">
+        <p className="text-zinc-500">Interviewer not found.</p>
+        <Link href="/admin/interviewers" className="mt-2 inline-block text-sm text-blue-600 hover:underline">
+          ← Back
+        </Link>
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto max-w-xl px-4 py-8">
       <div className="mb-4 flex items-center gap-2">
         <Link
-          href="/admin/interviewer-management"
+          href="/admin/interviewers"
           className="text-sm text-zinc-600 hover:underline dark:text-zinc-400"
         >
-          ← Interviewer management
+          ← Interviewers
         </Link>
       </div>
-      <div className="mb-4 flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">New interviewer</h1>
+      <div className="mb-4 flex items-center justify-end">
         <button
           type="button"
           onClick={handleSave}

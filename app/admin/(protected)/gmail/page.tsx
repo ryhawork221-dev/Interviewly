@@ -190,8 +190,7 @@ export default function AdminGmailPage() {
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
-      <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">Gmail monitor</h1>
-      <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
+      <p className="text-sm text-zinc-600 dark:text-zinc-400">
         Connect a Google account to monitor its inbox. This page checks for new mail every minute and
         shows the full JSON for the latest 3 emails while it is open.
       </p>

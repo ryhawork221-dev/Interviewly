@@ -1,76 +1,40 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { CodeEditor } from "@/components/CodeEditor";
-import { loadPrompt, updatePrompt } from "@/lib/graphql/api";
+import { createPrompt } from "@/lib/graphql/api";
 
-interface PromptDoc {
-  _id: string;
-  name: string;
-  prompt: string;
-  default?: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export default function EditPromptPage() {
-  const params = useParams();
+export default function NewPromptPage() {
   const router = useRouter();
-  const id = params.id as string;
-  const [doc, setDoc] = useState<PromptDoc | null>(null);
-  const [name, setName] = useState("");
+  const [name, setName] = useState("New Prompt");
   const [promptContent, setPromptContent] = useState("");
   const [isDefault, setIsDefault] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    if (!id) return;
-    loadPrompt(id)
-      .then((data) => {
-        if (data) {
-          setDoc(data as unknown as PromptDoc);
-          setName(data.name ?? "");
-          setPromptContent(data.prompt ?? "");
-          setIsDefault(!!data.default);
-        }
-        setLoading(false);
-      })
-      .catch(() => setLoading(false));
-  }, [id]);
 
   const handleSave = async () => {
-    if (!id) return;
     setError("");
     setSaving(true);
     try {
-      await updatePrompt({ id, name, prompt: promptContent, default: isDefault });
-      setSaving(false);
+      await createPrompt({ name, prompt: promptContent, default: isDefault });
+      router.push("/admin/prompts");
+      router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Save failed");
+      setError(err instanceof Error ? err.message : "Create failed");
       setSaving(false);
     }
   };
-
-  if (loading || !doc) {
-    return (
-      <div className="mx-auto max-w-4xl px-4 py-8">
-        <p className="text-zinc-500">{loading ? "Loading..." : "Prompt not found."}</p>
-      </div>
-    );
-  }
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
       <div className="mb-4 flex items-center gap-2">
         <Link
-          href="/admin/prompt-management"
+          href="/admin/prompts"
           className="text-sm text-zinc-600 hover:underline dark:text-zinc-400"
         >
-          ← Prompt Management
+          ← Prompts
         </Link>
       </div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
@@ -102,7 +66,7 @@ export default function EditPromptPage() {
           disabled={saving}
           className="rounded bg-zinc-900 px-4 py-1.5 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
         >
-          {saving ? "Saving..." : "Save"}
+          {saving ? "Creating..." : "Save"}
         </button>
       </div>
       {error && <p className="mb-2 text-sm text-red-600 dark:text-red-400">{error}</p>}

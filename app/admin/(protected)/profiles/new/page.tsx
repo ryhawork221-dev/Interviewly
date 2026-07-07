@@ -52,7 +52,7 @@ export default function NewProfilePage() {
         profile: parsed.profile,
         ...(detailLink.trim() ? { detail: { link: detailLink.trim() } } : {}),
       });
-      router.push("/admin/profile-management");
+      router.push("/admin/profiles");
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Create failed");
@@ -64,16 +64,13 @@ export default function NewProfilePage() {
     <div className="mx-auto max-w-4xl px-4 py-8">
       <div className="mb-4 flex items-center gap-2">
         <Link
-          href="/admin/profile-management"
+          href="/admin/profiles"
           className="text-sm text-zinc-600 hover:underline dark:text-zinc-400"
         >
-          ← Profile Management
+          ← Profiles
         </Link>
       </div>
-      <div className="mb-4 flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">
-          New Profile
-        </h1>
+      <div className="mb-4 flex items-center justify-end">
         <button
           type="button"
           onClick={handleSave}

@@ -7,12 +7,12 @@ import { useState } from "react";
 import { ConfirmModal } from "@/components/ConfirmModal";
 
 const adminNavItems = [
-  { href: "/admin/user-management", label: "User Management" },
-  { href: "/admin/profile-management", label: "Profile Management" },
-  { href: "/admin/interviewer-management", label: "Interviewers" },
-  { href: "/admin/banned-companies", label: "Banned companies" },
-  { href: "/admin/prompt-management", label: "Prompt Management" },
-  { href: "/admin/resume-template-management", label: "Resume Templates" },
+  { href: "/admin/users", label: "Users" },
+  { href: "/admin/profiles", label: "Profiles" },
+  { href: "/admin/interviewers", label: "Interviewers" },
+  { href: "/admin/banned-coms", label: "Banned COMs" },
+  { href: "/admin/prompts", label: "Prompts" },
+  { href: "/admin/templates", label: "Templates" },
   { href: "/admin/gmail", label: "Gmail" },
 ] as const;
 
@@ -22,16 +22,13 @@ export function AdminNavbar() {
   return (
     <nav className="fixed top-0 left-0 right-0 z-50 flex h-14 items-center border-b border-red-200 bg-red-50 px-4 shadow-sm dark:border-red-900/50 dark:bg-zinc-900">
       <div className="mx-auto flex w-full max-w-6xl items-center justify-between">
-        <Link href="/admin" className="text-lg font-semibold text-red-800 dark:text-red-200">
-          Admin Portal
+        <Link href="/" className="shrink-0 text-lg font-semibold text-red-800 dark:text-red-200">
+          Interviewly
         </Link>
         <div className="flex items-center gap-1">
           {adminNavItems.map((item) => {
             const isActive =
-              pathname === item.href ||
-              pathname.startsWith(item.href + "/") ||
-              (item.href === "/admin/interviewer-management" &&
-                pathname.startsWith("/admin/interviewer/"));
+              pathname === item.href || pathname.startsWith(item.href + "/");
             return (
               <Link
                 key={item.href}
@@ -46,12 +43,6 @@ export function AdminNavbar() {
               </Link>
             );
           })}
-          <Link
-            href="/dashboard"
-            className="rounded-md px-3 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
-          >
-            User Portal
-          </Link>
           <button
             type="button"
             onClick={() => setSignOutOpen(true)}

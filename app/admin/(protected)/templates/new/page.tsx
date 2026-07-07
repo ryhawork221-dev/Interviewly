@@ -105,7 +105,7 @@ export default function NewResumeTemplatePage() {
     setSaving(true);
     try {
       await createTemplate({ name, template: templateContent });
-      router.push("/admin/resume-template-management");
+      router.push("/admin/templates");
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Create failed");
@@ -119,10 +119,10 @@ export default function NewResumeTemplatePage() {
     <div className="mx-auto w-full max-w-full px-4 py-8">
       <div className="mb-4 flex items-center gap-2">
         <Link
-          href="/admin/resume-template-management"
+          href="/admin/templates"
           className="text-sm text-zinc-600 hover:underline dark:text-zinc-400"
         >
-          ← Resume Template Management
+          ← Templates
         </Link>
       </div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-4">

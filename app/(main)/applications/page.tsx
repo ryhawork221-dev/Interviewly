@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState, useRef } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState, useRef } from "react";
 import Link from "next/link";
 import { JobTitleLink } from "@/components/JobTitleLink";
 import { ProfileNameLink } from "@/components/ProfileNameLink";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { format } from "date-fns";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
 import { APPLICATION_STATUSES, APPLICATION_STATUS_LABELS } from "@/types";
@@ -47,8 +47,24 @@ interface Application {
   profileName?: string;
 }
 
-export default function ApplicationsPage() {
+function parseBotParam(value: string | null): boolean | undefined {
+  if (value === "true") return true;
+  if (value === "false") return false;
+  return undefined;
+}
+
+function ApplicationsPageContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const searchParam = searchParams.get("q") ?? "";
+  const profileFilter = searchParams.get("p") ?? "";
+  const statusRaw = searchParams.get("status") ?? "";
+  const statusFilter = APPLICATION_STATUSES.includes(statusRaw as (typeof APPLICATION_STATUSES)[number])
+    ? statusRaw
+    : "";
+  const botParam = searchParams.get("bot");
+  const botFilter = parseBotParam(botParam);
+
   const [applications, setApplications] = useState<Application[]>([]);
   const [total, setTotal] = useState(0);
   const [profiles, setProfiles] = useState<
@@ -60,38 +76,65 @@ export default function ApplicationsPage() {
   const [batchMode, setBatchMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [batchDeleting, setBatchDeleting] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [searchParam, setSearchParam] = useState("");
-  const [profileFilter, setProfileFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  const [searchQuery, setSearchQuery] = useState(searchParam);
   const [initialFetchDone, setInitialFetchDone] = useState(false);
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
 
+  const updateUrl = useCallback(
+    (patch: Record<string, string | null | undefined>) => {
+      const params = new URLSearchParams(searchParams.toString());
+      for (const [key, value] of Object.entries(patch)) {
+        if (value == null || value === "") params.delete(key);
+        else params.set(key, value);
+      }
+      const qs = params.toString();
+      router.replace(qs ? `/applications?${qs}` : "/applications", { scroll: false });
+    },
+    [router, searchParams]
+  );
+
+  useEffect(() => {
+    setSearchQuery(searchParam);
+  }, [searchParam]);
+
   useEffect(() => {
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
     searchDebounceRef.current = setTimeout(() => {
-      setSearchParam(searchQuery);
-      setPage(1);
-    }, 300);
+      const trimmed = searchQuery.trim();
+      if (trimmed !== searchParam) {
+        setPage(1);
+        updateUrl({ q: trimmed || null });
+      }
+    }, 500);
     return () => {
       if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
     };
-  }, [searchQuery]);
+  }, [searchQuery, searchParam, updateUrl]);
 
   useEffect(() => {
     loadProfileOptions().then(setProfiles).catch(() => {});
   }, []);
 
   useEffect(() => {
-    setLoading(true);
-    loadApplications({
+    setPage(1);
+  }, [searchParam, profileFilter, statusFilter, botParam]);
+
+  const listQuery = useMemo(
+    () => ({
       page,
       pageSize,
       ...(searchParam.trim() && { search: searchParam.trim() }),
       ...(profileFilter.trim() && { profileId: profileFilter.trim() }),
       ...(statusFilter.trim() && { status: statusFilter.trim() }),
-    })
+      ...(botFilter !== undefined && { bot: botFilter }),
+    }),
+    [page, pageSize, searchParam, profileFilter, statusFilter, botFilter]
+  );
+
+  useEffect(() => {
+    setLoading(true);
+    loadApplications(listQuery)
       .then((data) => {
         setApplications((data.applications ?? []) as unknown as Application[]);
         setTotal(data.total ?? 0);
@@ -104,7 +147,7 @@ export default function ApplicationsPage() {
         setLoading(false);
         setInitialFetchDone(true);
       });
-  }, [page, pageSize, searchParam, profileFilter, statusFilter]);
+  }, [listQuery]);
 
   const profileMap = Object.fromEntries(profiles.map((p) => [p._id, p.profileName || p._id]));
   const profileDetailLinks = useMemo(
@@ -149,13 +192,7 @@ export default function ApplicationsPage() {
   }, [someOnPageSelected, allOnPageSelected]);
 
   const refetch = () => {
-    loadApplications({
-      page,
-      pageSize,
-      ...(searchParam.trim() && { search: searchParam.trim() }),
-      ...(profileFilter.trim() && { profileId: profileFilter.trim() }),
-      ...(statusFilter.trim() && { status: statusFilter.trim() }),
-    })
+    loadApplications(listQuery)
       .then((data) => {
         setApplications((data.applications ?? []) as unknown as Application[]);
         setTotal(data.total ?? 0);
@@ -214,7 +251,10 @@ export default function ApplicationsPage() {
   };
 
   const hasListFilters =
-    Boolean(searchParam.trim()) || Boolean(profileFilter.trim()) || Boolean(statusFilter.trim());
+    Boolean(searchParam.trim()) ||
+    Boolean(profileFilter.trim()) ||
+    Boolean(statusFilter.trim()) ||
+    botFilter !== undefined;
 
   if (!initialFetchDone) {
     return (
@@ -258,10 +298,7 @@ export default function ApplicationsPage() {
             type="search"
             placeholder="Company, title, or link…"
             value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              setPage(1);
-            }}
+            onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm placeholder:text-zinc-400 focus:border-zinc-500 focus:outline-none focus:ring-1 focus:ring-zinc-500 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100 dark:placeholder:text-zinc-500"
           />
         </div>
@@ -271,10 +308,7 @@ export default function ApplicationsPage() {
           </label>
           <select
             value={profileFilter}
-            onChange={(e) => {
-              setProfileFilter(e.target.value);
-              setPage(1);
-            }}
+            onChange={(e) => updateUrl({ p: e.target.value || null })}
             className="min-w-[180px] rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
           >
             <option value="">All profiles</option>
@@ -291,10 +325,7 @@ export default function ApplicationsPage() {
           </label>
           <select
             value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
+            onChange={(e) => updateUrl({ status: e.target.value || null })}
             className="min-w-[150px] rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
           >
             <option value="">All statuses</option>
@@ -303,6 +334,23 @@ export default function ApplicationsPage() {
                 {APPLICATION_STATUS_LABELS[s]}
               </option>
             ))}
+          </select>
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400">
+            Bot
+          </label>
+          <select
+            value={botParam === "true" ? "true" : botParam === "false" ? "false" : ""}
+            onChange={(e) => {
+              const value = e.target.value;
+              updateUrl({ bot: value === "true" || value === "false" ? value : null });
+            }}
+            className="min-w-[150px] rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
+          >
+            <option value="">All applications</option>
+            <option value="true">Bot only</option>
+            <option value="false">Non-bot only</option>
           </select>
         </div>
       </div>
@@ -506,5 +554,19 @@ export default function ApplicationsPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function ApplicationsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-6xl px-4 py-8">
+          <p className="text-zinc-500">Loading...</p>
+        </div>
+      }
+    >
+      <ApplicationsPageContent />
+    </Suspense>
   );
 }

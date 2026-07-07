@@ -42,8 +42,7 @@ export default function AdminBannedCompaniesPage() {
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
-      <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">Banned companies (global)</h1>
-      <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
+      <p className="text-sm text-zinc-600 dark:text-zinc-400">
         Stored in MongoDB. Duplicate checks in the extension skip these names (case-insensitive). Job link checks are
         unchanged.
       </p>
