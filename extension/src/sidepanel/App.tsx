@@ -774,47 +774,50 @@ export default function App() {
     const batchSize = Math.max(1, Number.parseInt(autoBatchSize, 10) || 10);
     const delayBeforePoll = Math.max(0, Number.parseInt(autoDelayBeforePollMs, 10) || 2000);
     const delayAfterDone = Math.max(0, Number.parseInt(autoDelayAfterDoneMs, 10) || 1200);
+    const pollMs = 3000;
     let processedInCurrentChat = 0;
+    let chatTabId: number | null = null;
 
-    try {
-      let tab = await getChatGptTab();
-      if (!tab?.id) {
-        setAutoStatus("Opening chatgpt.com...");
-        tab = await chrome.tabs.create({ url: "https://chatgpt.com/" });
-        await new Promise((resolve) => setTimeout(resolve, 3000));
-      }
-      if (!tab?.id) {
-        throw new Error("Unable to open chatgpt.com tab.");
-      }
+    while (autoRunningRef.current) {
+      try {
+        if (chatTabId == null) {
+          setAutoStatus("Finding chatgpt.com tab...");
+          let tab = await getChatGptTab();
+          if (!tab?.id) {
+            setAutoStatus("Opening chatgpt.com...");
+            tab = await chrome.tabs.create({ url: "https://chatgpt.com/" });
+            await sleep(3000);
+          }
+          if (!tab?.id) {
+            throw new Error("Unable to open chatgpt.com tab.");
+          }
 
-      setAutoChatTabId(tab.id);
-      setAutoStatus("Checking content script...");
-      const ping = (await sendMessageToTab(tab.id, {
-        action: "chatgptPing",
-      })) as { ok: boolean; isChatGpt?: boolean; error?: string };
-      if (!ping?.ok || !ping.isChatGpt) {
-        throw new Error(ping?.error || "Content script is not available on chatgpt.com tab.");
-      }
-
-      while (true) {
-        if (!autoRunningRef.current) {
-          setAutoStatus("Stopped");
-          break;
+          chatTabId = tab.id;
+          setAutoChatTabId(chatTabId);
+          setAutoStatus("Checking content script...");
+          const ping = (await sendMessageToTab(chatTabId, {
+            action: "chatgptPing",
+          })) as { ok: boolean; isChatGpt?: boolean; error?: string };
+          if (!ping?.ok || !ping.isChatGpt) {
+            throw new Error(ping?.error || "Content script is not available on chatgpt.com tab.");
+          }
         }
+
+        if (!autoRunningRef.current) break;
 
         setAutoStatus("Fetching next JSON...");
         const nextData = await gqlExtensionPendingJobJson();
 
         setAutoRemaining(nextData.remaining ?? null);
         if (!nextData.data || nextData.remaining <= 0) {
-          setAutoStatus("Completed");
-          setAutoRunning(false);
-          break;
+          setAutoStatus("Waiting for jobs...");
+          await sleep(pollMs);
+          continue;
         }
 
         if (processedInCurrentChat === 0 || processedInCurrentChat >= batchSize) {
           setAutoStatus("Creating new chat...");
-          const newChatRes = (await sendMessageToTab(tab.id, {
+          const newChatRes = (await sendMessageToTab(chatTabId, {
             action: "chatgptNewChat",
             initialPrompt: autoInitialPrompt,
             delayMsAfterCreate: 1500,
@@ -828,7 +831,7 @@ export default function App() {
         setAutoCurrentJsonPreview(jsonText.slice(0, 300));
         setAutoStatus("Sending JSON to ChatGPT...");
 
-        const submitRes = (await sendMessageToTab(tab.id, {
+        const submitRes = (await sendMessageToTab(chatTabId, {
           action: "chatgptSubmitPrompt",
           prompt: jsonText,
           delayMsBeforePoll: delayBeforePoll,
@@ -842,7 +845,7 @@ export default function App() {
         setAutoLastCodePreview(codeText.slice(0, 300));
         if (!codeText) {
           setAutoStatus("No resume returned, skipping import...");
-          await new Promise((resolve) => setTimeout(resolve, 500));
+          await sleep(500);
           continue;
         }
 
@@ -850,7 +853,7 @@ export default function App() {
         if ("error" in validated) {
           setAutoLastError(validated.error);
           setAutoStatus(`Invalid resume · ${validated.error}`);
-          await new Promise((resolve) => setTimeout(resolve, 800));
+          await sleep(800);
           continue;
         }
 
@@ -863,14 +866,18 @@ export default function App() {
         processedInCurrentChat += 1;
         setAutoProcessed((value) => value + 1);
         setAutoStatus(`Imported${nextData.filename ? ` · ${nextData.filename}` : ""}`);
+      } catch (err) {
+        if (!autoRunningRef.current) break;
+        setAutoLastError(err instanceof Error ? err.message : "Auto run failed");
+        setAutoStatus("Error — retrying...");
+        chatTabId = null;
+        await sleep(pollMs);
       }
-    } catch (err) {
-      setAutoLastError(err instanceof Error ? err.message : "Auto run failed");
-      setAutoStatus("Failed");
-    } finally {
-      autoRunningRef.current = false;
-      setAutoRunning(false);
     }
+
+    setAutoStatus("Stopped");
+    autoRunningRef.current = false;
+    setAutoRunning(false);
   }, [
     autoBatchSize,
     autoDelayAfterDoneMs,
