@@ -1,0 +1,844 @@
+// ADP Workforce Now recruitment DOM helpers.
+
+import { ADP_WIZARD_STEPS } from "./scenes/constants";
+
+export function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export function normalizeText(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+type InputWithTracker = HTMLInputElement & {
+  _valueTracker?: { setValue(value: string): void };
+};
+
+function syncReactInputTracker(input: HTMLInputElement | HTMLTextAreaElement): void {
+  const tracker = (input as InputWithTracker)._valueTracker;
+  if (tracker) tracker.setValue(input.value);
+}
+
+function callInputValueSetter(
+  input: HTMLInputElement | HTMLTextAreaElement,
+  value: string,
+): void {
+  const proto =
+    input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const protoSetter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+  const ownSetter = Object.getOwnPropertyDescriptor(input, "value")?.set;
+  if (ownSetter && ownSetter !== protoSetter) {
+    ownSetter.call(input, value);
+  } else if (protoSetter) {
+    protoSetter.call(input, value);
+  } else {
+    input.value = value;
+  }
+}
+
+function commitReactInputValue(
+  input: HTMLInputElement | HTMLTextAreaElement,
+  value: string,
+): void {
+  syncReactInputTracker(input);
+  callInputValueSetter(input, value);
+}
+
+export function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+  commitReactInputValue(el, value);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+const TYPE_CHAR_DELAY_MS = 45;
+const TYPE_CLEAR_DELAY_MS = 80;
+
+export function dispatchInputEvents(el: HTMLElement): void {
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+export async function typeTextIncrementally(
+  input: HTMLInputElement,
+  text: string,
+): Promise<void> {
+  input.click();
+  input.focus();
+  input.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+
+  let built = "";
+  commitReactInputValue(input, "");
+  input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+  await sleep(TYPE_CLEAR_DELAY_MS);
+
+  for (const char of text) {
+    built += char;
+    commitReactInputValue(input, built);
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: char, bubbles: true, cancelable: true })
+    );
+    input.dispatchEvent(
+      new InputEvent("input", {
+        bubbles: true,
+        cancelable: true,
+        inputType: "insertText",
+        data: char,
+      })
+    );
+    input.dispatchEvent(
+      new KeyboardEvent("keyup", { key: char, bubbles: true, cancelable: true })
+    );
+    await sleep(TYPE_CHAR_DELAY_MS);
+  }
+
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+  input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  input.blur();
+}
+
+export function clearAndTypeInput(id: string, value: string): boolean {
+  const el = document.getElementById(id);
+  if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return false;
+  setNativeValue(el, "");
+  setNativeValue(el, value);
+  return (el.value ?? "").trim().length > 0;
+}
+
+export function inputHasValue(id: string): boolean {
+  const el = document.getElementById(id);
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+    return (el.value ?? "").trim().length > 0;
+  }
+  return false;
+}
+
+export function matchesAdpRecruitmentUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    if (!/workforcenow\.adp\.com$/i.test(parsed.hostname)) return false;
+    return /\/mascsr\/(default|applicant)\/mdf\/recruitment/i.test(parsed.pathname);
+  } catch {
+    return false;
+  }
+}
+
+export function urlMissingJobParams(): boolean {
+  try {
+    const params = new URL(location.href).searchParams;
+    const cid = params.get("cid")?.trim();
+    const jobId = params.get("jobId")?.trim();
+    return !cid || !jobId;
+  } catch {
+    return true;
+  }
+}
+
+export function hasClosedAlert(): boolean {
+  return Boolean(document.querySelector("sdf-alert[status='warning']:not([hidden]), sdf-alert[status='error']:not([hidden])"));
+}
+
+export function hasApplyButton(): boolean {
+  return document.getElementById("recruitment_jobDescription_apply") != null;
+}
+
+export function hasCompleteApplicationButton(): boolean {
+  return document.getElementById("recruitment_jobDescription_complete") != null;
+}
+
+export function completeApplicationButtonEnabled(): boolean {
+  const btn = document.getElementById("recruitment_jobDescription_complete");
+  if (!(btn instanceof HTMLButtonElement)) return false;
+  if (btn.disabled) return false;
+  return btn.getAttribute("aria-disabled") !== "true";
+}
+
+export function clickCompleteApplicationButton(): boolean {
+  const btn = document.getElementById("recruitment_jobDescription_complete");
+  if (!(btn instanceof HTMLButtonElement)) return false;
+  if (!completeApplicationButtonEnabled()) return false;
+  btn.click();
+  return true;
+}
+
+export function clickApplyButton(): boolean {
+  const btn = document.getElementById("recruitment_jobDescription_apply");
+  if (!btn) return false;
+  btn.click();
+  return true;
+}
+
+export function hasPrivacyDialog(): boolean {
+  return document.getElementById("jdv_privacy_dailog") != null;
+}
+
+export function clickPrivacyConsent(): boolean {
+  const pane = document.getElementById("jdv_privacy_dailog");
+  if (!pane) return false;
+  const btn = pane.querySelector<HTMLElement>(
+    'sdf-button[aria-label="Consent & Continue"]'
+  );
+  if (!btn) return false;
+  btn.click();
+  return true;
+}
+
+export function hasLoginForm(): boolean {
+  return (
+    document.getElementById("guestFirstName") != null &&
+    document.querySelector(".login-form-container") != null &&
+    document.querySelector("#login-view-busy-ind") == null
+  );
+}
+
+export function loginFormValid(): boolean {
+  return (
+    inputHasValue("guestFirstName") &&
+    inputHasValue("guestLastName") &&
+    inputHasValue("guestEmail") &&
+    phoneInputHasValue("login_view_phone")
+  );
+}
+
+function phoneInputHasValue(id: string): boolean {
+  const el = document.getElementById(id);
+  if (!(el instanceof HTMLInputElement)) return false;
+  const digits = el.value.replace(/\D/g, "");
+  return digits.length >= 10;
+}
+
+export function clickLoginContinue(): boolean {
+  const btn = document.getElementById("recruitment_login_recaptcha");
+  if (!btn) return false;
+  btn.click();
+  return true;
+}
+
+export function hasChoose2faDialog(): boolean {
+  return document.getElementById("login_view_identifier_dialog") != null;
+}
+
+function email2faRadioButton(): HTMLElement | null {
+  const host = document.getElementById("emailIdentifierId");
+  return host?.shadowRoot?.querySelector<HTMLElement>("sdf-radio-button") ?? null;
+}
+
+export function selectEmail2fa(): boolean {
+  const inner = email2faRadioButton();
+  if (!inner) return false;
+  if (inner.getAttribute("aria-checked") === "true") return true;
+  inner.click();
+  return email2faSelected();
+}
+
+export function email2faSelected(): boolean {
+  const inner = email2faRadioButton();
+  return inner?.getAttribute("aria-checked") === "true";
+}
+
+export function click2faSend(): boolean {
+  const btn = document.getElementById("recruitment_login_guestLogin");
+  if (!btn) return false;
+  btn.click();
+  return true;
+}
+
+export function hasVerifyOtpDialog(): boolean {
+  return document.getElementById("login_view_show_opt_dialog") != null;
+}
+
+export function fillOtpCode(code: string): boolean {
+  const input = document.getElementById("oneTimePassWord");
+  if (!(input instanceof HTMLInputElement)) return false;
+  setNativeValue(input, code);
+  return input.value === code;
+}
+
+export function otpValid(): boolean {
+  const input = document.getElementById("oneTimePassWord");
+  if (!(input instanceof HTMLInputElement)) return false;
+  return /^\d{6}$/.test(input.value.trim());
+}
+
+export function verifyOtpButtonEnabled(): boolean {
+  const btn = document.getElementById("recruitment_login_verifyOTP");
+  if (!(btn instanceof HTMLButtonElement)) return false;
+  return !btn.disabled && btn.getAttribute("aria-disabled") !== "true";
+}
+
+export function clickVerifyOtp(): boolean {
+  const btn = document.getElementById("recruitment_login_verifyOTP");
+  if (!(btn instanceof HTMLButtonElement) || btn.disabled) return false;
+  btn.click();
+  return true;
+}
+
+export function hasApplyWizard(): boolean {
+  return document.getElementById("jobApplicationSubmit") != null;
+}
+
+export function getActiveWizardStep(): string | null {
+  const current = document.querySelector(
+    ".mdf-segmented-wizard-header-current-item .mdf-segmented-wizard-header-item-text"
+  );
+  const text = (current?.textContent ?? "").trim();
+  return text || null;
+}
+
+export function isWizardStep(stepName: string): boolean {
+  const active = getActiveWizardStep();
+  return normalizeText(active ?? "") === normalizeText(stepName);
+}
+
+export {
+  ADP_WIZARD_STEPS,
+};
+
+export function clickWizardNext(): boolean {
+  const nextBtn = document.getElementById("ja_sv_cw_next_footer_btn");
+  if (nextBtn instanceof HTMLButtonElement) {
+    nextBtn.click();
+    return true;
+  }
+  const submitBtn = document.getElementById("submitApplication");
+  if (submitBtn instanceof HTMLButtonElement) {
+    submitBtn.click();
+    return true;
+  }
+  return false;
+}
+
+// --- React-select (MDFSelectBox) and VDL dropdown ---------------------------
+
+type AdpSelectKind = "mdf" | "vdl";
+
+function adpSelectKind(id: string): AdpSelectKind | null {
+  const el = document.getElementById(id);
+  if (!el) return null;
+  if (el instanceof HTMLInputElement) return "mdf";
+  if (el.getAttribute("role") === "combobox" && el.querySelector(".vdl-dropdown-list")) return "vdl";
+  return null;
+}
+
+function mdfSelectInput(id: string): HTMLInputElement | null {
+  const el = document.getElementById(id);
+  return el instanceof HTMLInputElement ? el : null;
+}
+
+function vdlDropdownCombobox(id: string): HTMLElement | null {
+  const el = document.getElementById(id);
+  if (!(el instanceof HTMLElement)) return null;
+  if (el.getAttribute("role") !== "combobox") return null;
+  if (!el.querySelector(".vdl-dropdown-list")) return null;
+  return el;
+}
+
+function mdfSelectedLabel(inputId: string): string {
+  const input = mdfSelectInput(inputId);
+  if (!input) return "";
+  const container = input.closest(".css-b62m3t-container, .vsid-item");
+  const single = container?.querySelector(".MDFSelectBox__single-value");
+  if (single) return (single.textContent ?? "").trim();
+  const multi = container?.querySelectorAll(".MDFSelectBox__multi-value__label");
+  if (multi && multi.length > 0) {
+    return Array.from(multi)
+      .map((el) => (el.textContent ?? "").trim())
+      .filter(Boolean)
+      .join(", ");
+  }
+  return "";
+}
+
+function vdlDropdownSelectedLabel(inputId: string): string {
+  const combobox = vdlDropdownCombobox(inputId);
+  if (!combobox) return "";
+  const value = combobox.querySelector(".vdl-dropdown-list__input");
+  return (value?.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
+function adpSelectSelectedLabel(inputId: string): string {
+  if (adpSelectKind(inputId) === "vdl") return vdlDropdownSelectedLabel(inputId);
+  return mdfSelectedLabel(inputId);
+}
+
+export function mdfSelectHasValue(inputId: string): boolean {
+  const label = adpSelectSelectedLabel(inputId);
+  if (!label) return false;
+  return !/^--select one--$/i.test(label);
+}
+
+function openMdfSelectMenu(input: HTMLInputElement): void {
+  input.focus();
+  input.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "ArrowDown",
+      code: "ArrowDown",
+      keyCode: 40,
+      which: 40,
+      bubbles: true,
+      cancelable: true,
+    })
+  );
+}
+
+async function openVdlDropdown(id: string): Promise<boolean> {
+  const combobox = vdlDropdownCombobox(id);
+  if (!combobox) return false;
+  combobox.focus();
+  combobox.click();
+  combobox.querySelector<HTMLElement>(".vdl-dropdown-list__picker")?.click();
+  combobox.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "ArrowDown",
+      code: "ArrowDown",
+      keyCode: 40,
+      which: 40,
+      bubbles: true,
+      cancelable: true,
+    })
+  );
+  await sleep(200);
+  return combobox.getAttribute("aria-expanded") === "true" || vdlDropdownListbox(id) != null;
+}
+
+function vdlDropdownListbox(id: string): HTMLElement | null {
+  const combobox = vdlDropdownCombobox(id);
+  if (!combobox) return null;
+  const listboxId = combobox.getAttribute("aria-controls");
+  if (listboxId) {
+    const listbox = document.getElementById(listboxId);
+    if (listbox) return listbox;
+  }
+  return document.getElementById(`${id}__listbox`);
+}
+
+async function waitForMdfMenu(timeoutMs = 5000): Promise<Element | null> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const menu = document.querySelector(".MDFSelectBox__menu-portal .MDFSelectBox__menu-list");
+    if (menu) return menu;
+    await sleep(100);
+  }
+  return null;
+}
+
+async function waitForVdlListbox(id: string, timeoutMs = 5000): Promise<Element | null> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const listbox = vdlDropdownListbox(id);
+    if (listbox?.querySelector('[role="option"]')) return listbox;
+    await sleep(100);
+  }
+  return vdlDropdownListbox(id);
+}
+
+function pickMdfOption(menu: Element, matcher: (text: string) => boolean): boolean {
+  const options = menu.querySelectorAll<HTMLElement>(".MDFSelectBox__option");
+  for (const option of options) {
+    const text = (option.textContent ?? "").replace(/\s+/g, " ").trim();
+    if (!text) continue;
+    if (matcher(text)) {
+      option.click();
+      return true;
+    }
+  }
+  return false;
+}
+
+function pickVdlOption(menu: Element, matcher: (text: string) => boolean): boolean {
+  const options = menu.querySelectorAll<HTMLElement>('[role="option"]');
+  for (const option of options) {
+    const text = (option.textContent ?? "").replace(/\s+/g, " ").trim();
+    if (!text) continue;
+    if (matcher(text)) {
+      option.click();
+      return true;
+    }
+  }
+  return false;
+}
+
+async function clearMdfSelect(inputId: string): Promise<boolean> {
+  if (!mdfSelectHasValue(inputId)) return true;
+
+  const input = mdfSelectInput(inputId);
+  if (!input) return false;
+
+  const container = input.closest(".css-b62m3t-container, .vsid-item");
+  const clearBtn = container?.querySelector<HTMLElement>(".MDFSelectBox__clear-indicator");
+  if (clearBtn) {
+    clearBtn.click();
+    await sleep(200);
+    return !mdfSelectHasValue(inputId);
+  }
+
+  openMdfSelectMenu(input);
+  await sleep(200);
+  const menu = await waitForMdfMenu();
+  if (!menu) return false;
+
+  const ok = pickMdfOption(menu, (text) => /^--select one--$/i.test(text));
+  await sleep(200);
+  return ok || !mdfSelectHasValue(inputId);
+}
+
+async function clearVdlDropdown(inputId: string): Promise<boolean> {
+  if (!mdfSelectHasValue(inputId)) return true;
+  if (!(await openVdlDropdown(inputId))) return false;
+
+  const menu = await waitForVdlListbox(inputId);
+  if (!menu) return false;
+
+  const ok = pickVdlOption(menu, (text) => /^--select one--$/i.test(text));
+  await sleep(200);
+  return ok || !mdfSelectHasValue(inputId);
+}
+
+async function clearSelect(inputId: string): Promise<boolean> {
+  const kind = adpSelectKind(inputId);
+  if (kind === "vdl") return clearVdlDropdown(inputId);
+  if (kind === "mdf") return clearMdfSelect(inputId);
+  return false;
+}
+
+async function fillMdfSelect(
+  inputId: string,
+  picker: (options: string[]) => string
+): Promise<boolean> {
+  const input = mdfSelectInput(inputId);
+  if (!input) return false;
+
+  openMdfSelectMenu(input);
+  await sleep(200);
+  const menu = await waitForMdfMenu();
+  if (!menu) return false;
+
+  const options = Array.from(menu.querySelectorAll(".MDFSelectBox__option"))
+    .map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  const choice = picker(options);
+  if (!choice) return false;
+
+  const normalized = normalizeText(choice);
+  const ok = pickMdfOption(menu, (text) => normalizeText(text) === normalized);
+  await sleep(200);
+  return ok && mdfSelectHasValue(inputId);
+}
+
+async function fillVdlDropdownSelect(
+  inputId: string,
+  picker: (options: string[]) => string
+): Promise<boolean> {
+  if (!(await openVdlDropdown(inputId))) return false;
+
+  const menu = await waitForVdlListbox(inputId);
+  if (!menu) return false;
+
+  const options = Array.from(menu.querySelectorAll('[role="option"]'))
+    .map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  const choice = picker(options);
+  if (!choice) return false;
+
+  const normalized = normalizeText(choice);
+  const ok = pickVdlOption(menu, (text) => normalizeText(text) === normalized);
+  await sleep(200);
+  return ok && mdfSelectHasValue(inputId);
+}
+
+export async function fillSelect(
+  inputId: string,
+  picker: (options: string[]) => string,
+  options: { force?: boolean } = {}
+): Promise<boolean> {
+  if (options.force && mdfSelectHasValue(inputId)) {
+    await clearSelect(inputId);
+  } else if (mdfSelectHasValue(inputId)) {
+    return true;
+  }
+
+  const kind = adpSelectKind(inputId);
+  if (kind === "vdl") return fillVdlDropdownSelect(inputId, picker);
+  if (kind === "mdf") return fillMdfSelect(inputId, picker);
+
+  const el = document.getElementById(inputId);
+  console.warn("[bot] fillSelect unsupported element", {
+    inputId,
+    elementExists: el != null,
+    tagName: el?.tagName ?? null,
+    role: el?.getAttribute("role") ?? null,
+  });
+  return false;
+}
+
+export function pickUnitedStates(options: string[]): string {
+  const exact = options.find((o) => /united states$/i.test(o.trim()));
+  if (exact) return exact;
+  return options.find((o) => /united states/i.test(o)) ?? options[1] ?? "";
+}
+
+export function pickProfileState(options: string[], state: string): string {
+  const target = state.trim();
+  if (!target) return options[options.length - 1] ?? "";
+
+  const lower = target.toLowerCase();
+  const exact = options.find((o) => o.trim().toLowerCase() === lower);
+  if (exact) return exact;
+
+  const wordStart = options.find((o) => {
+    const ol = o.trim().toLowerCase();
+    return ol === lower || ol.startsWith(`${lower} `) || ol.startsWith(`${lower}(`);
+  });
+  if (wordStart) return wordStart;
+
+  return options[options.length - 1] ?? "";
+}
+
+export function pickMaleGender(options: string[]): string {
+  const found = options.find((o) => /^(male|man)$/i.test(o.trim()));
+  if (found) return found;
+  return options.find((o) => /\bmale\b/i.test(o)) ?? options[0] ?? "";
+}
+
+export function pickNotHispanicEthnicity(options: string[]): string {
+  const found = options.find((o) => /not hispanic or latino/i.test(o));
+  return found ?? options[0] ?? "";
+}
+
+// --- sdf-select-simple ------------------------------------------------------
+
+function sdfSelectRoot(selectId: string): ParentNode | null {
+  const select = document.getElementById(selectId);
+  return select?.shadowRoot ?? select;
+}
+
+function sdfSelectSelectedText(selectId: string): string {
+  const root = sdfSelectRoot(selectId);
+  if (!root) return "";
+  const trigger = root.querySelector(".trigger-button");
+  const selected = trigger?.querySelector("#selected-label, .selected-label");
+  if (selected) return (selected.textContent ?? "").trim();
+  const placeholder = trigger?.querySelector("#select-placeholder");
+  const text = (placeholder?.textContent ?? "").trim();
+  if (text && !/choose an option|select currency type/i.test(text)) return text;
+  return "";
+}
+
+export function sdfSelectHasValue(selectId: string): boolean {
+  const text = sdfSelectSelectedText(selectId);
+  return text.length > 0 && !/choose an option|select currency type/i.test(text);
+}
+
+async function openSdfSelect(selectId: string): Promise<boolean> {
+  const root = sdfSelectRoot(selectId);
+  if (!root) return false;
+  const trigger = root.querySelector<HTMLElement>(".trigger-button");
+  if (!trigger) return false;
+  trigger.click();
+  trigger.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "ArrowDown",
+      code: "ArrowDown",
+      keyCode: 40,
+      which: 40,
+      bubbles: true,
+      cancelable: true,
+    })
+  );
+  await sleep(250);
+  return true;
+}
+
+function sdfSelectItems(selectId: string): HTMLElement[] {
+  const portalItems = Array.from(
+    document.querySelectorAll<HTMLElement>("sdf-floating-pane-portal sdf-select-item")
+  );
+  if (portalItems.length > 0) return portalItems;
+
+  const select = document.getElementById(selectId);
+  return select ? Array.from(select.querySelectorAll<HTMLElement>("sdf-select-item")) : [];
+}
+
+async function waitForSdfSelectItems(selectId: string, timeoutMs = 5000): Promise<HTMLElement[]> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const items = sdfSelectItems(selectId);
+    if (items.length > 0) return items;
+    await sleep(100);
+  }
+  return sdfSelectItems(selectId);
+}
+
+function closeSdfSelect(selectId: string): void {
+  const root = sdfSelectRoot(selectId);
+  const trigger = root?.querySelector<HTMLElement>(".trigger-button");
+  trigger?.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "Escape",
+      code: "Escape",
+      keyCode: 27,
+      which: 27,
+      bubbles: true,
+      cancelable: true,
+    })
+  );
+}
+
+export async function loadSdfSelectOptions(selectId: string): Promise<string[]> {
+  if (!(await openSdfSelect(selectId))) return [];
+  const items = await waitForSdfSelectItems(selectId);
+  const options = items
+    .map((item) => (item.getAttribute("value") || item.textContent || "").replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  closeSdfSelect(selectId);
+  await sleep(100);
+  return Array.from(new Set(options));
+}
+
+export async function fillSdfSelectByValue(selectId: string, value: string): Promise<boolean> {
+  if (sdfSelectHasValue(selectId)) return true;
+  if (!(await openSdfSelect(selectId))) return false;
+
+  const items = await waitForSdfSelectItems(selectId);
+  const normalized = normalizeText(value);
+  for (const el of items) {
+    const optionValue = el.getAttribute("value") ?? "";
+    const optionText = el.textContent ?? "";
+    if (normalizeText(optionValue) === normalized || normalizeText(optionText) === normalized) {
+      el.click();
+      await sleep(200);
+      return sdfSelectHasValue(selectId);
+    }
+  }
+  return false;
+}
+
+export async function fillSdfSelectFirstOption(selectId: string): Promise<boolean> {
+  if (sdfSelectHasValue(selectId)) return true;
+  if (!(await openSdfSelect(selectId))) return false;
+  const items = await waitForSdfSelectItems(selectId);
+  const item = items[0];
+  if (item) {
+    item.click();
+    await sleep(200);
+  }
+  return sdfSelectHasValue(selectId);
+}
+
+// --- Radio buttons ----------------------------------------------------------
+
+export function sdfRadioChecked(radioId: string): boolean {
+  const el = document.getElementById(radioId);
+  if (!el) return false;
+  if (el instanceof HTMLInputElement) return el.checked;
+  return el.getAttribute("aria-checked") === "true";
+}
+
+export function clickSdfRadio(radioId: string): boolean {
+  const el = document.getElementById(radioId);
+  if (!el) return false;
+  el.click();
+  return sdfRadioChecked(radioId);
+}
+
+export function clickWfnRadio(radioId: string): boolean {
+  const el = document.getElementById(radioId);
+  if (!el) return false;
+  const inner = el.querySelector("sdf-radio-button");
+  if (inner instanceof HTMLElement) inner.click();
+  else el.click();
+  const innerChecked = el.querySelector("sdf-radio-button")?.getAttribute("aria-checked") === "true";
+  return innerChecked || sdfRadioChecked(radioId);
+}
+
+// --- Checkboxes -------------------------------------------------------------
+
+export function checkboxCheckedByName(name: string): boolean {
+  const input = document.querySelector<HTMLInputElement>(`input[name="${CSS.escape(name)}"]`);
+  return input?.checked === true;
+}
+
+export function checkByName(name: string): boolean {
+  const input = document.querySelector<HTMLInputElement>(`input[name="${CSS.escape(name)}"]`);
+  if (!(input instanceof HTMLInputElement)) return false;
+  if (!input.checked) input.click();
+  return input.checked;
+}
+
+// --- Resume upload ----------------------------------------------------------
+
+export function resumeUploadComplete(): boolean {
+  const container = document.getElementById("resumeUploadContainer");
+  if (!container) return false;
+  if (container.querySelector("sdf-alert[status='success']")) return true;
+  if (container.querySelector(".fileName")) return true;
+  return container.querySelector(".file-docs .fileName") != null;
+}
+
+export function attachResume(dataBase64: string, filename: string): boolean {
+  const container = document.getElementById("resumeUploadContainer");
+  const input = container?.querySelector<HTMLInputElement>('input[type="file"][name="file"]');
+  if (!(input instanceof HTMLInputElement)) return false;
+
+  try {
+    const bytes = Uint8Array.from(atob(dataBase64), (c) => c.charCodeAt(0));
+    const file = new File([bytes], filename || "resume.pdf", { type: "application/pdf" });
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    input.files = dt.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// --- Self-attest ------------------------------------------------------------
+
+export function selfAttestValid(fullName: string): boolean {
+  const sig = document.getElementById("electronicSignature");
+  const sigValue =
+    sig instanceof HTMLInputElement ? sig.value : (sig?.getAttribute("value") ?? "");
+  return (
+    checkboxCheckedByName("self_att_agree_chk") &&
+    inputHasValue("electronicSignature") &&
+    normalizeText(sigValue) === normalizeText(fullName)
+  );
+}
+
+export async function fillSelfAttest(fullName: string): Promise<boolean> {
+  checkByName("self_att_agree_chk");
+  const el = document.getElementById("electronicSignature");
+  if (!(el instanceof HTMLInputElement)) return false;
+  await typeTextIncrementally(el, fullName);
+  return inputHasValue("electronicSignature");
+}
+
+// --- Success detection ------------------------------------------------------
+
+function textOfSelector(selector: string): string {
+  return document.querySelector(selector)?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+}
+
+/** ADP application submit success (postLogin thank-you card or in-flow confirmation). */
+export function isAdpSubmitSuccess(): boolean {
+  if (document.querySelector("#postLogin_root")) {
+    if (document.querySelector("#recruitment_success_viewCareerCenter")) return true;
+    const header = textOfSelector(".success-card .success-message-container .message-header");
+    const message = textOfSelector(".success-card .success-message-container .message");
+    if (/thank\s*you/i.test(header) && /received your application/i.test(message)) return true;
+  }
+
+  const text = document.body?.textContent ?? "";
+  // if (
+  //   /thank you for applying|thank you!|application submitted|successfully submitted|application received|received your application|has been received|congratulations/i.test(
+  //     text
+  //   )
+  // ) {
+  //   return true;
+  // }
+  if (/you['']ve applied|you have applied/i.test(text)) return true;
+
+  const wizard = document.querySelector("#jobApplicationSubmit");
+  return !wizard && /application complete|submitted successfully/i.test(text);
+}

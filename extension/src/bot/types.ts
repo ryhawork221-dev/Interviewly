@@ -98,6 +98,11 @@ export type BotCoordinatorRequest =
       email: string;
     }
   | {
+      action: "botRequestAdpVerificationCode";
+      applicationId: string;
+      email: string;
+    }
+  | {
       action: "botOpenTabUntilLoadedAndClose";
       url: string;
       settleMs?: number;
@@ -131,5 +136,11 @@ export interface BotGreenhouseCodeResponse {
 export interface BotWorkdayVerificationLinkResponse {
   ok: boolean;
   link?: string | null;
+  error?: string;
+}
+
+export interface BotAdpVerificationCodeResponse {
+  ok: boolean;
+  code?: string | null;
   error?: string;
 }

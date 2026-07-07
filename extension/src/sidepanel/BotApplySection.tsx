@@ -361,6 +361,28 @@ export default function BotApplySection() {
           );
         return true;
       }
+      if (msg?.action === "botRequestAdpVerificationCode") {
+        const email = (msg as { email?: string }).email ?? "";
+        void fetchWithAuth(
+          `/api/admin/gmail/adp-verification-code?email=${encodeURIComponent(email)}`,
+          { cache: "no-store" }
+        )
+          .then(async (res) => {
+            const data = (await res.json()) as { ok?: boolean; code?: string | null; error?: string };
+            if (!res.ok || !data.ok) {
+              sendResponse({ ok: false, error: data.error ?? "Gmail ADP code lookup failed" });
+              return;
+            }
+            sendResponse({ ok: true, code: data.code ?? null });
+          })
+          .catch((e) =>
+            sendResponse({
+              ok: false,
+              error: e instanceof Error ? e.message : "Gmail ADP code lookup failed",
+            })
+          );
+        return true;
+      }
       if (msg?.action === "botOpenTabUntilLoadedAndClose") {
         const url = (msg as { url?: string }).url ?? "";
         const settleMs = (msg as { settleMs?: number }).settleMs ?? 0;

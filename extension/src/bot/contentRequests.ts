@@ -4,7 +4,12 @@ import {
   markTerminalReported,
   mergePageCoverLetterBlobs,
 } from "./pageSession";
-import type { BotAnswersResponse, BotGreenhouseCodeResponse, BotWorkdayVerificationLinkResponse } from "./types";
+import type {
+  BotAdpVerificationCodeResponse,
+  BotAnswersResponse,
+  BotGreenhouseCodeResponse,
+  BotWorkdayVerificationLinkResponse,
+} from "./types";
 
 /**
  * Content-script -> side-panel requests. The content script never calls backend
@@ -89,6 +94,22 @@ export async function requestWorkdayVerificationLinkOnce(
     throw new Error(res?.error ?? "Failed to fetch Workday verification link");
   }
   return res.link ?? null;
+}
+
+/** Single attempt to fetch an ADP email verification code via the side panel. */
+export async function requestAdpVerificationCodeOnce(
+  applicationId: string,
+  email: string
+): Promise<string | null> {
+  const res = await sendCoordinator<BotAdpVerificationCodeResponse>({
+    action: "botRequestAdpVerificationCode",
+    applicationId,
+    email,
+  });
+  if (!res?.ok) {
+    throw new Error(res?.error ?? "Failed to fetch ADP verification code");
+  }
+  return res.code ?? null;
 }
 
 /** Open url in a background tab, wait for load (+ optional settle), then close it. */
