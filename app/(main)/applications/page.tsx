@@ -5,6 +5,7 @@ import Link from "next/link";
 import { JobTitleLink } from "@/components/JobTitleLink";
 import { ProfileNameLink } from "@/components/ProfileNameLink";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useSession } from "next-auth/react";
 import { format } from "date-fns";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
 import { APPLICATION_STATUSES, APPLICATION_STATUS_LABELS } from "@/types";
@@ -56,6 +57,10 @@ function parseBotParam(value: string | null): boolean | undefined {
 function ApplicationsPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { data: session, status: sessionStatus } = useSession();
+  const isAdmin =
+    sessionStatus === "authenticated" &&
+    Boolean((session?.user as { isAdmin?: boolean } | undefined)?.isAdmin);
   const searchParam = searchParams.get("q") ?? "";
   const profileFilter = searchParams.get("p") ?? "";
   const statusRaw = searchParams.get("status") ?? "";
@@ -117,6 +122,11 @@ function ApplicationsPageContent() {
   }, []);
 
   useEffect(() => {
+    if (sessionStatus !== "authenticated" || isAdmin || !botParam) return;
+    updateUrl({ bot: null });
+  }, [sessionStatus, isAdmin, botParam, updateUrl]);
+
+  useEffect(() => {
     setPage(1);
   }, [searchParam, profileFilter, statusFilter, botParam]);
 
@@ -127,9 +137,9 @@ function ApplicationsPageContent() {
       ...(searchParam.trim() && { search: searchParam.trim() }),
       ...(profileFilter.trim() && { profileId: profileFilter.trim() }),
       ...(statusFilter.trim() && { status: statusFilter.trim() }),
-      ...(botFilter !== undefined && { bot: botFilter }),
+      ...(isAdmin && botFilter !== undefined && { bot: botFilter }),
     }),
-    [page, pageSize, searchParam, profileFilter, statusFilter, botFilter]
+    [page, pageSize, searchParam, profileFilter, statusFilter, botFilter, isAdmin]
   );
 
   useEffect(() => {
@@ -254,7 +264,7 @@ function ApplicationsPageContent() {
     Boolean(searchParam.trim()) ||
     Boolean(profileFilter.trim()) ||
     Boolean(statusFilter.trim()) ||
-    botFilter !== undefined;
+    (isAdmin && botFilter !== undefined);
 
   if (!initialFetchDone) {
     return (
@@ -336,23 +346,25 @@ function ApplicationsPageContent() {
             ))}
           </select>
         </div>
-        <div>
-          <label className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400">
-            Bot
-          </label>
-          <select
-            value={botParam === "true" ? "true" : botParam === "false" ? "false" : ""}
-            onChange={(e) => {
-              const value = e.target.value;
-              updateUrl({ bot: value === "true" || value === "false" ? value : null });
-            }}
-            className="min-w-[150px] rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
-          >
-            <option value="">All applications</option>
-            <option value="true">Bot only</option>
-            <option value="false">Non-bot only</option>
-          </select>
-        </div>
+        {isAdmin ? (
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400">
+              Bot
+            </label>
+            <select
+              value={botParam === "true" ? "true" : botParam === "false" ? "false" : ""}
+              onChange={(e) => {
+                const value = e.target.value;
+                updateUrl({ bot: value === "true" || value === "false" ? value : null });
+              }}
+              className="min-w-[150px] rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
+            >
+              <option value="">All applications</option>
+              <option value="true">Bot only</option>
+              <option value="false">Non-bot only</option>
+            </select>
+          </div>
+        ) : null}
       </div>
 
       {batchMode && selectedIds.size > 0 && (
@@ -453,7 +465,7 @@ function ApplicationsPageContent() {
                         app.status as keyof typeof APPLICATION_STATUS_LABELS
                       ] ?? app.status}
                     </span>
-                    {app.bot ? (
+                    {isAdmin && app.bot ? (
                       <span className="rounded px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200">
                         Bot
                       </span>

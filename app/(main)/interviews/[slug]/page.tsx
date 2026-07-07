@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
 import { useCallback, useEffect, useState } from "react";
 import { ApplicationDetailsSidebar } from "@/components/ApplicationDetailsSidebar";
 import {
@@ -60,6 +61,10 @@ interface Profile {
 export default function InterviewDetailPage() {
   const params = useParams();
   const router = useRouter();
+  const { data: session, status: sessionStatus } = useSession();
+  const isAdmin =
+    sessionStatus === "authenticated" &&
+    Boolean((session?.user as { isAdmin?: boolean } | undefined)?.isAdmin);
   const slug = typeof params.slug === "string" ? params.slug : "";
   const [data, setData] = useState<InterviewPayload | null>(null);
   const [application, setApplication] = useState<ApplicationDetailModel | null>(null);
@@ -326,7 +331,8 @@ export default function InterviewDetailPage() {
             onDeleteApplication={handleDeleteApplication}
             highlightInterviewId={data._id}
             onChangeStatus={handleChangeStatus}
-            onToggleBot={handleToggleBot}
+            isAdmin={isAdmin}
+            onToggleBot={isAdmin ? handleToggleBot : undefined}
           />
         </div>
 

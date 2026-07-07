@@ -81,10 +81,12 @@ export const applicationQueryResolvers = {
         parts.push({ status: statusParam });
       }
 
-      if (args.bot === true) {
-        parts.push({ bot: true });
-      } else if (args.bot === false) {
-        parts.push({ bot: { $ne: true } });
+      if (ctx.isAdmin) {
+        if (args.bot === true) {
+          parts.push({ bot: true });
+        } else if (args.bot === false) {
+          parts.push({ bot: { $ne: true } });
+        }
       }
 
       const filter: Record<string, unknown> =
@@ -175,6 +177,15 @@ interface ApplicationInput {
   bot?: boolean;
 }
 
+export const applicationTypeResolvers = {
+  Application: {
+    bot(parent: { bot?: boolean }, _args: unknown, ctx: GraphQLContext) {
+      if (!ctx.isAdmin) return false;
+      return parent.bot === true;
+    },
+  },
+};
+
 export const applicationMutationResolvers = {
   createApplication: requireAuth(
     async (_p: unknown, args: { input: ApplicationInput }, ctx: GraphQLContext) => {
@@ -192,6 +203,9 @@ export const applicationMutationResolvers = {
       }
       const profileDoc = await ctx.db.collection(collections.profiles).findOne({ _id: profileOid });
       if (!profileDoc) throw notFound("Profile not found");
+      if (bot === true && !ctx.isAdmin) {
+        throw forbidden("Admin only");
+      }
       const job: AssociatedJob = {
         company: company.trim(),
         aboutCompany: (aboutCompany ?? "").trim(),
@@ -281,6 +295,7 @@ export const applicationMutationResolvers = {
         update.status = normalized;
       }
       if (bot !== undefined) {
+        if (!ctx.isAdmin) throw forbidden("Admin only");
         update.bot = bot === true;
       }
 
@@ -329,6 +344,7 @@ export const applicationMutationResolvers = {
         update.status = normalized;
       }
       if (args.bot !== undefined) {
+        if (!ctx.isAdmin) throw forbidden("Admin only");
         update.bot = args.bot === true;
       }
       if (update.status === undefined && update.bot === undefined) {

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
 import Link from "next/link";
 import { ApplicationDetailsSidebar } from "@/components/ApplicationDetailsSidebar";
 import {
@@ -32,6 +33,10 @@ interface Profile {
 export default function ApplicationDetailPage() {
   const params = useParams();
   const router = useRouter();
+  const { data: session, status: sessionStatus } = useSession();
+  const isAdmin =
+    sessionStatus === "authenticated" &&
+    Boolean((session?.user as { isAdmin?: boolean } | undefined)?.isAdmin);
   const id = params.id as string;
   const [application, setApplication] = useState<ApplicationDetailModel | null>(null);
   const [templates, setTemplates] = useState<ResumeTemplateOption[]>([]);
@@ -140,7 +145,8 @@ export default function ApplicationDetailPage() {
           onStartNewInterview={startNewInterview}
           onDeleteApplication={handleDelete}
           onChangeStatus={handleChangeStatus}
-          onToggleBot={handleToggleBot}
+          isAdmin={isAdmin}
+          onToggleBot={isAdmin ? handleToggleBot : undefined}
         />
         <ApplicationTabbedPanels
           application={application}
