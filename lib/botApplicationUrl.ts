@@ -8,7 +8,9 @@ export const BOT_APPLICATION_HOST_SUFFIXES = [
   "jobdiva.com",
   "jobs.ashbyhq.com",
   "jobs.gem.com",
+  "jobs.lever.co",
   "myworkdayjobs.com",
+  "workforcenow.adp.com"
 ] as const;
 
 /** True when the original job post URL is on a domain the apply bot can handle. */

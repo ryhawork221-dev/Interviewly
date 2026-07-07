@@ -2,6 +2,7 @@ const WORKDAY_AUTOFILL_SUFFIX = "/apply/autofillWithResume";
 const ASHBY_APPLICATION_SUFFIX = "/application";
 const FRESHTEAM_APPLICANT_HASH = "#applicant-form";
 const RIPPLING_APPLY_SUFFIX = "/apply";
+const LEVER_APPLY_SUFFIX = "/apply";
 
 /** Normalize a job URL before opening the tab (side panel only). */
 export function resolveBotJobOpenUrl(url: string): string {
@@ -9,6 +10,7 @@ export function resolveBotJobOpenUrl(url: string): string {
   if (/jobs\.ashbyhq\.com/i.test(url)) return resolveAshbyUrl(url);
   if (/\.freshteam\.com/i.test(url)) return resolveFreshteamUrl(url);
   if (/ats\.rippling\.com/i.test(url)) return resolveRipplingUrl(url);
+  if (/jobs\.lever\.co/i.test(url)) return resolveLeverUrl(url);
   return url;
 }
 
@@ -46,6 +48,20 @@ function resolveRipplingUrl(url: string): string {
     const path = u.pathname.replace(/\/$/, "");
     if (!path.endsWith(RIPPLING_APPLY_SUFFIX)) {
       u.pathname = `${path}${RIPPLING_APPLY_SUFFIX}`;
+    }
+    return u.href;
+  } catch {
+    return url;
+  }
+}
+
+/** Lever job URLs (jobs.lever.co/[org]/[jobId]) need /apply appended. */
+function resolveLeverUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    const path = u.pathname.replace(/\/$/, "");
+    if (!path.endsWith(LEVER_APPLY_SUFFIX)) {
+      u.pathname = `${path}${LEVER_APPLY_SUFFIX}`;
     }
     return u.href;
   } catch {
