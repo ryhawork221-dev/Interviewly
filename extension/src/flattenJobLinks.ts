@@ -1,5 +1,5 @@
 /**
- * Flattens nested job-links JSON (e.g. data/links.json: batch → profile → URL[])
+ * Flattens nested job-links JSON (batch → profile → URL[], or similar nesting)
  * into a de-duplicated list of http(s) URLs.
  */
 export function flattenJobLinksFromJson(data: unknown): string[] {
