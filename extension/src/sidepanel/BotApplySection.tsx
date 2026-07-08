@@ -4,11 +4,14 @@ import {
   gqlEarliestBotApplication,
   gqlListeningPaths,
   gqlProfileDetail,
+  gqlProfileApplicationCounts,
+  gqlProfiles,
   gqlSendApplicationQuestions,
   gqlDeleteApplication,
   gqlMarkApplicationApplied,
   gqlMarkApplicationWithheld,
   subscribeApplicationAnswer,
+  type ExtensionProfile,
 } from "../graphql";
 import { parseBatchAnswers, fileFieldIdsFromQuestionsPayload } from "../bot/answers";
 import { resolveBotJobOpenUrl } from "../bot/jobOpenUrl";
@@ -161,6 +164,8 @@ type BotDoneMessage = {
 export default function BotApplySection() {
   const [paths, setPaths] = useState<string[]>([]);
   const [path, setPath] = useState("");
+  const [profiles, setProfiles] = useState<ExtensionProfile[]>([]);
+  const [remainingCounts, setRemainingCounts] = useState<Record<string, number>>({});
   const [running, setRunning] = useState(false);
   const [status, setStatus] = useState("Idle");
   const [error, setError] = useState("");
@@ -169,8 +174,35 @@ export default function BotApplySection() {
   const botConfigRef = useRef<BotStartConfig | null>(null);
   const botStartedForTabRef = useRef(false);
   const runningRef = useRef(false);
+  const profilesRef = useRef<ExtensionProfile[]>([]);
 
   const botApplySection = usePanelSectionOpen("bot-apply");
+
+  useEffect(() => {
+    profilesRef.current = profiles;
+  }, [profiles]);
+
+  const refreshRemainingCounts = useCallback(async (profileIds: string[]) => {
+    const ids = profileIds.filter(Boolean);
+    if (!ids.length) {
+      setRemainingCounts({});
+      return;
+    }
+    try {
+      const rows = await gqlProfileApplicationCounts(ids, {
+        bot: "bot",
+        statuses: ["applying"],
+      });
+      const next: Record<string, number> = {};
+      for (const row of rows) {
+        const remaining = row.bot?.applying ?? 0;
+        if (remaining > 0) next[row.profileId] = remaining;
+      }
+      setRemainingCounts(next);
+    } catch {
+      // ignore count refresh failures
+    }
+  }, []);
 
   const closeJobTab = useCallback(async () => {
     const tabId = jobTabIdRef.current;
@@ -202,6 +234,8 @@ export default function BotApplySection() {
       next = await gqlEarliestBotApplication();
     }
     if (!next) return;
+
+    void refreshRemainingCounts(profilesRef.current.map((p) => p._id));
 
     setStatus("Loading profile detail…");
     const profileDetail = await gqlProfileDetail(next.profileId);
@@ -250,7 +284,7 @@ export default function BotApplySection() {
     await sendBotStart(tabId, config);
     botStartedForTabRef.current = true;
     setStatus("Running — content script is driving the apply flow");
-  }, []);
+  }, [refreshRemainingCounts]);
 
   const retryRunAfterDelay = useCallback(async (label: string) => {
     if (!runningRef.current) return;
@@ -454,7 +488,15 @@ export default function BotApplySection() {
 
   useEffect(() => {
     void refreshPaths();
-  }, [refreshPaths]);
+    void gqlProfiles()
+      .then((list) => {
+        setProfiles(list);
+        void refreshRemainingCounts(list.map((p) => p._id));
+      })
+      .catch(() => {
+        setProfiles([]);
+      });
+  }, [refreshPaths, refreshRemainingCounts]);
 
   const stop = useCallback(async () => {
     stopBatch();
@@ -531,12 +573,32 @@ export default function BotApplySection() {
         </button>
       </div>
 
+      {Object.keys(remainingCounts).length > 0 && (() => {
+        const profilesWithRemaining = profiles.filter((p) => (remainingCounts[p._id] ?? 0) > 0);
+        const totalRemaining = profilesWithRemaining.reduce(
+          (sum, p) => sum + (remainingCounts[p._id] ?? 0),
+          0
+        );
+        return (
+          <div style={{ margin: "0 0 8px", fontSize: "11px", color: "#3f3f46" }}>
+            <div style={{ fontWeight: 600, marginBottom: "2px" }}>
+              Remaining bot applications ({totalRemaining})
+            </div>
+            {profilesWithRemaining.map((p) => (
+              <div key={p._id}>
+                {(p.profile?.info?.name || p._id)}: {remainingCounts[p._id]}
+              </div>
+            ))}
+          </div>
+        );
+      })()}
+
       <div className="inline-row">
         <button
           type="button"
           className="btn-primary"
           onClick={() => void start()}
-          disabled={running}
+          disabled={running || !path}
         >
           {running ? "Running…" : "Start bot apply"}
         </button>

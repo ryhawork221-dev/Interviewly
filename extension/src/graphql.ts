@@ -353,6 +353,47 @@ export async function gqlApplyBatchApplications(profileId: string): Promise<Appl
   return rows.map(mapApplyBatchApplication);
 }
 
+export type ApplicationCountBotFilter = "all" | "bot" | "human";
+
+export interface ProfileApplicationCounts {
+  profileId: string;
+  bot?: Record<string, number> | null;
+  human?: Record<string, number> | null;
+}
+
+/** Per-profile application counts grouped by bot/human channel and status. */
+export async function gqlProfileApplicationCounts(
+  profileIds: string[],
+  options?: { bot?: ApplicationCountBotFilter; statuses?: string[] }
+): Promise<ProfileApplicationCounts[]> {
+  const ids = profileIds.filter(Boolean);
+  if (!ids.length) return [];
+  const res = await extensionApollo.query<{
+    profileApplicationCounts: ProfileApplicationCounts[];
+  }>({
+    query: gql`
+      query ProfileApplicationCounts(
+        $profileIds: [ID!]!
+        $bot: ApplicationCountBotFilter
+        $statuses: [ApplicationStatus!]
+      ) {
+        profileApplicationCounts(profileIds: $profileIds, bot: $bot, statuses: $statuses) {
+          profileId
+          bot
+          human
+        }
+      }
+    `,
+    variables: {
+      profileIds: ids,
+      bot: options?.bot ?? "all",
+      statuses: options?.statuses?.length ? options.statuses : null,
+    },
+    fetchPolicy: "network-only",
+  });
+  return res.data?.profileApplicationCounts ?? [];
+}
+
 export async function gqlUpdateApplication(
   applicationId: string,
   input: { status?: string }
