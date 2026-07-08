@@ -1,21 +1,23 @@
 /**
  * JobRight job list fetcher — run in browser console.
  *
- * Company-exists check uses the app API: GET /api/applications/check?company=... [&profileId=...]
- * (see app/api/applications/check/route.ts). Response companyBanned (global MongoDB list, admin panel) always skips.
- * Without profileId: skip when companyExists or companyExistsInStore (any profile).
- * With profileId (valid Mongo ObjectId string): skip when profileUsedForCompany or profileUsedForCompanyInStore
- * (same company and same profile only).
+ * Company-exists check uses GraphQL: POST {appBase}/api/graphql
+ *   query extensionCheckApplication(company, profileId)
+ * (see lib/graphql/resolvers/extension.ts). Response companyBanned always skips.
+ * With profileId (valid Mongo ObjectId): skip when profileUsedForCompany or
+ * profileUsedForCompanyInStore (same company + profile in applications or pending_jobs).
+ * Without profileId: GraphQL only returns companyBanned (no duplicate check) — set profileId
+ * or use existingCompanies for company-level filtering.
  *
  * Filters:
- * - Company not already in DB (via check API above, or optional existingCompanies Set)
+ * - Company not already in DB (via GraphQL check above, or optional existingCompanies Set)
  * - originalUrl is not linkedin.com
- * - maxSalary between 80k–150k
+ * - maxSalary between 80k–300k
  * - jobResult.recommendationTags does not include any tag containing "Security Clearance"
  * - if CONFIG.requiredSkills is set, jobResult.jdCoreSkills must contain at least one matching skill (case-insensitive)
  *
  * Usage:
- * 1. Run this script on your app's page (same origin) so the check API is called with your session.
+ * 1. Run this script on your app's page (same origin) so GraphQL is called with your session cookie.
  * 2. Set CONFIG: firstPosition, totalCount. Optionally set checkCompanyApiBase, profileId (Mongo ObjectId string).
  * 3. Run: await runJobListFetch(window.JOBLIST_CONFIG);
  *
@@ -30,7 +32,17 @@
     "https://jobright.ai/swan/recommend/list/jobs?refresh=false&sortCondition=0&position={position}&count=10&syncRerank=false";
   const JOB_LINK_PREFIX = "https://jobright.ai/jobs/info/";
   const SALARY_MIN = 80000;
-  const SALARY_MAX = 150000;
+  const SALARY_MAX = 300000;
+
+  const EXTENSION_CHECK_APPLICATION_QUERY = `
+    query ExtensionCheckApplication($company: String, $profileId: ID) {
+      extensionCheckApplication(company: $company, profileId: $profileId) {
+        profileUsedForCompany
+        profileUsedForCompanyInStore
+        companyBanned
+      }
+    }
+  `;
 
   function isLinkedInUrl(url) {
     if (!url || typeof url !== "string") return false;
@@ -75,24 +87,33 @@
     return /^[a-fA-F0-9]{24}$/.test(s);
   }
 
-  /** Calls app/api/applications/check/route.ts — companyBanned always skips; duplicate depends on profileId (see file header). */
+  /** GraphQL extensionCheckApplication — companyBanned always skips; duplicate when profileId is set. */
   async function checkCompanyExistsApi(baseUrl, companyName, profileId) {
     const base = (baseUrl || "").replace(/\/$/, "");
-    const companyQ = encodeURIComponent(companyName);
+    const graphqlUrl = base ? `${base}/api/graphql` : `/api/graphql`;
     const useProfile = isValidProfileId(profileId);
-    const profileQ = useProfile
-      ? `&profileId=${encodeURIComponent(String(profileId).trim())}`
-      : "";
-    const url = base
-      ? `${base}/api/applications/check?company=${companyQ}${profileQ}`
-      : `/api/applications/check?company=${companyQ}${profileQ}`;
     try {
-      const res = await fetch(url, { credentials: "include" });
+      const res = await fetch(graphqlUrl, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          query: EXTENSION_CHECK_APPLICATION_QUERY,
+          variables: {
+            company: companyName || null,
+            profileId: useProfile ? String(profileId).trim() : null,
+          },
+        }),
+      });
       if (!res.ok) return { duplicate: false, banned: false };
-      const data = await res.json();
-      const duplicate = useProfile
-        ? !!(data.profileUsedForCompany || data.profileUsedForCompanyInStore)
-        : !!(data.companyExists || data.companyExistsInStore);
+      const json = await res.json();
+      if (Array.isArray(json.errors) && json.errors.length) {
+        console.warn("GraphQL check error:", json.errors[0]?.message || json.errors);
+        return { duplicate: false, banned: false };
+      }
+      const data = json.data?.extensionCheckApplication;
+      if (!data) return { duplicate: false, banned: false };
+      const duplicate = !!(data.profileUsedForCompany || data.profileUsedForCompanyInStore);
       return {
         duplicate,
         banned: !!data.companyBanned,
@@ -172,7 +193,7 @@
     const defaultBase = "http://localhost:3000";
     const {
       firstPosition = 0,
-      totalCount = 50,
+      totalCount = 1000,
       requestDelayMs = 2000,
       rateLimitWaitMs = 60000,
       maxRateLimitRetries = 20,
@@ -221,11 +242,11 @@
     if (existingSet) console.log("Using existingCompanies set, size=" + existingSet.size);
     if (useCheckApi) {
       const profileNote = isValidProfileId(profileId)
-        ? " (company+profile duplicate check, profileId set)"
+        ? " (GraphQL company+profile duplicate check, profileId set)"
         : profileId != null && String(profileId).trim() !== ""
-          ? " (invalid profileId ignored — company-only duplicate check)"
-          : " (company-only duplicate check)";
-      console.log("Using check API at " + checkCompanyApiBase + profileNote);
+          ? " (invalid profileId — GraphQL banned-only check)"
+          : " (GraphQL banned-only; set profileId for duplicate check)";
+      console.log("Using GraphQL at " + checkCompanyApiBase + "/api/graphql" + profileNote);
     }
 
     while (fetched < totalToFetch) {
@@ -346,16 +367,16 @@
     return { jobs: collected, links };
   }
 
-  // --- CONFIG: firstPosition, totalCount; delay between joblist requests; company check API; required skills ---
+  // --- CONFIG: firstPosition, totalCount; delay between joblist requests; app base for GraphQL; required skills ---
   const CONFIG = {
     firstPosition: 0,
-    totalCount: 50,
+    totalCount: 1000,
     requestDelayMs: 2000, // delay (ms) between each joblist request to jobright.ai (0 = no delay)
     rateLimitWaitMs: 60000, // wait between retries after HTTP 403/429/503 or network error
     maxRateLimitRetries: 20, // retries per page (first attempt + this many = max attempts for that page)
-    checkCompanyApiBase: "http://localhost:3000",
+    checkCompanyApiBase: "http://localhost:3000", // app origin; GraphQL POST goes to {base}/api/graphql
     existingCompanies: null, // e.g. new Set(["Company A", "Company B"])
-    // Optional Mongo ObjectId string (24 hex). When set and valid, API skips only when same company AND same profile exist; when omitted/invalid, API skips on company name only (any profile).
+    // Mongo ObjectId (24 hex). Required for GraphQL duplicate check (applications + pending_jobs for that profile).
     profileId: null,
     // If set, job is kept only if jdCoreSkills contains at least one skill matching (case-insensitive) any of these. null/empty = no filter.
     requiredSkills: null, // e.g. ["Appian", "REST", "SQL", "JavaScript"]
@@ -370,7 +391,7 @@
       ", totalCount=" +
       CONFIG.totalCount +
       ", profileId=" +
-      (CONFIG.profileId || "(none, company-only check)") +
+      (CONFIG.profileId || "(none — set for GraphQL duplicate check)") +
       ". Set CONFIG then runJobListFetch(window.JOBLIST_CONFIG);"
   );
 })();
