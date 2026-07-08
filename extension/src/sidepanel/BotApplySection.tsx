@@ -194,12 +194,14 @@ export default function BotApplySection() {
     setError("");
     setStatus("Fetching next bot application…");
 
-    const next = await gqlEarliestBotApplication();
-    if (!next) {
-      setStatus("No more bot applications");
-      stopBatch();
-      return;
+    let next = await gqlEarliestBotApplication();
+    while (runningRef.current && !next) {
+      setStatus("No bot applications — waiting for new ones…");
+      await sleep(5000);
+      if (!runningRef.current) return;
+      next = await gqlEarliestBotApplication();
     }
+    if (!next) return;
 
     setStatus("Loading profile detail…");
     const profileDetail = await gqlProfileDetail(next.profileId);
