@@ -250,7 +250,20 @@ export default function BotApplySection() {
     await sendBotStart(tabId, config);
     botStartedForTabRef.current = true;
     setStatus("Running — content script is driving the apply flow");
-  }, [stopBatch]);
+  }, []);
+
+  const retryRunAfterDelay = useCallback(async (label: string) => {
+    if (!runningRef.current) return;
+    setStatus(`${label} — restarting in 5s…`);
+    await sleep(5000);
+    if (!runningRef.current) return;
+    try {
+      await runNextApplication();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Bot apply failed");
+      await retryRunAfterDelay("Error");
+    }
+  }, [runNextApplication]);
 
   const handleBotDoneRef = useRef<(msg: BotDoneMessage) => Promise<void>>(async () => {});
 
@@ -277,9 +290,9 @@ export default function BotApplySection() {
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Follow-up action failed");
-      setStatus("Error");
-      stopBatch();
       await closeJobTab();
+      if (!runningRef.current) return;
+      await retryRunAfterDelay("Error");
       return;
     }
 
@@ -287,7 +300,7 @@ export default function BotApplySection() {
 
     if (!runningRef.current) return;
     if (msg.reason === "error" || msg.reason === "stopped") {
-      stopBatch();
+      await retryRunAfterDelay(msg.reason === "error" ? "Error" : "Stopped");
       return;
     }
 
@@ -295,8 +308,7 @@ export default function BotApplySection() {
       await runNextApplication();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Bot apply failed");
-      setStatus("Error");
-      stopBatch();
+      await retryRunAfterDelay("Error");
     }
   };
 
@@ -472,10 +484,9 @@ export default function BotApplySection() {
       await runNextApplication();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Bot apply failed");
-      setStatus("Error");
-      stopBatch();
+      await retryRunAfterDelay("Error");
     }
-  }, [path, runNextApplication, stopBatch]);
+  }, [path, retryRunAfterDelay, runNextApplication]);
 
   return (
     <details
