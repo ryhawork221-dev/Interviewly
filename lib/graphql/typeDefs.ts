@@ -201,6 +201,18 @@ export const typeDefs = /* GraphQL */ `
     companyBanned: Boolean!
   }
 
+  enum ApplicationCountBotFilter {
+    all
+    bot
+    human
+  }
+
+  type ProfileApplicationCounts {
+    profileId: ID!
+    bot: JSON
+    human: JSON
+  }
+
   type ExtensionStoreJobResult {
     id: ID!
     duplicateCompany: Boolean!
@@ -284,6 +296,11 @@ export const typeDefs = /* GraphQL */ `
 
     extensionPendingJobJson: ExtensionPendingJobJson!
     extensionCheckApplication(company: String, profileId: ID): ExtensionCheckApplication!
+    profileApplicationCounts(
+      profileIds: [ID!]!
+      bot: ApplicationCountBotFilter
+      statuses: [ApplicationStatus!]
+    ): [ProfileApplicationCounts!]!
 
     listeningPaths: [String!]!
     relayPrompts: [RelayPromptOption!]!

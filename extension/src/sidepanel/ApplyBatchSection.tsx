@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { fetchWithAuth } from "../api";
 import {
   gqlApplyBatchApplications,
+  gqlProfileApplicationCounts,
   gqlDeleteApplication,
   gqlListeningPaths,
   gqlMarkApplicationApplied,
@@ -124,6 +125,7 @@ export default function ApplyBatchSection() {
   const [canStop, setCanStop] = useState(false);
   const [actingId, setActingId] = useState<string | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [remainingCounts, setRemainingCounts] = useState<Record<string, number>>({});
 
   const [paths, setPaths] = useState<string[]>(["Select target"]);
   const [targetPath, setTargetPath] = useState("");
@@ -165,6 +167,28 @@ export default function ApplyBatchSection() {
     }
   }, []);
 
+  const refreshRemainingCounts = useCallback(async (profileIds: string[]) => {
+    const ids = profileIds.filter(Boolean);
+    if (!ids.length) {
+      setRemainingCounts({});
+      return;
+    }
+    try {
+      const rows = await gqlProfileApplicationCounts(ids, {
+        bot: "human",
+        statuses: ["applying"],
+      });
+      const next: Record<string, number> = {};
+      for (const row of rows) {
+        const remaining = row.human?.applying ?? 0;
+        if (remaining > 0) next[row.profileId] = remaining;
+      }
+      setRemainingCounts(next);
+    } catch {
+      // ignore count refresh failures
+    }
+  }, []);
+
   useEffect(() => {
     void refreshPaths();
 
@@ -178,6 +202,7 @@ export default function ApplyBatchSection() {
     void Promise.all([loadStored(), gqlProfiles().catch(() => [] as ExtensionProfile[])])
       .then(([stored, list]) => {
         setProfiles(list);
+        void refreshRemainingCounts(list.map((p) => p._id));
         if (stored) {
           if (stored.profileId) setProfileId(stored.profileId);
           else if (list.length) setProfileId(list[0]!._id);
@@ -203,7 +228,7 @@ export default function ApplyBatchSection() {
       answerUnsubRef.current?.();
       clearStopTimer();
     };
-  }, [refreshPaths, clearStopTimer]);
+  }, [refreshPaths, clearStopTimer, refreshRemainingCounts]);
 
   useEffect(() => {
     if (!hydratedRef.current) return;
@@ -276,6 +301,7 @@ export default function ApplyBatchSection() {
 
   const handleOpen = useCallback(async () => {
     const list = await loadJobs();
+    void refreshRemainingCounts(profiles.map((p) => p._id));
     if (!list.length) return;
 
     setStatus("Opening job tabs…");
@@ -302,7 +328,7 @@ export default function ApplyBatchSection() {
       setError(e instanceof Error ? e.message : "Resume export failed");
       setStatus(`Opened ${list.length} tab(s) · resume export failed`);
     }
-  }, [loadJobs]);
+  }, [loadJobs, profiles, refreshRemainingCounts]);
 
   const handleMarkApplied = useCallback(
     async (job: ApplyBatchApplication) => {
@@ -579,6 +605,38 @@ export default function ApplyBatchSection() {
           })}
         </ul>
       )}
+      {Object.keys(remainingCounts).length > 0 && (() => {
+        const profilesWithRemaining = profiles.filter((p) => (remainingCounts[p._id] ?? 0) > 0);
+        const totalRemaining = profilesWithRemaining.reduce(
+          (sum, p) => sum + (remainingCounts[p._id] ?? 0),
+          0
+        );
+        const sortedProfiles = [...profilesWithRemaining].sort((a, b) => {
+          if (a._id === profileId) return -1;
+          if (b._id === profileId) return 1;
+          return 0;
+        });
+        return (
+          <div style={{ margin: "0 0 8px", fontSize: "11px", color: "#3f3f46" }}>
+            <div style={{ fontWeight: 600, marginBottom: "2px" }}>
+              Remaining job applications ({totalRemaining})
+            </div>
+            {sortedProfiles.map((p) => {
+              const isSelected = p._id === profileId;
+              const name = p.profile?.info?.name || p._id;
+              const count = remainingCounts[p._id];
+              return (
+                <div
+                  key={p._id}
+                  style={isSelected ? { color: "#16a34a", fontWeight: 600 } : undefined}
+                >
+                  {name}: {count}
+                </div>
+              );
+            })}
+          </div>
+        );
+      })()}
       <label>Application questions</label>
       <textarea
         value={questions}

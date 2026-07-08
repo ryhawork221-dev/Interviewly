@@ -12,7 +12,7 @@ import {
   pendingJobHasDuplicateCompany,
   pendingJobToExtensionData,
 } from "@/lib/pending-jobs";
-import { DEFAULT_APPLICATION_STATUS, type AssociatedJob, type ResumeData } from "@/types";
+import { DEFAULT_APPLICATION_STATUS, APPLICATION_STATUSES, type ApplicationStatus, type AssociatedJob, type ResumeData } from "@/types";
 import type { GraphQLContext } from "../context";
 import { badRequest, forbidden, notFound } from "../errors";
 import { requireAuth } from "../middleware";
@@ -128,6 +128,27 @@ function assertCanStoreJob(check: ExtensionApplicationCheck): void {
   }
 }
 
+function resolveProfileApplicationCountStatuses(
+  requested: string[] | null | undefined
+): ApplicationStatus[] {
+  if (!requested?.length) return [...APPLICATION_STATUSES];
+  const allowed = new Set<string>(APPLICATION_STATUSES);
+  return requested.filter((s): s is ApplicationStatus => allowed.has(s));
+}
+
+function emptyProfileApplicationStatusCounts(
+  statuses: ApplicationStatus[]
+): Record<string, number> {
+  return Object.fromEntries(statuses.map((s) => [s, 0]));
+}
+
+type ApplicationCountBotFilter = "all" | "bot" | "human";
+
+function normalizeApplicationCountBotFilter(value: unknown): ApplicationCountBotFilter {
+  if (value === "bot" || value === "human") return value;
+  return "all";
+}
+
 export const extensionQueryResolvers = {
   extensionPendingJobJson: requireAuth(async (_p: unknown, _a: unknown, ctx: GraphQLContext) => {
     const userId = await requireUserId(ctx);
@@ -148,6 +169,96 @@ export const extensionQueryResolvers = {
       args.profileId && ObjectId.isValid(args.profileId) ? args.profileId : null;
     return checkExtensionApplication(ctx, args.company, profileId);
   },
+
+  profileApplicationCounts: requireAuth(
+    async (
+      _p: unknown,
+      args: {
+        profileIds: string[];
+        bot?: ApplicationCountBotFilter | null;
+        statuses?: string[] | null;
+      },
+      ctx: GraphQLContext
+    ) => {
+      const ids = Array.isArray(args.profileIds)
+        ? [...new Set(args.profileIds.map((id) => String(id ?? "").trim()).filter(ObjectId.isValid))]
+        : [];
+      if (!ids.length) return [];
+
+      const { profileIds } = await loadAppAccess(ctx);
+      let allowed = ids;
+      if (!ctx.isAdmin) {
+        const allowedSet = new Set(profileIds.map((id) => id.toString()));
+        allowed = ids.filter((id) => allowedSet.has(id));
+      }
+      if (!allowed.length) return [];
+
+      const botFilter = normalizeApplicationCountBotFilter(args.bot);
+      const statuses = resolveProfileApplicationCountStatuses(args.statuses);
+
+      const match: Record<string, unknown> = {
+        associatedProfile: { $in: allowed.map((id) => new ObjectId(id)) },
+      };
+      if (botFilter === "bot") match.bot = true;
+      else if (botFilter === "human") match.bot = { $ne: true };
+      if (statuses.length < APPLICATION_STATUSES.length) {
+        match.status = { $in: statuses };
+      }
+
+      const rows = await ctx.db
+        .collection(collections.applications)
+        .aggregate<{
+          _id: { profile: ObjectId; bot: boolean; status: string };
+          count: number;
+        }>([
+          { $match: match },
+          {
+            $group: {
+              _id: {
+                profile: "$associatedProfile",
+                bot: { $cond: [{ $eq: ["$bot", true] }, true, false] },
+                status: "$status",
+              },
+              count: { $sum: 1 },
+            },
+          },
+        ])
+        .toArray();
+
+      const byProfile = new Map<
+        string,
+        { bot: Record<string, number>; human: Record<string, number> }
+      >();
+      for (const profileId of allowed) {
+        byProfile.set(profileId, {
+          bot: emptyProfileApplicationStatusCounts(statuses),
+          human: emptyProfileApplicationStatusCounts(statuses),
+        });
+      }
+
+      const statusSet = new Set<string>(statuses);
+      for (const row of rows) {
+        const profileId = row._id.profile.toString();
+        const channel = row._id.bot ? "bot" : "human";
+        const status = row._id.status;
+        const entry = byProfile.get(profileId);
+        if (!entry || !statusSet.has(status)) continue;
+        entry[channel][status] = (entry[channel][status] ?? 0) + row.count;
+      }
+
+      return allowed.map((profileId) => {
+        const counts = byProfile.get(profileId)!;
+        const result: {
+          profileId: string;
+          bot?: Record<string, number>;
+          human?: Record<string, number>;
+        } = { profileId };
+        if (botFilter === "all" || botFilter === "bot") result.bot = counts.bot;
+        if (botFilter === "all" || botFilter === "human") result.human = counts.human;
+        return result;
+      });
+    }
+  ),
 };
 
 export const extensionMutationResolvers = {
