@@ -57,20 +57,36 @@ const sseClient = createSSEClient({
   retryAttempts: Number.POSITIVE_INFINITY,
 });
 
-/** Listener subscriptions: no auto-retry — RelayListener reconnects only while actively listening. */
-const listenerSseClient = createSSEClient({
-  url: async () => {
-    const baseUrl = await getBaseUrl();
-    return `${baseUrl.replace(/\/$/, "")}/api/graphql`;
-  },
-  fetchFn: (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const cookie = await getSessionCookie();
-    const headers = new Headers(init?.headers);
-    if (cookie) headers.set("Cookie", cookie);
-    return fetch(input, { ...init, headers, credentials: "include" });
-  }) as typeof fetch,
-  retryAttempts: 0,
-});
+interface SseMessage {
+  event: string;
+  data: string;
+}
+
+/** Incremental SSE parser — handles chunks split across event boundaries. */
+function createSseParser(onMessage: (msg: SseMessage) => void): (chunkText: string) => void {
+  let buffer = "";
+  return (chunkText: string) => {
+    buffer += chunkText;
+    for (;;) {
+      const boundary = buffer.indexOf("\n\n");
+      if (boundary === -1) return;
+      const block = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+      if (!block || block.startsWith(":")) continue;
+
+      let event = "";
+      let data = "";
+      for (const line of block.split("\n")) {
+        if (line.startsWith("event:")) event = line.slice(6).trimStart();
+        else if (line.startsWith("data:")) {
+          const value = line.slice(5).trimStart();
+          data = data ? `${data}\n${value}` : value;
+        }
+      }
+      if (event) onMessage({ event, data });
+    }
+  };
+}
 
 export interface ExtensionProfile {
   _id: string;
@@ -558,8 +574,14 @@ export function subscribeJobPrompts(
   path: string,
   handlers: RelaySubscriptionHandlers<RelayJobPrompt>
 ): () => void {
-  return listenerSseClient.subscribe<{ jobPrompts: RelayJobPrompt }>(
-    {
+  const abort = new AbortController();
+  let closed = false;
+
+  void (async () => {
+    const baseUrl = await getBaseUrl();
+    const cookie = await getSessionCookie();
+    const url = `${baseUrl.replace(/\/$/, "")}/api/graphql`;
+    const body = JSON.stringify({
       query: `
         subscription JobPrompts($path: String!) {
           jobPrompts(path: $path) {
@@ -573,16 +595,60 @@ export function subscribeJobPrompts(
         }
       `,
       variables: { path },
-    },
-    {
-      next: (result) => {
-        const job = result.data?.jobPrompts;
-        if (job) handlers.next(job);
+    });
+
+    const res = await fetch(url, {
+      method: "POST",
+      signal: abort.signal,
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+        ...(cookie ? { Cookie: cookie } : {}),
       },
-      error: (err) => handlers.error?.(err),
-      complete: () => handlers.complete?.(),
+      credentials: "include",
+      body,
+    });
+
+    if (!res.ok) throw new Error(`Subscription failed: ${res.status} ${res.statusText}`);
+    if (!res.body) throw new Error("Subscription response has no body");
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+
+    const parseChunk = createSseParser(({ event, data }) => {
+      if (event !== "next" || !data) return;
+      try {
+        const parsed = JSON.parse(data) as {
+          data?: { jobPrompts?: RelayJobPrompt };
+          errors?: { message?: string }[];
+        };
+        if (parsed.errors?.length) return;
+        const job = parsed.data?.jobPrompts;
+        if (job) handlers.next(job);
+      } catch {
+        // ignore malformed SSE payloads
+      }
+    });
+
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        parseChunk(decoder.decode(value, { stream: true }));
+      }
+      if (!closed) handlers.complete?.();
+    } finally {
+      reader.releaseLock();
     }
-  );
+  })().catch((err: unknown) => {
+    if (abort.signal.aborted) return;
+    handlers.error?.(err);
+  });
+
+  return () => {
+    closed = true;
+    abort.abort();
+  };
 }
 
 /** Sender: stream the answer for a trackId. Completes after the first answer. */
