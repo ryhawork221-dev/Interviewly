@@ -1,0 +1,37 @@
+/** DOM-free URL → ATS scenario id (mirrors scenarios/registry order). */
+const SCENARIO_URL_MATCHERS: { id: string; test: (url: string) => boolean }[] = [
+  {
+    id: "adp",
+    test: (url) => {
+      try {
+        const parsed = new URL(url);
+        if (!/workforcenow\.adp\.com$/i.test(parsed.hostname)) return false;
+        return /\/mascsr\/(default|applicant)\/mdf\/recruitment/i.test(parsed.pathname);
+      } catch {
+        return false;
+      }
+    },
+  },
+  {
+    id: "applytojob",
+    test: (url) =>
+      /^https:\/\/[^/]+\.applytojob\.com\/apply\/(?:confirm\/[^/?#]+|[^/]+\/[^/?#]+)/i.test(url),
+  },
+  { id: "ashby", test: (url) => /jobs\.ashbyhq\.com\/[^/]+\/[^/?#]+/i.test(url) },
+  { id: "bamboohr", test: (url) => /^https:\/\/[^/]+\.bamboohr\.com\/careers\/[^/?#]+/i.test(url) },
+  { id: "freshteam", test: (url) => /^https:\/\/[^/]+\.freshteam\.com\/jobs\/[^/]+\/[^/?#]+/i.test(url) },
+  { id: "gem", test: (url) => /jobs\.gem\.com\/[^/]+\/[^/?#]+/i.test(url) },
+  {
+    id: "greenhouse",
+    test: (url) =>
+      /(^|\.)greenhouse\.io|boards\.greenhouse\.io|job-boards\.greenhouse\.io/i.test(url),
+  },
+  { id: "jobdiva", test: (url) => /jobdiva\.com\/portal/i.test(url) },
+  { id: "lever", test: (url) => /jobs\.lever\.co\/[^/]+\/[^/?#]+/i.test(url) },
+  { id: "rippling", test: (url) => /ats\.rippling\.com\/[^/]+\/jobs(\/|\?|$)/i.test(url) },
+  { id: "workday", test: (url) => /\.wd\d+\.myworkdayjobs\.com/i.test(url) },
+];
+
+export function detectScenarioId(url: string): string | null {
+  return SCENARIO_URL_MATCHERS.find((entry) => entry.test(url))?.id ?? null;
+}

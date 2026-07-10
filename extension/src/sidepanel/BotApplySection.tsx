@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { fetchWithAuth } from "../api";
 import {
   gqlEarliestBotApplication,
@@ -11,10 +11,12 @@ import {
   gqlMarkApplicationApplied,
   gqlMarkApplicationWithheld,
   subscribeApplicationAnswer,
+  type BotProfileDetailResult,
   type ExtensionProfile,
 } from "../graphql";
 import { parseBatchAnswers, fileFieldIdsFromQuestionsPayload } from "../bot/answers";
 import { resolveBotJobOpenUrl } from "../bot/jobOpenUrl";
+import { detectScenarioId } from "../bot/scenarioId";
 import type { BotResumeBlob, BotStartConfig } from "../bot/types";
 import { coverLetterTextToBlob } from "../coverLetterPdf";
 import { injectContentScript, sendToBotScript } from "../tabsMessage";
@@ -168,6 +170,151 @@ type BotDoneMessage = {
   coverLetter?: string;
 };
 
+type BotApplyLogStatus = "running" | "success" | "failure" | "withheld";
+
+interface BotApplyLogEntry {
+  applicationId: string;
+  company: string;
+  jobTitle: string;
+  profileName: string;
+  status: BotApplyLogStatus;
+  startedAt: number;
+  finishedAt?: number;
+  scenarioId?: string;
+}
+
+function profileDisplayName(
+  profileId: string,
+  detail: BotProfileDetailResult,
+  profiles: ExtensionProfile[]
+): string {
+  const fromDetail = [detail.firstName, detail.lastName].filter(Boolean).join(" ").trim();
+  if (fromDetail) return fromDetail;
+  const profile = profiles.find((p) => p._id === profileId);
+  return profile?.profile?.info?.name?.trim() || profileId;
+}
+
+function reasonToLogStatus(reason?: string): BotApplyLogStatus {
+  if (reason === "success") return "success";
+  if (reason === "withheld") return "withheld";
+  return "failure";
+}
+
+function formatLogLabel(entry: Pick<BotApplyLogEntry, "company" | "jobTitle" | "profileName">): string {
+  const company = entry.company.trim() || "Unknown company";
+  const title = entry.jobTitle.trim() || "Unknown title";
+  const profile = entry.profileName.trim() || "Unknown profile";
+  return `${company} - ${title} - ${profile}`;
+}
+
+function elapsedSeconds(entry: BotApplyLogEntry, now: number): number {
+  const end = entry.finishedAt ?? now;
+  return Math.max(0, Math.round((end - entry.startedAt) / 1000));
+}
+
+function formatScenarioHeadline(entry: BotApplyLogEntry, now: number): string {
+  const id = entry.scenarioId || "—";
+  return `${id} - ${elapsedSeconds(entry, now)}s`;
+}
+
+function LogCheckIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+      <path d="M5 12l4 4L19 6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function LogCrossIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+      <path d="M6 6l12 12M18 6 6 18" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function LogWithheldIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M10 9V5a2 2 0 1 1 4 0v4" strokeLinecap="round" />
+      <path
+        d="M8 11h8l1 10H7L8 11z"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function BotApplyLogRow({ entry, now }: { entry: BotApplyLogEntry; now: number }) {
+  const headline = formatScenarioHeadline(entry, now);
+  const label = formatLogLabel(entry);
+  let icon: ReactNode;
+  let textClass = "bot-apply-log-text";
+
+  switch (entry.status) {
+    case "success":
+      icon = <LogCheckIcon />;
+      textClass += " bot-apply-log-text--success";
+      break;
+    case "failure":
+      icon = <LogCrossIcon />;
+      textClass += " bot-apply-log-text--failure";
+      break;
+    case "withheld":
+      icon = <LogWithheldIcon />;
+      textClass += " bot-apply-log-text--withheld";
+      break;
+    default:
+      icon = <span className="btn-spinner" aria-hidden />;
+      textClass += " bot-apply-log-text--running";
+  }
+
+  return (
+    <div className="bot-apply-log-row">
+      <span className="bot-apply-log-icon" aria-hidden>
+        {icon}
+      </span>
+      <div className={`bot-apply-log-body ${textClass}`}>
+        <div className="bot-apply-log-headline">{headline}</div>
+        <div className="bot-apply-log-detail">{label}</div>
+      </div>
+    </div>
+  );
+}
+
+function BotApplyActivityLog({
+  current,
+  recent,
+  now,
+}: {
+  current: BotApplyLogEntry | null;
+  recent: BotApplyLogEntry[];
+  now: number;
+}) {
+  if (!current && recent.length === 0) return null;
+
+  return (
+    <div className="bot-apply-log">
+      <div className="bot-apply-log-title">Application log</div>
+      {current && <BotApplyLogRow entry={current} now={now} />}
+      {current && recent.length > 0 && (
+        <div className="bot-apply-log-divider" aria-hidden>
+          <span>|</span>
+          <span>v</span>
+        </div>
+      )}
+      {recent.map((entry) => (
+        <BotApplyLogRow
+          key={`${entry.applicationId}-${entry.finishedAt ?? 0}`}
+          entry={entry}
+          now={now}
+        />
+      ))}
+    </div>
+  );
+}
+
 export default function BotApplySection() {
   const [paths, setPaths] = useState<string[]>([]);
   const [path, setPath] = useState("");
@@ -176,18 +323,41 @@ export default function BotApplySection() {
   const [running, setRunning] = useState(false);
   const [status, setStatus] = useState("Idle");
   const [error, setError] = useState("");
+  const [currentLog, setCurrentLog] = useState<BotApplyLogEntry | null>(null);
+  const [recentLogs, setRecentLogs] = useState<BotApplyLogEntry[]>([]);
+  const [logClock, setLogClock] = useState(() => Date.now());
   const qaPathRef = useRef("");
   const jobTabIdRef = useRef<number | null>(null);
   const botConfigRef = useRef<BotStartConfig | null>(null);
   const botStartedForTabRef = useRef(false);
   const runningRef = useRef(false);
   const profilesRef = useRef<ExtensionProfile[]>([]);
+  const currentLogRef = useRef<BotApplyLogEntry | null>(null);
 
   const botApplySection = usePanelSectionOpen("bot-apply");
 
   useEffect(() => {
     profilesRef.current = profiles;
   }, [profiles]);
+
+  useEffect(() => {
+    currentLogRef.current = currentLog;
+  }, [currentLog]);
+
+  useEffect(() => {
+    if (!currentLog || currentLog.status !== "running") return;
+    const id = window.setInterval(() => setLogClock(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [currentLog]);
+
+  const finalizeCurrentLog = useCallback((status: BotApplyLogStatus) => {
+    const current = currentLogRef.current;
+    if (!current) return;
+    const completed: BotApplyLogEntry = { ...current, status, finishedAt: Date.now() };
+    setRecentLogs((prev) => [completed, ...prev].slice(0, 10));
+    setCurrentLog(null);
+    currentLogRef.current = null;
+  }, []);
 
   const refreshRemainingCounts = useCallback(async (profileIds: string[]) => {
     const ids = profileIds.filter(Boolean);
@@ -246,11 +416,21 @@ export default function BotApplySection() {
 
     setStatus("Loading profile detail…");
     const profileDetail = await gqlProfileDetail(next.profileId);
+    const profileName = profileDisplayName(next.profileId, profileDetail, profilesRef.current);
+    const jobUrl = resolveBotJobOpenUrl(next.jobDetail.originalLink || next.jobDetail.link);
+    setCurrentLog({
+      applicationId: next.applicationId,
+      company: next.jobDetail.company,
+      jobTitle: next.jobDetail.title,
+      profileName,
+      status: "running",
+      startedAt: Date.now(),
+      scenarioId: detectScenarioId(jobUrl) ?? undefined,
+    });
 
     setStatus("Downloading resume PDF…");
     const resume = await fetchResumeBlob(next.applicationId, next.templateId);
 
-    const jobUrl = resolveBotJobOpenUrl(next.jobDetail.originalLink || next.jobDetail.link);
     setStatus(`Opening ${jobUrl}…`);
     const tab = await chrome.tabs.create({
       url: jobUrl,
@@ -287,14 +467,18 @@ export default function BotApplySection() {
       await runNextApplication();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Bot apply failed");
+      if (currentLogRef.current) {
+        finalizeCurrentLog("failure");
+      }
       await retryRunAfterDelay("Error");
     }
-  }, [runNextApplication]);
+  }, [finalizeCurrentLog, runNextApplication]);
 
   const handleBotDoneRef = useRef<(msg: BotDoneMessage) => Promise<void>>(async () => {});
 
   handleBotDoneRef.current = async (msg: BotDoneMessage) => {
     const applicationId = msg.applicationId ?? "";
+    const logStatus = reasonToLogStatus(msg.reason);
 
     try {
       if (msg.reason === "closed" && applicationId) {
@@ -319,10 +503,18 @@ export default function BotApplySection() {
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Follow-up action failed");
+      finalizeCurrentLog("failure");
       await closeJobTab();
       if (!runningRef.current) return;
       await retryRunAfterDelay("Error");
       return;
+    }
+
+    if (
+      currentLogRef.current &&
+      (!applicationId || currentLogRef.current.applicationId === applicationId)
+    ) {
+      finalizeCurrentLog(logStatus);
     }
 
     // await closeJobTab();
@@ -337,6 +529,9 @@ export default function BotApplySection() {
       await runNextApplication();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Bot apply failed");
+      if (currentLogRef.current) {
+        finalizeCurrentLog("failure");
+      }
       await retryRunAfterDelay("Error");
     }
   };
@@ -403,6 +598,28 @@ export default function BotApplySection() {
             sendResponse({
               ok: false,
               error: e instanceof Error ? e.message : "Gmail verification lookup failed",
+            })
+          );
+        return true;
+      }
+      if (msg?.action === "botRequestWorkdayPasswordResetLink") {
+        const email = (msg as { email?: string }).email ?? "";
+        void fetchWithAuth(
+          `/api/admin/gmail/workday-password-reset-link?email=${encodeURIComponent(email)}`,
+          { cache: "no-store" }
+        )
+          .then(async (res) => {
+            const data = (await res.json()) as { ok?: boolean; link?: string | null; error?: string };
+            if (!res.ok || !data.ok) {
+              sendResponse({ ok: false, error: data.error ?? "Gmail password reset lookup failed" });
+              return;
+            }
+            sendResponse({ ok: true, link: data.link ?? null });
+          })
+          .catch((e) =>
+            sendResponse({
+              ok: false,
+              error: e instanceof Error ? e.message : "Gmail password reset lookup failed",
             })
           );
         return true;
@@ -503,8 +720,11 @@ export default function BotApplySection() {
         /* tab may already be closed */
       }
     }
+    if (currentLogRef.current) {
+      finalizeCurrentLog("failure");
+    }
     setStatus("Stopped");
-  }, [stopBatch]);
+  }, [finalizeCurrentLog, stopBatch]);
 
   const start = useCallback(async () => {
     if (!path) {
@@ -516,14 +736,20 @@ export default function BotApplySection() {
     runningRef.current = true;
     setRunning(true);
     setError("");
+    setCurrentLog(null);
+    setRecentLogs([]);
+    currentLogRef.current = null;
 
     try {
       await runNextApplication();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Bot apply failed");
+      if (currentLogRef.current) {
+        finalizeCurrentLog("failure");
+      }
       await retryRunAfterDelay("Error");
     }
-  }, [path, retryRunAfterDelay, runNextApplication]);
+  }, [finalizeCurrentLog, path, retryRunAfterDelay, runNextApplication]);
 
   return (
     <details
@@ -601,6 +827,8 @@ export default function BotApplySection() {
           Stop
         </button>
       </div>
+
+      <BotApplyActivityLog current={currentLog} recent={recentLogs} now={logClock} />
 
       <p style={{ margin: "6px 0 0", fontSize: "11px", color: "#3f3f46", wordBreak: "break-word" }}>
         {status}

@@ -266,6 +266,90 @@ button:disabled {
   vertical-align: -2px;
   margin-right: 5px;
 }
+
+.bot-apply-log {
+  margin: 8px 0;
+  padding: 6px 8px;
+  border: 1px solid #e4e4e7;
+  border-radius: 4px;
+  background: #fff;
+  font-size: 11px;
+}
+
+.bot-apply-log-title {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #3f3f46;
+}
+
+.bot-apply-log-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.bot-apply-log-row + .bot-apply-log-row {
+  margin-top: 4px;
+}
+
+.bot-apply-log-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.bot-apply-log-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.bot-apply-log-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.bot-apply-log-headline {
+  font-weight: 700;
+}
+
+.bot-apply-log-detail {
+  margin-top: 1px;
+}
+
+.bot-apply-log-text--success {
+  color: #16a34a;
+}
+
+.bot-apply-log-text--failure {
+  color: #dc2626;
+}
+
+.bot-apply-log-text--withheld {
+  color: #ca8a04;
+}
+
+.bot-apply-log-text--running {
+  color: #3f3f46;
+}
+
+.bot-apply-log-divider {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  margin: 4px 0;
+  color: #a1a1aa;
+  font-size: 10px;
+  line-height: 1;
+  user-select: none;
+}
 .btn-listening {
   display: inline-flex;
   align-items: center;
