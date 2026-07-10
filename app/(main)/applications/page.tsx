@@ -4,9 +4,10 @@ import { Suspense, useCallback, useEffect, useMemo, useState, useRef } from "rea
 import Link from "next/link";
 import { JobTitleLink } from "@/components/JobTitleLink";
 import { ProfileNameLink } from "@/components/ProfileNameLink";
+import { ApplicationBotToggle } from "@/components/ApplicationBotToggle";
+import { ApplicationCreatedUpdated } from "@/components/ApplicationCreatedUpdated";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { format } from "date-fns";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
 import { APPLICATION_STATUSES, APPLICATION_STATUS_LABELS } from "@/types";
 import {
@@ -14,6 +15,7 @@ import {
   deleteApplication,
   loadApplications,
   loadProfileOptions,
+  updateApplicationStatus,
 } from "@/lib/graphql/api";
 
 const PAGE_SIZES = [10, 25, 50, 100];
@@ -224,6 +226,26 @@ function ApplicationsPageContent() {
     }
   };
 
+  const handleChangeStatus = async (id: string, status: string) => {
+    const prev = applications;
+    setApplications((rows) => rows.map((a) => (a._id === id ? { ...a, status } : a)));
+    try {
+      await updateApplicationStatus(id, { status });
+    } catch {
+      setApplications(prev);
+    }
+  };
+
+  const handleToggleBot = async (id: string, bot: boolean) => {
+    const prev = applications;
+    setApplications((rows) => rows.map((a) => (a._id === id ? { ...a, bot } : a)));
+    try {
+      await updateApplicationStatus(id, { bot });
+    } catch {
+      setApplications(prev);
+    }
+  };
+
   const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -411,8 +433,10 @@ function ApplicationsPageContent() {
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Job title</th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Profile</th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Status</th>
-              <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Created</th>
-              <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Updated</th>
+              {isAdmin ? (
+                <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Bot</th>
+              ) : null}
+              <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Created/Updated</th>
               <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Actions</th>
             </tr>
           </thead>
@@ -453,8 +477,20 @@ function ApplicationsPageContent() {
                     onLinkClick={(e) => e.stopPropagation()}
                   />
                 </td>
-                <td className="px-4 py-3">
-                  <span className="flex flex-wrap items-center gap-1">
+                <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                  {isAdmin ? (
+                    <select
+                      value={app.status}
+                      onChange={(e) => handleChangeStatus(app._id, e.target.value)}
+                      className="min-w-[120px] rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
+                    >
+                      {APPLICATION_STATUSES.map((s) => (
+                        <option key={s} value={s}>
+                          {APPLICATION_STATUS_LABELS[s]}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
                     <span
                       className={[
                         "rounded px-2 py-0.5 text-xs font-medium",
@@ -465,18 +501,22 @@ function ApplicationsPageContent() {
                         app.status as keyof typeof APPLICATION_STATUS_LABELS
                       ] ?? app.status}
                     </span>
-                    {isAdmin && app.bot ? (
-                      <span className="rounded px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200">
-                        Bot
-                      </span>
-                    ) : null}
-                  </span>
+                  )}
                 </td>
-                <td className="px-4 py-3 text-zinc-600 dark:text-zinc-400">
-                  {app.createdAt ? format(new Date(app.createdAt), "MMM d, yyyy") : "—"}
-                </td>
-                <td className="px-4 py-3 text-zinc-600 dark:text-zinc-400">
-                  {app.updatedAt ? format(new Date(app.updatedAt), "MMM d, yyyy") : "—"}
+                {isAdmin ? (
+                  <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                    <ApplicationBotToggle
+                      bot={app.bot}
+                      onToggle={(bot) => handleToggleBot(app._id, bot)}
+                      size="sm"
+                    />
+                  </td>
+                ) : null}
+                <td className="px-4 py-3">
+                  <ApplicationCreatedUpdated
+                    createdAt={app.createdAt}
+                    updatedAt={app.updatedAt}
+                  />
                 </td>
                 <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                   <div className="flex flex-wrap gap-1">
