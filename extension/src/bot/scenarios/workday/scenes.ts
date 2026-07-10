@@ -1,6 +1,6 @@
 import { DEFAULT_SCENES, type Scene } from "../../types";
 import { looksUnreachable } from "../base";
-import { hasCreateAccountForm, hasSignInForm, hasSignInSocialPage, hasAlreadyAppliedPage, hasApplicationSubmittedPage, hasInvalidContentPage, hasUploadResumePage } from "./dom";
+import { hasCreateAccountForm, hasSignInForm, hasSignInSocialPage, hasForgotPasswordPage, hasResetPasswordPage, hasAlreadyAppliedPage, hasApplicationSubmittedPage, hasInvalidContentPage, hasUploadResumePage } from "./dom";
 import { hasMyInformationPage } from "./myInfoForm";
 import { hasMyExperiencePage } from "./myExpForm";
 import { hasApplicationQuestionsPage } from "./questionsForm";
@@ -14,6 +14,8 @@ export function detectScene(): Scene {
   const accountCreated = isWorkdayAccountCreated();
   const createForm = hasCreateAccountForm();
   const signInForm = hasSignInForm();
+  const forgotPasswordPage = hasForgotPasswordPage();
+  const resetPasswordPage = hasResetPasswordPage();
   const signInSocial = hasSignInSocialPage();
   const uploadResumePage = hasUploadResumePage();
   const myInformationPage = hasMyInformationPage();
@@ -32,6 +34,8 @@ export function detectScene(): Scene {
     accountCreated,
     createForm,
     signInForm,
+    forgotPasswordPage,
+    resetPasswordPage,
     signInSocial,
     uploadResumePage,
     myInformationPage,
@@ -69,6 +73,16 @@ export function detectScene(): Scene {
   if (applicationSubmitted) {
     console.log("[bot] workday detectScene → success (application submitted)");
     return DEFAULT_SCENES.success;
+  }
+
+  if (resetPasswordPage) {
+    console.log("[bot] workday detectScene → resetPassword");
+    return WORKDAY_SCENES.resetPassword;
+  }
+
+  if (forgotPasswordPage) {
+    console.log("[bot] workday detectScene → forgotPassword");
+    return WORKDAY_SCENES.forgotPassword;
   }
 
   if (accountCreated && signInForm) {

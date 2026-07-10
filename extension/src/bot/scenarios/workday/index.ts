@@ -2,6 +2,8 @@ import type { Scene } from "../../types";
 import { BotScenario, runScene } from "../base";
 import { detectScene } from "./scenes";
 import { WORKDAY_SCENES } from "./scenes/constants";
+import { workdayForgotPasswordScene } from "./scenes/forgotPasswordScene";
+import { workdayResetPasswordScene } from "./scenes/resetPasswordScene";
 import { workdayCreateAccountScene } from "./scenes/createAccountScene";
 import { workdaySignInScene } from "./scenes/signInScene";
 import { workdaySignInSocialScene } from "./scenes/signInSocialScene";
@@ -45,6 +47,14 @@ export class WorkdayScenario extends BotScenario {
       case WORKDAY_SCENES.signIn:
         console.log("[bot] workday running signIn scene");
         await runScene(workdaySignInScene);
+        break;
+      case WORKDAY_SCENES.forgotPassword:
+        console.log("[bot] workday running forgotPassword scene");
+        await runScene(workdayForgotPasswordScene);
+        break;
+      case WORKDAY_SCENES.resetPassword:
+        console.log("[bot] workday running resetPassword scene");
+        await runScene(workdayResetPasswordScene);
         break;
       case WORKDAY_SCENES.uploadResume:
         console.log("[bot] workday running uploadResume scene");

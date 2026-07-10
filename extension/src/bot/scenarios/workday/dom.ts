@@ -530,6 +530,70 @@ export function signInFormValid(): boolean {
   return automationInputHasValue("email") && automationInputHasValue("password");
 }
 
+function authViewTitleText(): string {
+  const title =
+    document.getElementById("authViewTitle") ??
+    document.querySelector('[data-automation-id="signInContent"] h3');
+  return (title?.textContent ?? "").trim().toLowerCase();
+}
+
+export function hasSignInCredentialsError(): boolean {
+  const alert = document.querySelector('[data-automation-id="errorMessage"]');
+  const text = alert?.textContent ?? "";
+  return /wrong email address or password|account might be locked/i.test(text);
+}
+
+export function hasForgotPasswordPage(): boolean {
+  if (authViewTitleText().includes("forgot password")) return true;
+  return Boolean(
+    document.querySelector('[data-automation-id="signInContent"]') &&
+      inputByAutomationId("email") &&
+      !inputByAutomationId("password") &&
+      document.querySelector('[data-automation-id="resetPasswordButton"]')
+  );
+}
+
+export function hasForgotPasswordAlertMessage(): boolean {
+  const alert = document.querySelector('[data-automation-id="alertMessage"]');
+  const text = alert?.textContent ?? "";
+  return /instructions to reset your password/i.test(text);
+}
+
+export function forgotPasswordFormValid(): boolean {
+  if (hasForgotPasswordAlertMessage()) return true;
+  return automationInputHasValue("email");
+}
+
+export function hasResetPasswordPage(): boolean {
+  // Create Account also shows password + verifyPassword — never treat it as reset.
+  if (hasCreateAccountForm()) return false;
+  if (/\/passwordreset\//i.test(location.pathname)) return true;
+  if (authViewTitleText().includes("reset password")) return true;
+  return Boolean(
+    inputByAutomationId("password") &&
+      inputByAutomationId("verifyPassword") &&
+      !inputByAutomationId("email") &&
+      !hasSignInForm()
+  );
+}
+
+export function resetPasswordFormValid(): boolean {
+  return automationInputHasValue("password") && automationInputHasValue("verifyPassword");
+}
+
+export function clickResetPasswordButton(): boolean {
+  if (clickVisibleAuthFilter("Reset Password")) return true;
+  if (clickVisibleAuthFilter("Submit")) return true;
+  const btn = document.querySelector<HTMLButtonElement>(
+    'button[data-automation-id="resetPasswordButton"]'
+  );
+  if (btn) {
+    btn.click();
+    return true;
+  }
+  return false;
+}
+
 export function hasSignInVerificationRequired(): boolean {
   const alert = document.querySelector('[data-automation-id="errorMessage"]');
   const text = alert?.textContent ?? "";

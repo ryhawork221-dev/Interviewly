@@ -98,6 +98,11 @@ export type BotCoordinatorRequest =
       email: string;
     }
   | {
+      action: "botRequestWorkdayPasswordResetLink";
+      applicationId: string;
+      email: string;
+    }
+  | {
       action: "botRequestAdpVerificationCode";
       applicationId: string;
       email: string;
@@ -141,6 +146,12 @@ export interface BotGreenhouseCodeResponse {
 }
 
 export interface BotWorkdayVerificationLinkResponse {
+  ok: boolean;
+  link?: string | null;
+  error?: string;
+}
+
+export interface BotWorkdayPasswordResetLinkResponse {
   ok: boolean;
   link?: string | null;
   error?: string;

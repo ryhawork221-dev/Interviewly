@@ -10,6 +10,7 @@ import {
   clickVisibleAuthFilter,
   fillAutomationInput,
   hasCreateAccountForm,
+  hasSignInCredentialsError,
   hasSignInForm,
   hasSignInVerificationRequired,
   signInFormValid,
@@ -76,6 +77,15 @@ export class WorkdaySignInScene implements BotSceneHandler {
       await this.verifyAccountFromEmail();
       await sleep(SIGN_IN_SETTLE_MS);
       await this.clickSignIn();
+      return;
+    }
+
+    if (hasSignInCredentialsError()) {
+      console.log("[bot] workday signIn — credentials error, opening forgot password");
+      if (!(await clickAutomationButton("forgotPasswordLink"))) {
+        throw new Error("Forgot your password link not found");
+      }
+      await sleep(SIGN_IN_SETTLE_MS);
     }
   }
 

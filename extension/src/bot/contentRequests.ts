@@ -13,6 +13,7 @@ import type {
   BotFormField,
   BotGreenhouseCodeResponse,
   BotWorkdayVerificationLinkResponse,
+  BotWorkdayPasswordResetLinkResponse,
 } from "./types";
 
 /**
@@ -103,6 +104,22 @@ export async function requestWorkdayVerificationLinkOnce(
   });
   if (!res?.ok) {
     throw new Error(res?.error ?? "Failed to fetch Workday verification link");
+  }
+  return res.link ?? null;
+}
+
+/** Single attempt to fetch a Workday password reset link via the side panel. */
+export async function requestWorkdayPasswordResetLinkOnce(
+  applicationId: string,
+  email: string
+): Promise<string | null> {
+  const res = await sendCoordinator<BotWorkdayPasswordResetLinkResponse>({
+    action: "botRequestWorkdayPasswordResetLink",
+    applicationId,
+    email,
+  });
+  if (!res?.ok) {
+    throw new Error(res?.error ?? "Failed to fetch Workday password reset link");
   }
   return res.link ?? null;
 }

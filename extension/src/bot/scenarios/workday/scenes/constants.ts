@@ -3,6 +3,8 @@ export const WORKDAY_SCENES = {
   createAccount: "createAccount",
   signInSocial: "signInSocial",
   signIn: "signIn",
+  forgotPassword: "forgotPassword",
+  resetPassword: "resetPassword",
   uploadResume: "uploadResume",
   myInformation: "myInformation",
   myExperience: "myExperience",
