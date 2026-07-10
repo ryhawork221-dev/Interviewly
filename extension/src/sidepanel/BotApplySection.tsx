@@ -156,6 +156,30 @@ async function sendBotStart(tabId: number, config: BotStartConfig): Promise<void
   throw new Error("Could not start bot on job tab");
 }
 
+type WorkdayPollKind = "verification" | "passwordReset";
+
+function workdayPollAfterKey(applicationId: string, kind: WorkdayPollKind): string {
+  return `${applicationId}:${kind}`;
+}
+
+function ensureWorkdayPollAfterSeconds(
+  store: Record<string, number>,
+  applicationId: string,
+  kind: WorkdayPollKind
+): number {
+  const key = workdayPollAfterKey(applicationId, kind);
+  const existing = store[key];
+  if (existing != null) return existing;
+  const afterSeconds = Math.floor(Date.now() / 1000);
+  store[key] = afterSeconds;
+  return afterSeconds;
+}
+
+function clearWorkdayPollAfterSeconds(store: Record<string, number>, applicationId: string): void {
+  delete store[workdayPollAfterKey(applicationId, "verification")];
+  delete store[workdayPollAfterKey(applicationId, "passwordReset")];
+}
+
 type BotDoneMessage = {
   action?: string;
   applicationId?: string;
@@ -333,6 +357,7 @@ export default function BotApplySection() {
   const runningRef = useRef(false);
   const profilesRef = useRef<ExtensionProfile[]>([]);
   const currentLogRef = useRef<BotApplyLogEntry | null>(null);
+  const workdayPollAfterRef = useRef<Record<string, number>>({});
 
   const botApplySection = usePanelSectionOpen("bot-apply");
 
@@ -480,6 +505,10 @@ export default function BotApplySection() {
     const applicationId = msg.applicationId ?? "";
     const logStatus = reasonToLogStatus(msg.reason);
 
+    if (applicationId) {
+      clearWorkdayPollAfterSeconds(workdayPollAfterRef.current, applicationId);
+    }
+
     try {
       if (msg.reason === "closed" && applicationId) {
         await gqlDeleteApplication(applicationId);
@@ -582,8 +611,14 @@ export default function BotApplySection() {
       }
       if (msg?.action === "botRequestWorkdayVerificationLink") {
         const email = (msg as { email?: string }).email ?? "";
+        const applicationId = (msg as { applicationId?: string }).applicationId ?? "";
+        const afterSeconds = ensureWorkdayPollAfterSeconds(
+          workdayPollAfterRef.current,
+          applicationId,
+          "verification"
+        );
         void fetchWithAuth(
-          `/api/admin/gmail/workday-verification-link?email=${encodeURIComponent(email)}`,
+          `/api/admin/gmail/workday-verification-link?email=${encodeURIComponent(email)}&after=${encodeURIComponent(String(afterSeconds))}`,
           { cache: "no-store" }
         )
           .then(async (res) => {
@@ -604,8 +639,14 @@ export default function BotApplySection() {
       }
       if (msg?.action === "botRequestWorkdayPasswordResetLink") {
         const email = (msg as { email?: string }).email ?? "";
+        const applicationId = (msg as { applicationId?: string }).applicationId ?? "";
+        const afterSeconds = ensureWorkdayPollAfterSeconds(
+          workdayPollAfterRef.current,
+          applicationId,
+          "passwordReset"
+        );
         void fetchWithAuth(
-          `/api/admin/gmail/workday-password-reset-link?email=${encodeURIComponent(email)}`,
+          `/api/admin/gmail/workday-password-reset-link?email=${encodeURIComponent(email)}&after=${encodeURIComponent(String(afterSeconds))}`,
           { cache: "no-store" }
         )
           .then(async (res) => {

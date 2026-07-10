@@ -41,13 +41,18 @@ function gmailSearchQuote(value: string): string {
   return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
-function buildWorkdayPasswordResetQuery(profileEmail: string): string {
-  return [
+function buildWorkdayPasswordResetQuery(profileEmail: string, afterSeconds?: number): string {
+  const parts = [
     "from:workday.com",
     `to:${gmailSearchQuote(profileEmail)}`,
     'subject:"Reset your password for your candidate account"',
-    "newer_than:1d",
-  ].join(" ");
+  ];
+  if (afterSeconds != null && afterSeconds > 0) {
+    parts.push(`after:${afterSeconds}`);
+  } else {
+    parts.push("newer_than:1d");
+  }
+  return parts.join(" ");
 }
 
 async function getAuthorizedClient(): Promise<OAuth2Client | null> {
@@ -64,12 +69,15 @@ async function getAuthorizedClient(): Promise<OAuth2Client | null> {
 }
 
 /** Find a Workday password-reset link sent to profileEmail recently. */
-export async function findWorkdayPasswordResetLink(profileEmail: string): Promise<string | null> {
+export async function findWorkdayPasswordResetLink(
+  profileEmail: string,
+  afterSeconds?: number
+): Promise<string | null> {
   const client = await getAuthorizedClient();
   if (!client) throw new Error("Gmail not connected — connect in Admin → Gmail");
 
   const gmail = google.gmail({ version: "v1", auth: client });
-  const q = buildWorkdayPasswordResetQuery(profileEmail);
+  const q = buildWorkdayPasswordResetQuery(profileEmail, afterSeconds);
   const list = await gmail.users.messages.list({
     userId: "me",
     maxResults: 10,
