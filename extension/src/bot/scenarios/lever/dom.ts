@@ -360,6 +360,8 @@ function isSkippableQuestion(question: Element): boolean {
   if (question.closest("#eeo-section")) return true;
   if (question.closest('[id^="countrySurvey"]')) return true;
   if (question.querySelector(".candidate-location")) return true;
+  if (question.getAttribute("data-qa") === "structured-contact-location-question") return true;
+  if (question.querySelector(".location-input")) return true;
   return false;
 }
 
@@ -427,11 +429,11 @@ export function attachFileToQuestion(
   }
 }
 
-/** Required custom questions in posting cards (not profile or EEO). */
+/** Required custom/posting questions (not profile, EEO, resume, or location). */
 export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
   const questions: CustomQuestion[] = [];
 
-  form.querySelectorAll(".application-question.custom-question").forEach((question) => {
+  form.querySelectorAll(".application-question").forEach((question) => {
     if (isSkippableQuestion(question)) return;
     if (!isRequiredQuestion(question)) return;
 
