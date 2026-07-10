@@ -8,6 +8,7 @@ import {
   extractQuickApplyQuestionFields,
   fillQuickApplyForm,
   fillQuickApplyQuestions,
+  fillConsentCheckboxes,
   hasSubmitApplicationButton,
   quickApplyFormValid,
   quickApplyResumeUploaded,
@@ -25,6 +26,7 @@ export class JobdivaQuickApplyScene implements BotSceneHandler {
     if (!config) throw new Error("Bot config missing");
 
     fillQuickApplyForm(config.profileDetail);
+    fillConsentCheckboxes();
 
     let answers = { ...loadPageAnswers() };
     const questionFields = extractQuickApplyQuestionFields();

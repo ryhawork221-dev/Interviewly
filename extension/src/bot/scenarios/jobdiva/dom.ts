@@ -165,6 +165,36 @@ function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value: strin
   el.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+function isConsentCheckboxLabel(text: string): boolean {
+  return /^i consent/i.test(text.replace(/\s+/g, " ").trim());
+}
+
+function consentCheckboxes(root: ParentNode): HTMLInputElement[] {
+  const result: HTMLInputElement[] = [];
+  for (const wrapper of root.querySelectorAll("label.jd-checkbox")) {
+    const text = (wrapper.textContent ?? "").replace(/\s+/g, " ").trim();
+    if (!isConsentCheckboxLabel(text)) continue;
+    const input = wrapper.querySelector<HTMLInputElement>("input[type='checkbox']");
+    if (input) result.push(input);
+  }
+  return result;
+}
+
+function consentCheckboxesValid(root: ParentNode): boolean {
+  const boxes = consentCheckboxes(root);
+  if (boxes.length === 0) return true;
+  return boxes.every((cb) => cb.checked);
+}
+
+/** Required consent / privacy checkboxes in the quick apply modal. */
+export function fillConsentCheckboxes(): void {
+  const root = quickApplyRoot();
+  if (!root) return;
+  for (const checkbox of consentCheckboxes(root)) {
+    if (!checkbox.checked) checkbox.click();
+  }
+}
+
 export function fillQuickApplyForm(profile: BotProfileDetail): void {
   const root = quickApplyRoot();
   if (!root) return;
@@ -309,6 +339,7 @@ export function quickApplyFormValid(): boolean {
     fieldHasValue("Last Name", root) &&
     fieldHasValue("Email", root) &&
     requiredFieldsValid(root) &&
+    consentCheckboxesValid(root) &&
     quickApplyResumeUploaded()
   );
 }

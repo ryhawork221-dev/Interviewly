@@ -135,11 +135,11 @@ async function fillTodayDate(): Promise<boolean> {
 
   if (dateSignedOnFilled()) return true;
 
-  if (fixWorkdayDateWrapperIfNeeded(dateWrapper)) return true;
+  if (await fixWorkdayDateWrapperIfNeeded(dateWrapper)) return true;
 
   const now = new Date();
   console.log(LOG_PREFIX, "filling date via spinbuttons");
-  if (fillWorkdayDateWrapper(dateWrapper, now)) return true;
+  if (await fillWorkdayDateWrapper(dateWrapper, now)) return true;
 
   await sleep(200);
   commitWorkdayDateWrapper(dateWrapper);
@@ -149,10 +149,10 @@ async function fillTodayDate(): Promise<boolean> {
   if (await fillTodayDateViaCalendar(dateWrapper)) {
     commitWorkdayDateWrapper(dateWrapper);
     if (dateSignedOnFilled()) return true;
-    fixWorkdayDateWrapperIfNeeded(dateWrapper);
+    await fixWorkdayDateWrapperIfNeeded(dateWrapper);
   }
 
-  fillWorkdayDateWrapper(dateWrapper, now);
+  await fillWorkdayDateWrapper(dateWrapper, now);
   return dateSignedOnFilled();
 }
 

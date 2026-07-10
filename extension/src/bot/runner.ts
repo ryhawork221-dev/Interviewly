@@ -1,7 +1,7 @@
 import {
   reportDone,
 } from "./contentRequests";
-import { isQAError } from "./answers";
+import { isWithheldError, WithheldError } from "./errors";
 import {
   clearStop,
   clearTerminalReported,
@@ -31,7 +31,7 @@ export function maybeResumeBotApply(): void {
   void startBotRunner();
 }
 
-const STUCK_UNKNOWN_ERROR = `Stuck on scene "${DEFAULT_SCENES.unknown}"`;
+const getStuckMessage = (scene: Scene) => `Stuck on scene "${scene}"`;
 
 export async function startBotRunner(): Promise<void> {
   const config = loadPageConfig();
@@ -45,7 +45,7 @@ export async function startBotRunner(): Promise<void> {
     await runLoop(config);
   } catch (e) {
     const message = e instanceof Error ? e.message : "Bot apply failed";
-    if (message === STUCK_UNKNOWN_ERROR || isQAError(e)) {
+    if (isWithheldError(e)) {
       await reportDone(config.applicationId, "withheld");
     } else {
       await reportDone(config.applicationId, "error", message);
@@ -96,7 +96,7 @@ async function runLoop(config: BotStartConfig): Promise<void> {
         maxWaitMs
       );
       retry = scene === previousScene ? retry + 1 : 0;
-      if (retry > MAX_SCENE_RETRY) throw new Error(`Stuck on scene "${scene}"`);
+      if (retry > MAX_SCENE_RETRY) throw new Error(getStuckMessage(scene));
       continue;
     }
 
@@ -109,7 +109,7 @@ async function runLoop(config: BotStartConfig): Promise<void> {
     const current = scenario?.detectScene() ?? DEFAULT_SCENES.unknown;
     if (current === scene) {
       retry++;
-      if (retry > MAX_SCENE_RETRY) throw new Error(STUCK_UNKNOWN_ERROR);
+      if (retry > MAX_SCENE_RETRY) throw new WithheldError(getStuckMessage(DEFAULT_SCENES.unknown));
     } else {
       scene = current;
       retry = 0;

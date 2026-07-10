@@ -679,6 +679,34 @@ export function clickApplicationFormTab(): boolean {
 
 // --- form correction alert -----------------------------------------------
 
+/** Post-submit failure (e.g. spam flag) — "We couldn't submit your application". */
+export function hasApplicationSubmissionFailure(): boolean {
+  for (const alert of document.querySelectorAll(
+    '.ashby-application-form-failure-container[role="alert"]'
+  )) {
+    const heading = alert.querySelector("h2");
+    if (/couldn't submit your application/i.test(heading?.textContent ?? "")) return true;
+    const text = (alert.textContent ?? "").replace(/\s+/g, " ");
+    if (/flagged as possible spam/i.test(text)) return true;
+  }
+  return false;
+}
+
+/** Submission reload attempt count from `?retry=` (0 when absent). */
+export function getAshbyRetryCount(): number {
+  const raw = new URLSearchParams(location.search).get("retry");
+  if (!raw) return 0;
+  const n = parseInt(raw, 10);
+  return Number.isFinite(n) && n >= 0 ? n : 0;
+}
+
+/** Navigate to the same page with an updated `retry` query param. */
+export function reloadWithAshbyRetry(nextRetry: number): void {
+  const url = new URL(location.href);
+  url.searchParams.set("retry", String(nextRetry));
+  location.href = url.toString();
+}
+
 /** Ashby validation banner shown when required fields are missing. */
 export function hasFormCorrectionAlert(): boolean {
   for (const alert of document.querySelectorAll('#form [role="alert"]')) {

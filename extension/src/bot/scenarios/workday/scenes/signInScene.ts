@@ -32,7 +32,7 @@ export class WorkdaySignInScene implements BotSceneHandler {
     if (!isWorkdayAccountCreated()) {
       console.log("[bot] workday signIn make — account not created, switching to create account");
       if (hasCreateAccountForm()) return;
-      clickAutomationButton("createAccountLink");
+      await clickAutomationButton("createAccountLink");
       await sleep(500);
       return;
     }

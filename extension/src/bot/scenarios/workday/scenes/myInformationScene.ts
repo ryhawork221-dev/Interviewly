@@ -33,7 +33,7 @@ export class WorkdayMyInformationScene implements BotSceneHandler {
 
   async next(): Promise<void> {
     console.log("[bot] workday myInformation next — clicking Save and Continue");
-    if (!clickAutomationButton("pageFooterNextButton")) {
+    if (!(await clickAutomationButton("pageFooterNextButton"))) {
       throw new Error("Workday Save and Continue button not found");
     }
   }

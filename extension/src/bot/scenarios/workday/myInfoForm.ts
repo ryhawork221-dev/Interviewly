@@ -23,6 +23,7 @@ const PREVIOUS_WORKER_NAME = "candidateIsPreviousWorker";
 const COUNTRY_BUTTON_ID = "country--country";
 const STATE_BUTTON_ID = "address--countryRegion";
 const COUNTY_INPUT_ID = "address--regionSubdivision1";
+const EMAIL_INPUT_ID = "emailAddress--emailAddress";
 const PHONE_TYPE_BUTTON_ID = "phoneNumber--phoneType";
 const PHONE_CODE_INPUT_ID = "phoneNumber--countryPhoneCode";
 
@@ -166,6 +167,7 @@ export async function fillMyInformationForm(profile: BotProfileDetail): Promise<
 
   if (profile.firstName?.trim()) fillInputById("name--legalName--firstName", profile.firstName.trim());
   if (profile.lastName?.trim()) fillInputById("name--legalName--lastName", profile.lastName.trim());
+  if (profile.email?.trim()) fillInputById(EMAIL_INPUT_ID, profile.email.trim());
   if (profile.addressLine1?.trim()) fillInputById("address--addressLine1", profile.addressLine1.trim());
   if (profile.city?.trim()) fillInputById("address--city", profile.city.trim());
 
@@ -239,6 +241,9 @@ export function myInformationFormValid(): boolean {
   }
   if (fieldExists("name--legalName--lastName")) {
     checks.lastName = inputByIdHasValue("name--legalName--lastName");
+  }
+  if (fieldExists(EMAIL_INPUT_ID)) {
+    checks.email = inputByIdHasValue(EMAIL_INPUT_ID);
   }
   if (fieldExists("address--addressLine1")) {
     checks.addressLine1 = inputByIdHasValue("address--addressLine1");

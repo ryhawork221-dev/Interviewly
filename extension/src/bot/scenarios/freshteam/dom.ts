@@ -1,6 +1,6 @@
 // Freshteam careers site DOM helpers.
 
-import { buildProfileValuesById, isProfileFieldId } from "./profileMap";
+import { buildProfileValuesById, isPhoneFieldId, isProfileFieldId, normalizePhoneNumber } from "./profileMap";
 import type { BotProfileDetail } from "../../types";
 
 export function bodyText(): string {
@@ -126,7 +126,8 @@ export function fillTextInput(group: Element, value: string): boolean {
   const el = textInput(group);
   if (!el) return false;
   if ((el.value ?? "").trim().length > 0) return true;
-  setNativeValue(el, value);
+  const normalized = isPhoneFieldId(el.id) ? normalizePhoneNumber(value) : value;
+  setNativeValue(el, normalized);
   return (el.value ?? "").trim().length > 0;
 }
 

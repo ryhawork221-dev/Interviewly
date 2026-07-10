@@ -20,7 +20,7 @@ export class WorkdaySignInSocialScene implements BotSceneHandler {
 
   async next(): Promise<void> {
     console.log("[bot] workday signInSocial next — clicking Sign in with email");
-    if (!clickAutomationButton("SignInWithEmailButton")) {
+    if (!(await clickAutomationButton("SignInWithEmailButton"))) {
       throw new Error("Sign in with email button not found");
     }
   }

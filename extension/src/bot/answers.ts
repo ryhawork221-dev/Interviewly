@@ -1,4 +1,5 @@
 import type { BotFormField } from "./types";
+import { WithheldError } from "./errors";
 
 /** Master prompt returns a ```json code block: { "answers": { field_id: value } }. */
 export function parseBatchAnswers(raw: string): Record<string, string | string[]> {
@@ -57,17 +58,6 @@ function isAnswerEmpty(value: string | string[] | null | undefined): boolean {
   return String(value).trim().length === 0;
 }
 
-export class EmptyQuestionAnswersError extends Error {
-  constructor(emptyLabels: string[]) {
-    super(`ChatGPT returned empty answers for: ${emptyLabels.join(", ")}`);
-    this.name = "EmptyQuestionAnswersError";
-  }
-}
-
-export function isQAError(error: unknown): boolean {
-  return error instanceof EmptyQuestionAnswersError;
-}
-
 /** Throw when ChatGPT did not return a non-empty answer for every requested question. */
 export function assertQuestionAnswers(
   fields: BotFormField[],
@@ -77,5 +67,5 @@ export function assertQuestionAnswers(
     .filter((field) => isAnswerEmpty(answers[field.id]))
     .map((field) => field.label || field.id);
   if (empty.length === 0) return;
-  throw new EmptyQuestionAnswersError(empty);
+  throw new WithheldError(`ChatGPT returned empty answers for: ${empty.join(", ")}`);
 }

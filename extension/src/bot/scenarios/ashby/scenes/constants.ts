@@ -2,4 +2,5 @@
 export const ASHBY_SCENES = {
   overview: "overview",
   form: "form",
+  failed: "failed",
 } as const;

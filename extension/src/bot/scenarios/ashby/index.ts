@@ -2,6 +2,7 @@ import type { Scene } from "../../types";
 import { BotScenario, runScene } from "../base";
 import { detectScene } from "./scenes";
 import { ASHBY_SCENES } from "./scenes/constants";
+import { ashbyFailedScene } from "./scenes/failedScene";
 import { ashbyFormScene } from "./scenes/formScene";
 import { ashbyOverviewScene } from "./scenes/overviewScene";
 
@@ -26,6 +27,9 @@ export class AshbyScenario extends BotScenario {
         break;
       case ASHBY_SCENES.form:
         await runScene(ashbyFormScene);
+        break;
+      case ASHBY_SCENES.failed:
+        await runScene(ashbyFailedScene);
         break;
     }
   }

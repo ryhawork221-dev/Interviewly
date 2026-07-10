@@ -34,7 +34,7 @@ export class WorkdayUploadResumeScene implements BotSceneHandler {
 
   async next(): Promise<void> {
     console.log("[bot] workday uploadResume next — clicking Continue");
-    if (!clickAutomationButton("pageFooterNextButton")) {
+    if (!(await clickAutomationButton("pageFooterNextButton"))) {
       throw new Error("Workday Continue button not found");
     }
   }

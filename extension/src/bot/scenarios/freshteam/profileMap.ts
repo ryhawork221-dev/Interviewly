@@ -9,6 +9,19 @@ const PROFILE_FIELD_IDS: Record<string, keyof BotProfileDetail> = {
   "applicant_lead_attributes[profile_links][][url]": "linkedin",
 };
 
+export const FRESHTEAM_PHONE_FIELD_ID = "applicant_lead_attributes[phone]";
+
+/** Digits only (e.g. 3128009515). Strips formatting like (312) 800-9515. */
+export function normalizePhoneNumber(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  if (digits.length === 11 && digits.startsWith("1")) return digits.slice(1);
+  return digits;
+}
+
+export function isPhoneFieldId(id: string): boolean {
+  return id === FRESHTEAM_PHONE_FIELD_ID;
+}
+
 export function isProfileFieldId(id: string): boolean {
   return id in PROFILE_FIELD_IDS;
 }
@@ -17,8 +30,9 @@ export function isProfileFieldId(id: string): boolean {
 export function buildProfileValuesById(profile: BotProfileDetail): Record<string, string> {
   const values: Record<string, string> = {};
   for (const [id, key] of Object.entries(PROFILE_FIELD_IDS)) {
-    const value = (profile[key] ?? "").toString().trim();
-    if (value) values[id] = value;
+    const raw = (profile[key] ?? "").toString().trim();
+    if (!raw) continue;
+    values[id] = key === "phone" ? normalizePhoneNumber(raw) : raw;
   }
   return values;
 }

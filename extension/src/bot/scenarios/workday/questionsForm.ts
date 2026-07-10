@@ -444,7 +444,7 @@ async function fillDateViaCalendar(wrapperId: string): Promise<boolean> {
   return dateFieldFilled(wrapperId);
 }
 
-function fillDateAnswer(wrapperId: string, answer: string, label = ""): boolean {
+async function fillDateAnswer(wrapperId: string, answer: string, label = ""): Promise<boolean> {
   const wrapper = document.getElementById(wrapperId);
   if (!wrapper) return false;
 
@@ -479,7 +479,7 @@ async function fillDateAnswerWithFallback(
   answer: string,
   label = ""
 ): Promise<boolean> {
-  if (fillDateAnswer(wrapperId, answer, label)) return true;
+  if (await fillDateAnswer(wrapperId, answer, label)) return true;
   const wrapper = document.getElementById(wrapperId);
   if (wrapper && isMonthYearDateWrapper(wrapper)) return false;
   return fillDateViaCalendar(wrapperId);

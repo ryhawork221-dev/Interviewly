@@ -28,6 +28,51 @@ export function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value
   el.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+const TYPE_CHAR_DELAY_MS = 45;
+
+function commitInputValue(input: HTMLInputElement, value: string): void {
+  const proto = inputProto(input);
+  const instanceSetter = Object.getOwnPropertyDescriptor(input, "value")?.set;
+  const protoSetter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+  const setter =
+    instanceSetter !== protoSetter && protoSetter ? protoSetter : instanceSetter ?? protoSetter;
+  setter?.call(input, value);
+}
+
+/** Type into an input character-by-character (keyboard/input events, not paste). */
+export async function typingText(input: HTMLInputElement, text: string): Promise<void> {
+  input.focus();
+  input.click();
+  input.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+
+  commitInputValue(input, "");
+  input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+  await sleep(40);
+
+  let built = "";
+  for (const char of text) {
+    built += char;
+    commitInputValue(input, built);
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: char, bubbles: true, cancelable: true })
+    );
+    input.dispatchEvent(
+      new InputEvent("input", {
+        bubbles: true,
+        cancelable: true,
+        inputType: "insertText",
+        data: char,
+      })
+    );
+    input.dispatchEvent(
+      new KeyboardEvent("keyup", { key: char, bubbles: true, cancelable: true })
+    );
+    await sleep(TYPE_CHAR_DELAY_MS);
+  }
+
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
 /** Focus/blur cycle so Workday commits the value attribute used on submit. */
 export function commitWorkdayInput(el: HTMLInputElement | HTMLTextAreaElement): void {
   const value = el.value;
@@ -141,7 +186,7 @@ function readDateFromWrapper(wrapper: Element): Date | null {
 }
 
 /** Nudge spinbuttons to another date and back so Workday clears stale error state. */
-export function resyncWorkdayDateWrapper(wrapper: Element): boolean {
+export async function resyncWorkdayDateWrapper(wrapper: Element): Promise<boolean> {
   const target = readDateFromWrapper(wrapper);
   if (!target) return false;
 
@@ -152,13 +197,13 @@ export function resyncWorkdayDateWrapper(wrapper: Element): boolean {
     nudge.setDate(nudge.getDate() - 1);
   }
 
-  fillWorkdayDateWrapper(wrapper, nudge);
-  fillWorkdayDateWrapper(wrapper, target);
+  await fillWorkdayDateWrapper(wrapper, nudge);
+  await fillWorkdayDateWrapper(wrapper, target);
   return dateWrapperIsValid(wrapper);
 }
 
 /** Commit or nudge-resync when spinbuttons show values but Workday still reports invalid. */
-export function fixWorkdayDateWrapperIfNeeded(wrapper: Element | null): boolean {
+export async function fixWorkdayDateWrapperIfNeeded(wrapper: Element | null): Promise<boolean> {
   if (!wrapper) return false;
   if (dateWrapperIsValid(wrapper)) return true;
   if (!dateWrapperHasValue(wrapper)) return false;
@@ -169,13 +214,11 @@ export function fixWorkdayDateWrapperIfNeeded(wrapper: Element | null): boolean 
   return resyncWorkdayDateWrapper(wrapper);
 }
 
-function fillDateSpinbutton(input: HTMLInputElement, value: string): void {
+async function fillDateSpinbutton(input: HTMLInputElement, value: string): Promise<void> {
   const section = input.closest('[id*="dateSection"]');
   if (section instanceof HTMLElement) section.click();
 
-  input.focus();
-  input.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
-  setNativeValue(input, value);
+  await typingText(input, value);
 
   const num = parseInt(value, 10);
   if (!isNaN(num)) {
@@ -212,7 +255,7 @@ function commitWorkdayDateSpinbutton(el: HTMLInputElement): void {
 }
 
 /** Fill month/day/year spinbuttons and sync Workday's hidden date value. */
-export function fillWorkdayDateWrapper(wrapper: Element, date: Date): boolean {
+export async function fillWorkdayDateWrapper(wrapper: Element, date: Date): Promise<boolean> {
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 
   const monthInput = wrapper.querySelector<HTMLInputElement>(
@@ -225,9 +268,9 @@ export function fillWorkdayDateWrapper(wrapper: Element, date: Date): boolean {
     '[data-automation-id="dateSectionYear-input"]'
   );
 
-  if (monthInput) fillDateSpinbutton(monthInput, String(date.getMonth() + 1));
-  if (dayInput) fillDateSpinbutton(dayInput, String(date.getDate()));
-  if (yearInput) fillDateSpinbutton(yearInput, String(date.getFullYear()));
+  if (monthInput) await fillDateSpinbutton(monthInput, String(date.getMonth() + 1));
+  if (dayInput) await fillDateSpinbutton(dayInput, String(date.getDate()));
+  if (yearInput) await fillDateSpinbutton(yearInput, String(date.getFullYear()));
 
   syncHiddenDateValue(wrapper, date);
   commitWorkdayDateWrapper(wrapper);
@@ -311,13 +354,13 @@ export function hasVisibleApplyFlowPage(automationId: string): boolean {
 }
 
 /** Re-commit inputs whose property value is not reflected in Workday form state. */
-export function commitUncommittedInputs(root?: ParentNode): number {
+export async function commitUncommittedInputs(root?: ParentNode): Promise<number> {
   const scope = root ?? getApplyFlowPageRoot() ?? document;
   let count = 0;
 
   for (const wrapper of scope.querySelectorAll('[data-automation-id="dateInputWrapper"]')) {
     if (!dateWrapperNeedsCommit(wrapper)) continue;
-    if (fixWorkdayDateWrapperIfNeeded(wrapper)) count++;
+    if (await fixWorkdayDateWrapperIfNeeded(wrapper)) count++;
   }
 
   for (const el of scope.querySelectorAll("input, textarea")) {
@@ -421,9 +464,9 @@ export function inputCheckboxChecked(id: string): boolean {
   return el instanceof HTMLInputElement && el.type === "checkbox" && el.checked;
 }
 
-export function clickAutomationButton(id: string): boolean {
+export async function clickAutomationButton(id: string): Promise<boolean> {
   if (id === "pageFooterNextButton") {
-    commitUncommittedInputs();
+    await commitUncommittedInputs();
   }
   const btn = document.querySelector<HTMLButtonElement>(`button[data-automation-id="${id}"]`);
   if (btn) {
@@ -578,7 +621,7 @@ function clickAtCoordinates(x: number, y: number): void {
 
 /** Click dismiss/close buttons inside Workday error banners; blur focus at (0,0) between clicks. */
 export async function dismissWorkdayErrorHeadings(): Promise<number> {
-  commitUncommittedInputs();
+  await commitUncommittedInputs();
   let clicked = 0;
   for (;;) {
     const btn = document.querySelector<HTMLButtonElement>(

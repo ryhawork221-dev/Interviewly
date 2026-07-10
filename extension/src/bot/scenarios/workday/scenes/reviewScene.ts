@@ -25,7 +25,7 @@ export class WorkdayReviewScene implements BotSceneHandler {
 
   async next(): Promise<void> {
     console.log("[bot] workday review next — clicking Submit");
-    if (!clickAutomationButton("pageFooterNextButton")) {
+    if (!(await clickAutomationButton("pageFooterNextButton"))) {
       throw new Error("Workday Submit button not found");
     }
   }
