@@ -2,6 +2,10 @@
 
 const SELECTORS = {
   input: [
+    "div#prompt-textarea.ProseMirror",
+    "#prompt-textarea[contenteditable='true']",
+    ".ProseMirror[contenteditable='true'][role='textbox']",
+    "[contenteditable='true'][role='textbox'][aria-label*='ChatGPT']",
     "textarea#prompt-textarea",
     "textarea[data-id='root']",
     "[contenteditable='true'][data-placeholder]",
@@ -10,6 +14,7 @@ const SELECTORS = {
   sendBtn: [
     "#composer-submit-button",
     "button[data-testid='send-button']",
+    "button.composer-submit-btn",
     "button[aria-label='Send prompt']",
     "button[aria-label='Send message']",
   ],
@@ -32,6 +37,28 @@ function getFirstElement<T extends Element>(selectors: string[]): T | null {
   return null;
 }
 
+function isVisiblePromptInput(el: HTMLElement): boolean {
+  if (el instanceof HTMLTextAreaElement && el.classList.contains("wcDTda_fallbackTextarea")) {
+    return false;
+  }
+  const style = getComputedStyle(el);
+  return style.display !== "none" && style.visibility !== "hidden";
+}
+
+function getPromptInput(): HTMLElement | null {
+  for (const selector of SELECTORS.input) {
+    const el = document.querySelector(selector);
+    if (el instanceof HTMLElement && isVisiblePromptInput(el)) return el;
+  }
+  return null;
+}
+
+function isSubmitEnabled(btn: HTMLButtonElement): boolean {
+  if (btn.disabled) return false;
+  if (btn.getAttribute("aria-disabled") === "true") return false;
+  return true;
+}
+
 export function isChatGptPage(): boolean {
   return (
     /(^|\.)chatgpt\.com$/i.test(location.hostname) ||
@@ -52,7 +79,7 @@ async function waitUntil(
 }
 
 function dispatchInputEvents(el: HTMLElement): void {
-  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
   el.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
@@ -113,7 +140,7 @@ function setContentEditablePrompt(root: HTMLElement, prompt: string): void {
 }
 
 function setPromptValue(prompt: string): boolean {
-  const inputEl = getFirstElement<HTMLElement>(SELECTORS.input);
+  const inputEl = getPromptInput();
   if (!inputEl) return false;
 
   if (inputEl instanceof HTMLTextAreaElement) {
@@ -122,6 +149,7 @@ function setPromptValue(prompt: string): boolean {
       "value"
     )?.set;
     nativeInputValueSetter?.call(inputEl, prompt);
+    inputEl.focus();
     dispatchInputEvents(inputEl);
     return true;
   }
@@ -129,24 +157,25 @@ function setPromptValue(prompt: string): boolean {
   const editableRoot = getContentEditableRoot(inputEl);
   if (editableRoot) {
     setContentEditablePrompt(editableRoot, prompt);
-    return true;
+    return (editableRoot.textContent ?? "").trim().length > 0;
   }
 
   inputEl.textContent = prompt;
+  inputEl.focus();
   dispatchInputEvents(inputEl);
   return true;
 }
 
 function clickSendPrompt(): boolean {
   const btn = getFirstElement<HTMLButtonElement>(SELECTORS.sendBtn);
-  if (!btn || btn.disabled) return false;
+  if (!btn || !isSubmitEnabled(btn)) return false;
   btn.click();
   return true;
 }
 
 function isSendButtonAvailable(): boolean {
   const btn = getFirstElement<HTMLButtonElement>(SELECTORS.sendBtn);
-  return Boolean(btn && !btn.disabled);
+  return Boolean(btn && isSubmitEnabled(btn));
 }
 
 async function waitForSendButton({
@@ -209,7 +238,7 @@ export async function createNewChat(
   );
 
   await sleep(delayMsAfterCreate);
-  await waitUntil(() => Boolean(getFirstElement(SELECTORS.input)), { timeoutMs, intervalMs: 250 });
+  await waitUntil(() => Boolean(getPromptInput()), { timeoutMs, intervalMs: 250 });
 
   if (initialPrompt?.trim()) {
     const promptSet = setPromptValue(initialPrompt.trim());
@@ -235,7 +264,7 @@ export async function submitPromptAndGetResult(
   delayMsBeforePoll = 2000,
   delayMsAfterDone = 1200
 ): Promise<{ code: string; text: string }> {
-  const hasInput = await waitUntil(() => Boolean(getFirstElement(SELECTORS.input)), {
+  const hasInput = await waitUntil(() => Boolean(getPromptInput()), {
     timeoutMs,
     intervalMs: 250,
   });
