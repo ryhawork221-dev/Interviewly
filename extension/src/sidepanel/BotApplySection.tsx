@@ -240,21 +240,6 @@ export default function BotApplySection() {
     setStatus("Loading profile detail…");
     const profileDetail = await gqlProfileDetail(next.profileId);
 
-    setStatus("Exporting resume to data/application/bot/resume.pdf…");
-    const exportRes = await fetchWithAuth("/api/file/export", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        applicationIds: [next.applicationId],
-        filenames: ["resume.pdf"],
-        bot: true,
-      }),
-    });
-    const exportData = (await exportRes.json()) as { success?: boolean; error?: string };
-    if (!exportRes.ok || !exportData.success) {
-      throw new Error(exportData.error ?? "Resume export failed");
-    }
-
     setStatus("Downloading resume PDF…");
     const resume = await fetchResumeBlob(next.applicationId, next.templateId);
 
