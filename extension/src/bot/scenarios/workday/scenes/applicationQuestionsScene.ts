@@ -2,7 +2,7 @@ import { assertQuestionAnswers } from "../../../answers";
 import { requestAnswers } from "../../../contentRequests";
 import { loadPageAnswers, loadPageConfig } from "../../../pageSession";
 import type { BotSceneHandler } from "../../base";
-import { clickAutomationButton, dismissWorkdayErrorHeadings } from "../dom";
+import { clickAutomationButton } from "../dom";
 import {
   extractQuestionsForm,
   fillQuestionsForm,
@@ -43,7 +43,6 @@ export class WorkdayApplicationQuestionsScene implements BotSceneHandler {
   }
 
   async validate(): Promise<boolean> {
-    await dismissWorkdayErrorHeadings();
     const { valid, missing } = await validateQuestionsForm();
     if (!valid) console.log("[bot] workday applicationQuestions validate — missing", missing);
     return valid;

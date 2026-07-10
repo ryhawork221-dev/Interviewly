@@ -1,6 +1,6 @@
 import { loadPageConfig, loadPageResume } from "../../../pageSession";
 import type { BotSceneHandler } from "../../base";
-import { clickAutomationButton, dismissWorkdayErrorHeadings } from "../dom";
+import { clickAutomationButton } from "../dom";
 import {
   hasMyExperiencePage,
   myExperienceFormValid,
@@ -37,7 +37,6 @@ export class WorkdayMyExperienceScene implements BotSceneHandler {
       console.log("[bot] workday myExperience validate — page not visible yet");
       return false;
     }
-    await dismissWorkdayErrorHeadings();
     const valid = await myExperienceFormValid();
     console.log("[bot] workday myExperience validate", { valid });
     return valid;

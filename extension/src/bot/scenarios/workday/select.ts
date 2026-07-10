@@ -1,4 +1,4 @@
-import { setNativeValue, sleep } from "./dom";
+import { setNativeValue, sleep, typingText } from "./dom";
 
 const MENU_POLL_MS = 100;
 const MENU_TIMEOUT_MS = 8000;
@@ -379,6 +379,90 @@ function multiselectSearchEnabled(container: Element): boolean {
   const input = container.querySelector("input");
   if (input instanceof HTMLInputElement && input.readOnly) return false;
   return true;
+}
+
+async function dispatchEnterKey(input: HTMLInputElement): Promise<void> {
+  input.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true })
+  );
+  input.dispatchEvent(
+    new KeyboardEvent("keyup", { key: "Enter", code: "Enter", bubbles: true, cancelable: true })
+  );
+  await sleep(600);
+}
+
+export async function pickFirstFromAssociatedMenu(
+  widgetId: string,
+  ctx?: SelectLogContext
+): Promise<boolean> {
+  const logCtx = { ...ctx, widgetId };
+  const menu = await waitForAssociatedMenu(widgetId, logCtx);
+  if (!menu) {
+    logSelect("pickFirstFromAssociatedMenu — fail: menu not found", logCtx);
+    return false;
+  }
+
+  const elements = getMenuOptionElements(menu);
+  if (elements.length === 0) {
+    logSelect("pickFirstFromAssociatedMenu — fail: no options", logCtx);
+    return false;
+  }
+
+  const el = elements[0];
+  const clicked = optionText(el);
+  logSelect("pickFirstFromAssociatedMenu — clicking first option", logCtx, {
+    clicked,
+    optionCount: elements.length,
+  });
+  el.click();
+  await sleep(400);
+  return true;
+}
+
+/** Type a search query, press Enter, then pick the first lazy-loaded result. */
+export async function fillSearchableMultiselect(
+  inputId: string,
+  searchText: string,
+  ctx?: SelectLogContext
+): Promise<boolean> {
+  const logCtx = { ...ctx, inputId };
+  const query = searchText.trim();
+  if (!query) {
+    logSelect("fillSearchableMultiselect — fail: empty query", logCtx);
+    return false;
+  }
+
+  if (multiselectSelectedLabels(inputId).length > 0) {
+    logSelect("fillSearchableMultiselect — skip: already selected", logCtx);
+    return true;
+  }
+
+  const container = multiselectContainerForInput(inputId);
+  if (!container || !multiselectSearchEnabled(container)) {
+    logSelect("fillSearchableMultiselect — fail: search not enabled", logCtx);
+    return false;
+  }
+
+  const widgetId = await openMultiselect(inputId, logCtx);
+  if (!widgetId) return false;
+
+  const input = document.getElementById(inputId);
+  if (!(input instanceof HTMLInputElement)) {
+    logSelect("fillSearchableMultiselect — fail: input not found", logCtx);
+    return false;
+  }
+
+  input.focus();
+  input.click();
+
+  logSelect("fillSearchableMultiselect — typing search", logCtx, { query });
+  await typingText(input, query);
+  await sleep(300);
+  await dispatchEnterKey(input);
+
+  const picked = await pickFirstFromAssociatedMenu(widgetId, logCtx);
+  logSelect("fillSearchableMultiselect — done", logCtx, { picked });
+  return picked;
 }
 
 export async function openMultiselect(inputId: string, ctx?: SelectLogContext): Promise<string | null> {

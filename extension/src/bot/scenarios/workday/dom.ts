@@ -310,6 +310,21 @@ export function commitWorkdayDateWrapper(wrapper: Element): void {
   clickAtCoordinates(0, 0);
 }
 
+function clickAtCoordinates(x: number, y: number): void {
+  const target = document.elementFromPoint(x, y) ?? document.body;
+  const opts: MouseEventInit = {
+    bubbles: true,
+    cancelable: true,
+    view: window,
+    clientX: x,
+    clientY: y,
+    button: 0,
+  };
+  target.dispatchEvent(new MouseEvent("mousedown", opts));
+  target.dispatchEvent(new MouseEvent("mouseup", opts));
+  target.dispatchEvent(new MouseEvent("click", opts));
+}
+
 function isCommitCandidate(el: HTMLInputElement | HTMLTextAreaElement): boolean {
   if (el.disabled || el.readOnly) return false;
   if (el instanceof HTMLInputElement) {
@@ -433,6 +448,15 @@ export function multiselectHasValue(inputId: string): boolean {
   if (container.querySelector('[data-automation-id="selectedItem"]')) return true;
   const label = container.querySelector('[data-automation-id="promptSelectionLabel"]');
   return (label?.textContent ?? "").trim().length > 0;
+}
+
+export function isWorkdayMultiselectInput(inputId: string): boolean {
+  const input = document.getElementById(inputId);
+  return Boolean(
+    input?.closest(
+      '[data-automation-id="multiSelectContainer"], [data-automation-id="responsiveMonikerPrompt"]'
+    )
+  );
 }
 
 export function automationInputHasValue(id: string): boolean {
@@ -664,40 +688,4 @@ export function resumeUploadComplete(): boolean {
   if (document.querySelector('[data-automation-id="file-upload-successful"]')) return true;
   const name = document.querySelector('[data-automation-id="file-upload-item-name"]');
   return (name?.textContent ?? "").trim().length > 0;
-}
-
-const ERROR_HEADING_DISMISS_MS = 500;
-
-function clickAtCoordinates(x: number, y: number): void {
-  const target = document.elementFromPoint(x, y) ?? document.body;
-  const opts: MouseEventInit = {
-    bubbles: true,
-    cancelable: true,
-    view: window,
-    clientX: x,
-    clientY: y,
-    button: 0,
-  };
-  target.dispatchEvent(new MouseEvent("mousedown", opts));
-  target.dispatchEvent(new MouseEvent("mouseup", opts));
-  target.dispatchEvent(new MouseEvent("click", opts));
-}
-
-/** Click dismiss/close buttons inside Workday error banners; blur focus at (0,0) between clicks. */
-export async function dismissWorkdayErrorHeadings(): Promise<number> {
-  await commitUncommittedInputs();
-  let clicked = 0;
-  for (;;) {
-    const btn = document.querySelector<HTMLButtonElement>(
-      '[data-automation-id="errorHeading"] button'
-    );
-    if (!btn) break;
-    console.log("[bot] workday dismissErrorHeading — clicking button");
-    btn.click();
-    await sleep(ERROR_HEADING_DISMISS_MS);
-    clickAtCoordinates(0, 0);
-    await sleep(ERROR_HEADING_DISMISS_MS);
-    clicked++;
-  }
-  return clicked;
 }

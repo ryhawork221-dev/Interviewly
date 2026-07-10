@@ -1,5 +1,5 @@
 import type { BotSceneHandler } from "../../base";
-import { clickAutomationButton, dismissWorkdayErrorHeadings } from "../dom";
+import { clickAutomationButton } from "../dom";
 import {
   fillVoluntaryDisclosuresForm,
   hasVoluntaryDisclosuresPage,
@@ -20,7 +20,6 @@ export class WorkdayVoluntaryDisclosuresScene implements BotSceneHandler {
   }
 
   async validate(): Promise<boolean> {
-    await dismissWorkdayErrorHeadings();
     const valid = voluntaryDisclosuresFormValid();
     console.log("[bot] workday voluntaryDisclosures validate", { valid });
     return valid;

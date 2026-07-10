@@ -1,6 +1,6 @@
 import { loadPageConfig } from "../../../pageSession";
 import type { BotSceneHandler } from "../../base";
-import { clickAutomationButton, dismissWorkdayErrorHeadings } from "../dom";
+import { clickAutomationButton } from "../dom";
 import {
   fillSelfIdentifyForm,
   hasSelfIdentifyPage,
@@ -25,7 +25,6 @@ export class WorkdaySelfIdentifyScene implements BotSceneHandler {
   }
 
   async validate(): Promise<boolean> {
-    await dismissWorkdayErrorHeadings();
     const valid = selfIdentifyFormValid();
     console.log("[bot] workday selfIdentify validate", { valid });
     return valid;

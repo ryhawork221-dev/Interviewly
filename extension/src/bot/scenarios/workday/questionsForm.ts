@@ -6,6 +6,7 @@ import {
   fillWorkdayDateWrapper,
   inputByIdHasValue,
   isWorkdayElementVisible,
+  isWorkdayMultiselectInput,
   multiselectHasValue,
   radioGroupSelected,
   selectRadioByNameValue,
@@ -16,6 +17,7 @@ import {
   extractButtonListboxOptions,
   extractMultiselectOptions,
   fillButtonListbox,
+  fillSearchableMultiselect,
   openMultiselect,
   pickFromAssociatedMenu,
   type SelectLogContext,
@@ -116,9 +118,16 @@ function defaultMonthYearAnswer(label: string): { month: string; year: string } 
   return { month: String(start.getMonth() + 1), year: String(start.getFullYear()) };
 }
 
+function isEducationMultiselectField(fieldEl: Element): boolean {
+  const panel = fieldEl.closest('[role="group"][aria-labelledby$="-panel"]');
+  const panelLabel = panel?.getAttribute("aria-labelledby") ?? "";
+  return panelLabel.startsWith("Education-");
+}
+
 function multiselectSearchSeed(label: string): string {
   if (/field of study/i.test(label)) return "information";
   if (/school|university/i.test(label)) return "university";
+  if (/\bdegree\b/i.test(label)) return "bachelor";
   return "a";
 }
 
@@ -176,7 +185,9 @@ export function isQuestionFieldFilled(field: BotFormField): boolean {
     case "date":
       return dateFieldFilled(field.id);
     case "textarea":
+      return inputByIdHasValue(field.id);
     case "text":
+      if (isWorkdayMultiselectInput(field.id)) return multiselectHasValue(field.id);
       return inputByIdHasValue(field.id);
     default:
       return false;
@@ -230,6 +241,16 @@ export async function extractQuestionsForm(options: {
     );
     if (multiselectInput?.id) {
       if (onlyInvalid && multiselectHasValue(multiselectInput.id)) continue;
+      if (isEducationMultiselectField(fieldEl)) {
+        fields.push({
+          id: multiselectInput.id,
+          label,
+          type: "text",
+          required: true,
+          source: "question",
+        });
+        continue;
+      }
       let selectOptions: string[] | undefined;
       if (loadSelectOptions) {
         selectOptions = await extractMultiselectOptions(
@@ -352,13 +373,21 @@ async function fillMultiselectAnswer(
   const ctx: SelectLogContext = { field: label, inputId };
   const widgetId = await openMultiselect(inputId, ctx);
   if (!widgetId) return false;
-  const values = (Array.isArray(answer) ? answer : [answer]).map(String);
+  const values = (Array.isArray(answer) ? answer : [answer]).map(String).filter((v) => v.trim());
   for (const value of values) {
     if (!(await pickFromAssociatedMenu(widgetId, (options) => pickAnswerOption(options, value), false, ctx))) {
       return false;
     }
   }
   return multiselectHasValue(inputId);
+}
+
+async function fillTextAnswer(inputId: string, answer: string, label: string): Promise<void> {
+  if (isWorkdayMultiselectInput(inputId)) {
+    await fillSearchableMultiselect(inputId, answer, { field: label, inputId });
+    return;
+  }
+  fillInputById(inputId, answer);
 }
 
 function fillRadioAnswer(
@@ -553,8 +582,10 @@ export async function fillQuestionsForm(
         await fillDateAnswerWithFallback(field.id, answer, field.label);
         break;
       case "textarea":
-      case "text":
         fillInputById(field.id, answer);
+        break;
+      case "text":
+        await fillTextAnswer(field.id, answer, field.label);
         break;
     }
   }

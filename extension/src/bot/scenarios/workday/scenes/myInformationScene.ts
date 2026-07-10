@@ -1,6 +1,6 @@
 import { loadPageConfig } from "../../../pageSession";
 import type { BotSceneHandler } from "../../base";
-import { clickAutomationButton, dismissWorkdayErrorHeadings } from "../dom";
+import { clickAutomationButton } from "../dom";
 import { fillMyInformationForm, hasMyInformationPage, myInformationFormValid } from "../myInfoForm";
 
 const VALIDATE_DELAY_MS = 2000;
@@ -25,7 +25,6 @@ export class WorkdayMyInformationScene implements BotSceneHandler {
       console.log("[bot] workday myInformation validate — page not visible yet");
       return false;
     }
-    await dismissWorkdayErrorHeadings();
     const valid = myInformationFormValid();
     console.log("[bot] workday myInformation validate", { valid });
     return valid;
