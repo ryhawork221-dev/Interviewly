@@ -869,7 +869,7 @@ export async function updateApplicationStatus(
 ) {
   await runMutation(
     gql`
-      mutation UpdateApplicationStatus($id: ID!, $status: String, $bot: Boolean) {
+      mutation UpdateApplicationStatus($id: ID!, $status: ApplicationStatus, $bot: Boolean) {
         updateApplicationStatus(id: $id, status: $status, bot: $bot) {
           ok
         }

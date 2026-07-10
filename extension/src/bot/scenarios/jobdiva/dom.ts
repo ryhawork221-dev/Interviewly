@@ -6,6 +6,14 @@ function isProfileFieldLabel(labelText: string): boolean {
   return PROFILE_FIELD_LABELS.some((prefix) => labelText.startsWith(prefix));
 }
 
+function isResumeUploadLabel(labelText: string): boolean {
+  return labelText.startsWith("Upload Your Resume");
+}
+
+function normalizeChoice(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
 function buttonWithSpanText(text: string, root: ParentNode = document): HTMLButtonElement | null {
   for (const btn of root.querySelectorAll<HTMLButtonElement>("button")) {
     for (const span of btn.querySelectorAll("span")) {
@@ -82,6 +90,54 @@ function textInputForLabel(label: Element): HTMLInputElement | HTMLTextAreaEleme
   );
 }
 
+function selectControlForLabel(label: Element): Element | null {
+  const layout = label.closest(".jd-form-layout");
+  return layout?.querySelector(".dropdown.jd-form-select") ?? null;
+}
+
+function dropdownItemLabel(item: Element): string {
+  const clone = item.cloneNode(true) as Element;
+  clone.querySelectorAll("input").forEach((el) => el.remove());
+  return (clone.textContent ?? "").trim();
+}
+
+function extractSelectOptions(select: Element): string[] {
+  return Array.from(select.querySelectorAll(".dropdown-menu .dropdown-item"))
+    .map(dropdownItemLabel)
+    .filter(Boolean);
+}
+
+function selectHasValue(select: Element): boolean {
+  const display = select.querySelector("button.jd-form .text-truncate");
+  const text = (display?.textContent ?? "").trim();
+  if (text) return true;
+  return Array.from(
+    select.querySelectorAll<HTMLInputElement>('.dropdown-menu input[type="checkbox"]')
+  ).some((cb) => cb.checked);
+}
+
+function fillSelectControl(select: Element, value: string): boolean {
+  if (selectHasValue(select)) return true;
+
+  const wanted = normalizeChoice(value);
+  const items = Array.from(select.querySelectorAll(".dropdown-menu .dropdown-item"));
+  const match =
+    items.find((item) => normalizeChoice(dropdownItemLabel(item)) === wanted) ??
+    items.find((item) => normalizeChoice(dropdownItemLabel(item)).includes(wanted)) ??
+    items.find((item) => wanted.includes(normalizeChoice(dropdownItemLabel(item))));
+
+  if (!match) return false;
+
+  const checkbox = match.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  if (checkbox) {
+    if (!checkbox.checked) checkbox.click();
+    return checkbox.checked;
+  }
+
+  (match as HTMLElement).click();
+  return selectHasValue(select);
+}
+
 function inputForLabel(labelText: string, root: ParentNode): HTMLInputElement | null {
   for (const label of root.querySelectorAll("label.jd-label")) {
     const text = normalizedLabelText(label);
@@ -92,8 +148,12 @@ function inputForLabel(labelText: string, root: ParentNode): HTMLInputElement | 
   return null;
 }
 
-function fieldIsRequired(label: Element, input: HTMLInputElement | HTMLTextAreaElement): boolean {
-  return input.required || label.querySelector(".jd-text-red") !== null;
+function fieldIsRequired(
+  label: Element,
+  input: HTMLInputElement | HTMLTextAreaElement | null
+): boolean {
+  if (input) return input.required || label.querySelector(".jd-text-red") !== null;
+  return label.querySelector(".jd-text-red") !== null;
 }
 
 function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
@@ -133,10 +193,26 @@ export function extractQuickApplyQuestionFields(): BotFormField[] {
   const fields: BotFormField[] = [];
   for (const label of root.querySelectorAll("label.jd-label")) {
     const text = normalizedLabelText(label);
-    if (!text || isProfileFieldLabel(text)) continue;
+    if (!text || isProfileFieldLabel(text) || isResumeUploadLabel(text)) continue;
+    if (!fieldIsRequired(label, null)) continue;
+
+    const select = selectControlForLabel(label);
+    if (select) {
+      if (selectHasValue(select)) continue;
+      const options = extractSelectOptions(select);
+      fields.push({
+        id: text,
+        label: text,
+        type: "select",
+        required: true,
+        options: options.length ? options : undefined,
+        source: "question",
+      });
+      continue;
+    }
 
     const input = textInputForLabel(label);
-    if (!input || !fieldIsRequired(label, input)) continue;
+    if (!input) continue;
     if ((input.value ?? "").trim()) continue;
 
     fields.push({
@@ -162,6 +238,12 @@ export function fillQuickApplyQuestions(answers: Record<string, string | string[
     if (raw == null) continue;
     const value = (Array.isArray(raw) ? raw[0] : String(raw)).trim();
     if (!value) continue;
+
+    const select = selectControlForLabel(label);
+    if (select) {
+      if (!selectHasValue(select)) fillSelectControl(select, value);
+      continue;
+    }
 
     const input = textInputForLabel(label);
     if (!input || (input.value ?? "").trim()) continue;
@@ -200,10 +282,20 @@ function fieldHasValue(labelText: string, root: ParentNode): boolean {
   return (input?.value ?? "").trim().length > 0;
 }
 
-function requiredTextFieldsValid(root: ParentNode): boolean {
+function requiredFieldsValid(root: ParentNode): boolean {
   for (const label of root.querySelectorAll("label.jd-label")) {
+    const text = normalizedLabelText(label);
+    if (isResumeUploadLabel(text)) continue;
+    if (!fieldIsRequired(label, null)) continue;
+
+    const select = selectControlForLabel(label);
+    if (select) {
+      if (!selectHasValue(select)) return false;
+      continue;
+    }
+
     const input = textInputForLabel(label);
-    if (!input || !fieldIsRequired(label, input)) continue;
+    if (!input) continue;
     if (!(input.value ?? "").trim()) return false;
   }
   return true;
@@ -216,7 +308,7 @@ export function quickApplyFormValid(): boolean {
     fieldHasValue("First Name", root) &&
     fieldHasValue("Last Name", root) &&
     fieldHasValue("Email", root) &&
-    requiredTextFieldsValid(root) &&
+    requiredFieldsValid(root) &&
     quickApplyResumeUploaded()
   );
 }
