@@ -102,11 +102,25 @@ function normalizeJob(job: unknown) {
   };
 }
 
+function normalizeApplicationQuestion(item: unknown) {
+  const row = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+  return {
+    question: str(row.question),
+    answer: row.answer ?? null,
+    type: str(row.type) || "unknown",
+    required: row.required === true,
+  };
+}
+
 /** JSON-safe application for API clients (no embedded interview workflow). */
 export function serializeApplication(doc: WithId<Document>) {
   const raw = doc as Record<string, unknown>;
   const schedulingInterviewId =
     typeof raw.schedulingInterviewId === "string" ? raw.schedulingInterviewId : null;
+  const questions = Array.isArray(raw.questions)
+    ? raw.questions.map(normalizeApplicationQuestion)
+    : null;
+  const coverLetter = optionalStr(raw.coverLetter);
 
   return {
     _id: doc._id.toString(),
@@ -119,5 +133,7 @@ export function serializeApplication(doc: WithId<Document>) {
     bot: doc.bot === true,
     templateId: doc.templateId ? oidToString(doc.templateId) : null,
     schedulingInterviewId,
+    questions,
+    coverLetter,
   };
 }

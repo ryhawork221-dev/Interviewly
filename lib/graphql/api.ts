@@ -79,6 +79,13 @@ const APPLICATION_FIELDS = `
   bot
   templateId
   schedulingInterviewId
+  questions {
+    question
+    answer
+    type
+    required
+  }
+  coverLetter
 `;
 
 const APPLICATION_LIST_FIELDS = `
@@ -826,6 +833,13 @@ export async function loadApplication(id: string) {
   return data.application;
 }
 
+export interface ApplicationQuestionInput {
+  question: string;
+  answer?: string | string[] | null;
+  type: string;
+  required: boolean;
+}
+
 export interface ApplicationInput {
   company?: string;
   title?: string;
@@ -834,6 +848,9 @@ export interface ApplicationInput {
   aboutCompany?: string;
   profileId?: string;
   resume?: unknown;
+  status?: string;
+  questions?: ApplicationQuestionInput[];
+  coverLetter?: string;
 }
 
 export async function createApplication(input: ApplicationInput) {

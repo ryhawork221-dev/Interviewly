@@ -1,7 +1,8 @@
-import type { BotProfileDetail, BotResumeBlob, BotStartConfig } from "./types";
+import type { BotFormField, BotProfileDetail, BotResumeBlob, BotStartConfig } from "./types";
 
 const CONFIG_KEY = "botApply.config";
 const ANSWERS_KEY = "botApply.answers";
+const QUESTIONS_KEY = "botApply.questions";
 const COVER_LETTER_BLOBS_KEY = "botApply.coverLetterBlobs";
 const STOP_KEY = "botApply.stop";
 const REPORTED_KEY = "botApply.reported";
@@ -10,6 +11,20 @@ type TerminalReport = {
   applicationId: string;
   reason: string;
 };
+
+export interface StoredBotQuestion {
+  id: string;
+  question: string;
+  type: string;
+  required: boolean;
+}
+
+export interface ApplicationQuestionRecord {
+  question: string;
+  answer: string | string[];
+  type: string;
+  required: boolean;
+}
 
 function readJson<T>(key: string): T | null {
   try {
@@ -64,15 +79,64 @@ export function loadPageAnswers(): Record<string, string | string[]> {
   return readJson<Record<string, string | string[]>>(ANSWERS_KEY) ?? {};
 }
 
+function loadPageQuestionFields(): StoredBotQuestion[] {
+  return readJson<StoredBotQuestion[]>(QUESTIONS_KEY) ?? [];
+}
+
+function mergePageQuestionFields(fields: BotFormField[]): void {
+  const byId = new Map(loadPageQuestionFields().map((q) => [q.id, q]));
+  for (const field of fields) {
+    if (field.source !== "question") continue;
+    byId.set(field.id, {
+      id: field.id,
+      question: field.label,
+      type: field.type,
+      required: field.required,
+    });
+  }
+  writeJson(QUESTIONS_KEY, Array.from(byId.values()));
+}
+
+export function buildApplicationQaSnapshot(): {
+  questions: ApplicationQuestionRecord[];
+  coverLetter?: string;
+} {
+  const fields = loadPageQuestionFields();
+  const answers = loadPageAnswers();
+  const questions: ApplicationQuestionRecord[] = [];
+  let coverLetter: string | undefined;
+
+  for (const field of fields) {
+    const answer = answers[field.id];
+    if (answer === undefined) continue;
+
+    if (field.type === "file") {
+      const text = Array.isArray(answer) ? answer.join("\n") : answer;
+      if (text.trim() && !coverLetter) coverLetter = text.trim();
+    }
+
+    questions.push({
+      question: field.question,
+      answer,
+      type: field.type,
+      required: field.required,
+    });
+  }
+
+  return { questions, coverLetter };
+}
+
 export function savePageAnswers(answers: Record<string, string | string[]>): void {
   writeJson(ANSWERS_KEY, answers);
 }
 
 export function mergePageAnswers(
-  patch: Record<string, string | string[]>
+  patch: Record<string, string | string[]>,
+  questionFields?: BotFormField[]
 ): Record<string, string | string[]> {
   const next = { ...loadPageAnswers(), ...patch };
   savePageAnswers(next);
+  if (questionFields?.length) mergePageQuestionFields(questionFields);
   return next;
 }
 
@@ -129,6 +193,7 @@ export function clearPageBotState(): void {
   try {
     window.sessionStorage.removeItem(CONFIG_KEY);
     window.sessionStorage.removeItem(ANSWERS_KEY);
+    window.sessionStorage.removeItem(QUESTIONS_KEY);
     window.sessionStorage.removeItem(COVER_LETTER_BLOBS_KEY);
     window.sessionStorage.removeItem(STOP_KEY);
   } catch {

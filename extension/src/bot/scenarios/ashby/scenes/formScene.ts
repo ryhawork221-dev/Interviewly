@@ -1,6 +1,6 @@
-import { assertQuestionAnswers, buildQuestionsPayload } from "../../../answers";
+import { assertQuestionAnswers } from "../../../answers";
 import { requestAnswers } from "../../../contentRequests";
-import { loadPageAnswers, loadPageConfig, mergePageAnswers } from "../../../pageSession";
+import { loadPageAnswers, loadPageConfig } from "../../../pageSession";
 import { sleep } from "../../../util";
 import type { BotSceneHandler } from "../../base";
 import { clickSubmit, getFormRoot, hasFormCorrectionAlert } from "../dom";
@@ -37,8 +37,7 @@ export class AshbyFormScene implements BotSceneHandler {
     if (unansweredFields.length > 0) {
       console.log("[bot] unanswered question fields", unansweredFields);
       if (!config.qaPath) throw new Error("Q&A path missing — form has questions to answer");
-      const raw = await requestAnswers(config.applicationId, buildQuestionsPayload(unansweredFields));
-      answers = mergePageAnswers(raw);
+      answers = await requestAnswers(config.applicationId, unansweredFields);
       assertQuestionAnswers(unansweredFields, answers);
     }
 

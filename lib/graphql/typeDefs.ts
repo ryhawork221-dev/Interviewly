@@ -80,6 +80,13 @@ export const typeDefs = /* GraphQL */ `
     originalLink: String
   }
 
+  type ApplicationQuestion {
+    question: String!
+    answer: JSON
+    type: String!
+    required: Boolean!
+  }
+
   type Application {
     _id: ID!
     associatedProfile: ID!
@@ -91,6 +98,8 @@ export const typeDefs = /* GraphQL */ `
     bot: Boolean!
     templateId: ID
     schedulingInterviewId: ID
+    questions: [ApplicationQuestion!]
+    coverLetter: String
   }
 
   type Profile {
@@ -175,6 +184,13 @@ export const typeDefs = /* GraphQL */ `
     id: ID!
   }
 
+  input ApplicationQuestionInput {
+    question: String!
+    answer: JSON
+    type: String!
+    required: Boolean!
+  }
+
   input ApplicationInput {
     company: String
     title: String
@@ -187,6 +203,8 @@ export const typeDefs = /* GraphQL */ `
     resume: JSON
     status: ApplicationStatus
     bot: Boolean
+    questions: [ApplicationQuestionInput!]
+    coverLetter: String
   }
 
   type ExtensionPendingJobJson {

@@ -117,6 +117,13 @@ export type BotCoordinatorRequest =
       applicationId: string;
       reason: "success" | "closed" | "stopped" | "withheld" | "error";
       error?: string;
+      questions?: {
+        question: string;
+        answer: string | string[];
+        type: string;
+        required: boolean;
+      }[];
+      coverLetter?: string;
     };
 
 export interface BotAnswersResponse {

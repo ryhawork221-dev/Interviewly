@@ -1,6 +1,6 @@
-import { assertQuestionAnswers, buildQuestionsPayload } from "../../../answers";
+import { assertQuestionAnswers } from "../../../answers";
 import { requestAnswers } from "../../../contentRequests";
-import { loadPageAnswers, loadPageConfig, mergePageAnswers } from "../../../pageSession";
+import { loadPageAnswers, loadPageConfig } from "../../../pageSession";
 import type { BotSceneHandler } from "../../base";
 import { clickAutomationButton, dismissWorkdayErrorHeadings } from "../dom";
 import {
@@ -35,11 +35,7 @@ export class WorkdayApplicationQuestionsScene implements BotSceneHandler {
     const unanswered = fields.filter((f) => answers[f.id] == null);
     if (unanswered.length > 0) {
       if (!config.qaPath) throw new Error("Q&A path missing — application questions need answers");
-      const raw = await requestAnswers(
-        config.applicationId,
-        buildQuestionsPayload(unanswered)
-      );
-      answers = mergePageAnswers(raw);
+      answers = await requestAnswers(config.applicationId, unanswered);
       assertQuestionAnswers(unanswered, answers);
     }
 

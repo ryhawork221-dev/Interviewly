@@ -159,6 +159,13 @@ type BotDoneMessage = {
   applicationId?: string;
   reason?: string;
   error?: string;
+  questions?: {
+    question: string;
+    answer: string | string[];
+    type: string;
+    required: boolean;
+  }[];
+  coverLetter?: string;
 };
 
 export default function BotApplySection() {
@@ -294,7 +301,10 @@ export default function BotApplySection() {
         await gqlDeleteApplication(applicationId);
         setStatus("Closed — application deleted");
       } else if (msg.reason === "success" && applicationId) {
-        await gqlMarkApplicationApplied(applicationId);
+        await gqlMarkApplicationApplied(applicationId, {
+          questions: msg.questions,
+          coverLetter: msg.coverLetter,
+        });
         setStatus("Applied");
       } else if (msg.reason === "withheld" && applicationId) {
         await gqlMarkApplicationWithheld(applicationId);
@@ -315,7 +325,7 @@ export default function BotApplySection() {
       return;
     }
 
-    await closeJobTab();
+    // await closeJobTab();
 
     if (!runningRef.current) return;
     if (msg.reason === "error" || msg.reason === "stopped") {
