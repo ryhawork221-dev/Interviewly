@@ -194,7 +194,45 @@ type BotDoneMessage = {
   coverLetter?: string;
 };
 
-type BotApplyLogStatus = "running" | "success" | "failure" | "withheld";
+type BotApplyLogStatus = "running" | "success" | "failure" | "withheld" | "stopped";
+
+const BOT_APPLY_LOG_STORAGE_KEY = "botApplyLog";
+
+interface BotApplyLogPersisted {
+  currentLog: BotApplyLogEntry | null;
+  recentLogs: BotApplyLogEntry[];
+}
+
+function isBotApplyLogEntry(value: unknown): value is BotApplyLogEntry {
+  if (!value || typeof value !== "object") return false;
+  const row = value as BotApplyLogEntry;
+  return typeof row.applicationId === "string" && typeof row.startedAt === "number";
+}
+
+function readPersistedBotApplyLogs(raw: unknown): BotApplyLogPersisted {
+  if (!raw || typeof raw !== "object") {
+    return { currentLog: null, recentLogs: [] };
+  }
+  const data = raw as Partial<BotApplyLogPersisted>;
+  const recentLogs = Array.isArray(data.recentLogs)
+    ? data.recentLogs.filter(isBotApplyLogEntry)
+    : [];
+  const currentLog = isBotApplyLogEntry(data.currentLog) ? data.currentLog : null;
+
+  if (currentLog?.status === "running") {
+    const stopped: BotApplyLogEntry = {
+      ...currentLog,
+      status: "stopped",
+      finishedAt: Date.now(),
+    };
+    return {
+      currentLog: null,
+      recentLogs: [stopped, ...recentLogs].slice(0, 10),
+    };
+  }
+
+  return { currentLog, recentLogs };
+}
 
 interface BotApplyLogEntry {
   applicationId: string;
@@ -221,6 +259,7 @@ function profileDisplayName(
 function reasonToLogStatus(reason?: string): BotApplyLogStatus {
   if (reason === "success") return "success";
   if (reason === "withheld") return "withheld";
+  if (reason === "stopped") return "stopped";
   return "failure";
 }
 
@@ -270,6 +309,15 @@ function LogWithheldIcon() {
   );
 }
 
+function LogStoppedIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M6 6l12 12" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function BotApplyLogRow({ entry, now }: { entry: BotApplyLogEntry; now: number }) {
   const headline = formatScenarioHeadline(entry, now);
   const label = formatLogLabel(entry);
@@ -289,6 +337,10 @@ function BotApplyLogRow({ entry, now }: { entry: BotApplyLogEntry; now: number }
       icon = <LogWithheldIcon />;
       textClass += " bot-apply-log-text--withheld";
       break;
+    case "stopped":
+      icon = <LogStoppedIcon />;
+      textClass += " bot-apply-log-text--stopped";
+      break;
     default:
       icon = <span className="btn-spinner" aria-hidden />;
       textClass += " bot-apply-log-text--running";
@@ -296,7 +348,10 @@ function BotApplyLogRow({ entry, now }: { entry: BotApplyLogEntry; now: number }
 
   return (
     <div className="bot-apply-log-row">
-      <span className="bot-apply-log-icon" aria-hidden>
+      <span
+        className={`bot-apply-log-icon${entry.status === "stopped" ? " bot-apply-log-icon--disabled" : ""}`}
+        aria-hidden
+      >
         {icon}
       </span>
       <div className={`bot-apply-log-body ${textClass}`}>
@@ -322,12 +377,6 @@ function BotApplyActivityLog({
     <div className="bot-apply-log">
       <div className="bot-apply-log-title">Application log</div>
       {current && <BotApplyLogRow entry={current} now={now} />}
-      {current && recent.length > 0 && (
-        <div className="bot-apply-log-divider" aria-hidden>
-          <span>|</span>
-          <span>v</span>
-        </div>
-      )}
       {recent.map((entry) => (
         <BotApplyLogRow
           key={`${entry.applicationId}-${entry.finishedAt ?? 0}`}
@@ -358,8 +407,25 @@ export default function BotApplySection() {
   const profilesRef = useRef<ExtensionProfile[]>([]);
   const currentLogRef = useRef<BotApplyLogEntry | null>(null);
   const workdayPollAfterRef = useRef<Record<string, number>>({});
+  const logsHydratedRef = useRef(false);
 
   const botApplySection = usePanelSectionOpen("bot-apply");
+
+  useEffect(() => {
+    chrome.storage.local.get(BOT_APPLY_LOG_STORAGE_KEY, (data) => {
+      const persisted = readPersistedBotApplyLogs(data[BOT_APPLY_LOG_STORAGE_KEY]);
+      setCurrentLog(persisted.currentLog);
+      setRecentLogs(persisted.recentLogs);
+      currentLogRef.current = persisted.currentLog;
+      logsHydratedRef.current = true;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!logsHydratedRef.current) return;
+    const state: BotApplyLogPersisted = { currentLog, recentLogs };
+    void chrome.storage.local.set({ [BOT_APPLY_LOG_STORAGE_KEY]: state });
+  }, [currentLog, recentLogs]);
 
   useEffect(() => {
     profilesRef.current = profiles;
@@ -762,7 +828,7 @@ export default function BotApplySection() {
       }
     }
     if (currentLogRef.current) {
-      finalizeCurrentLog("failure");
+      finalizeCurrentLog("stopped");
     }
     setStatus("Stopped");
   }, [finalizeCurrentLog, stopBatch]);
@@ -777,9 +843,6 @@ export default function BotApplySection() {
     runningRef.current = true;
     setRunning(true);
     setError("");
-    setCurrentLog(null);
-    setRecentLogs([]);
-    currentLogRef.current = null;
 
     try {
       await runNextApplication();
