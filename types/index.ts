@@ -275,6 +275,14 @@ export interface AssociatedJob {
   originalLink?: string;
 }
 
+/** Screening question + ChatGPT answer saved when a bot application is marked applied. */
+export interface ApplicationQuestion {
+  question: string;
+  answer: string | string[] | number | boolean | null;
+  type: string;
+  required: boolean;
+}
+
 export interface ApplicationDoc {
   _id: ObjectId;
   associatedProfile: ObjectId;
@@ -286,6 +294,10 @@ export interface ApplicationDoc {
   status: ApplicationStatus;
   /** Whether this application was created by the bot/automation. */
   bot: boolean;
+  /** ChatGPT-generated screening Q&A from full bot apply. */
+  questions?: ApplicationQuestion[];
+  /** Cover letter text when a file-type screening question was answered. */
+  coverLetter?: string;
   createdAt: Date;
   updatedAt: Date;
 }

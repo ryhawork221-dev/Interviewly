@@ -4,6 +4,7 @@ import { serializeApplication } from "@/lib/applicationJson";
 import {
   APPLICATION_STATUSES,
   DEFAULT_APPLICATION_STATUS,
+  type ApplicationQuestion,
   type ApplicationStatus,
   type AssociatedJob,
   type ResumeData,
@@ -17,6 +18,27 @@ const APPLICATION_STATUS_SET = new Set<string>(APPLICATION_STATUSES);
 function normalizeStatus(value: unknown): ApplicationStatus | null {
   if (typeof value !== "string") return null;
   return APPLICATION_STATUS_SET.has(value) ? (value as ApplicationStatus) : null;
+}
+
+function normalizeQuestions(value: unknown): ApplicationQuestion[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const questions: ApplicationQuestion[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as Record<string, unknown>;
+    const question = typeof row.question === "string" ? row.question.trim() : "";
+    if (!question) continue;
+    questions.push({
+      question,
+      answer:
+        row.answer === undefined || row.answer === null
+          ? null
+          : (row.answer as ApplicationQuestion["answer"]),
+      type: typeof row.type === "string" ? row.type : "unknown",
+      required: row.required === true,
+    });
+  }
+  return questions.length > 0 ? questions : undefined;
 }
 
 async function loadAppAccess(ctx: GraphQLContext) {
@@ -175,6 +197,8 @@ interface ApplicationInput {
   resume?: ResumeData;
   status?: string;
   bot?: boolean;
+  questions?: ApplicationQuestion[];
+  coverLetter?: string;
 }
 
 export const applicationTypeResolvers = {
@@ -258,6 +282,8 @@ export const applicationMutationResolvers = {
         resume,
         status,
         bot,
+        questions,
+        coverLetter,
       } = args.input;
 
       const update: {
@@ -268,6 +294,8 @@ export const applicationMutationResolvers = {
         templateId?: ObjectId;
         status?: ApplicationStatus;
         bot?: boolean;
+        questions?: ApplicationQuestion[];
+        coverLetter?: string;
       } = { updatedAt: new Date() };
 
       const hasJobPayload =
@@ -297,6 +325,15 @@ export const applicationMutationResolvers = {
       if (bot !== undefined) {
         if (!ctx.isAdmin) throw forbidden("Admin only");
         update.bot = bot === true;
+      }
+
+      const normalizedQuestions = normalizeQuestions(questions);
+      if (normalizedQuestions) {
+        update.questions = normalizedQuestions;
+      }
+      if (coverLetter !== undefined) {
+        const trimmed = typeof coverLetter === "string" ? coverLetter.trim() : "";
+        if (trimmed) update.coverLetter = trimmed;
       }
 
       if (templateId && ObjectId.isValid(templateId)) {

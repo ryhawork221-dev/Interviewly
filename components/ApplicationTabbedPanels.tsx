@@ -1,15 +1,18 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ResumePreview } from "@/components/ResumePreview";
 import { downloadResumeAsDocx } from "@/lib/docx";
-import { buildCluelyApplicationPrompt } from "@/lib/cluelyPrompt";
 import { resumeDataToPlainText } from "@/lib/resumePlainText";
 import { downloadTextFile, sanitizeFilenamePart } from "@/lib/downloadTextFile";
 import type { ResumeTemplateData } from "@/types";
-import type { ApplicationDetailModel, ResumeTemplateOption } from "@/components/applicationDetailTypes";
+import type {
+  ApplicationDetailModel,
+  ApplicationQuestionDetail,
+  ResumeTemplateOption,
+} from "@/components/applicationDetailTypes";
 
-export type ApplicationContentTab = "resume" | "jd" | "prompt";
+export type ApplicationContentTab = "resume" | "jd" | "questions" | "coverLetter";
 
 interface ApplicationTabbedPanelsProps {
   application: ApplicationDetailModel;
@@ -19,6 +22,13 @@ interface ApplicationTabbedPanelsProps {
   onTemplateIdChange: (id: string) => void;
   activeTab: ApplicationContentTab;
   onActiveTabChange: (tab: ApplicationContentTab) => void;
+}
+
+function formatAnswer(answer: ApplicationQuestionDetail["answer"]): string {
+  if (answer == null) return "";
+  if (Array.isArray(answer)) return answer.join(", ");
+  if (typeof answer === "object") return JSON.stringify(answer, null, 2);
+  return String(answer);
 }
 
 export function ApplicationTabbedPanels({
@@ -31,12 +41,27 @@ export function ApplicationTabbedPanels({
   onActiveTabChange,
 }: ApplicationTabbedPanelsProps) {
   const [downloadError, setDownloadError] = useState("");
-  const [cluelyCopyState, setCluelyCopyState] = useState<"idle" | "copied" | "error">("idle");
+
+  const hasQuestions = (application.questions?.length ?? 0) > 0;
+  const hasCoverLetter = Boolean(application.coverLetter?.trim());
+
+  const tabs = useMemo(() => {
+    const list: { id: ApplicationContentTab; label: string }[] = [
+      { id: "resume", label: "Resume" },
+      { id: "jd", label: "JD" },
+    ];
+    if (hasQuestions) list.push({ id: "questions", label: "Questions" });
+    if (hasCoverLetter) list.push({ id: "coverLetter", label: "Cover Letter" });
+    return list;
+  }, [hasQuestions, hasCoverLetter]);
+
+  useEffect(() => {
+    if (!tabs.some((tab) => tab.id === activeTab)) {
+      onActiveTabChange("resume");
+    }
+  }, [tabs, activeTab, onActiveTabChange]);
 
   const selectedTemplate = templates.find((t) => t._id === selectedTemplateId);
-  const cluelyPromptText = useMemo(() => {
-    return buildCluelyApplicationPrompt(application.associatedJob?.description ?? "", application.resume);
-  }, [application]);
 
   const jobDescriptionPlainText = useMemo(() => {
     const job = application.associatedJob;
@@ -126,24 +151,15 @@ export function ApplicationTabbedPanels({
     }
   };
 
-  const handleCopyCluelyPrompt = async () => {
+  const handleDownloadCoverLetterTxt = () => {
+    setDownloadError("");
     try {
-      await navigator.clipboard.writeText(cluelyPromptText);
-      setCluelyCopyState("copied");
-      setTimeout(() => setCluelyCopyState("idle"), 2000);
-    } catch {
-      setCluelyCopyState("error");
-      setTimeout(() => setCluelyCopyState("idle"), 2500);
+      const company = sanitizeFilenamePart(application.associatedJob?.company ?? "", "Company");
+      downloadTextFile(application.coverLetter?.trim() ?? "", `${company} - Cover Letter.txt`);
+    } catch (e) {
+      setDownloadError(e instanceof Error ? e.message : "TXT download failed");
     }
   };
-
-  const tabs = (
-    [
-      { id: "resume" as const, label: "Resume" },
-      { id: "jd" as const, label: "JD" },
-      { id: "prompt" as const, label: "Cluely Prompt" },
-    ] as const
-  );
 
   return (
     <div className="rounded-lg border border-zinc-200 bg-white shadow dark:border-zinc-800 dark:bg-zinc-900">
@@ -232,29 +248,46 @@ export function ApplicationTabbedPanels({
             </div>
           </>
         )}
-        {activeTab === "prompt" && (
-          <div className="rounded border border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800">
-            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-zinc-200 px-3 py-2 dark:border-zinc-700">
-              <div>
-                <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300">Cluely interview prompt</p>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                  Master prompt through job description header, this job&apos;s JD, resume header, then plain-text
-                  resume (same structure as{" "}
-                  <code className="rounded bg-zinc-200 px-1 dark:bg-zinc-700">data/cluely.md</code>)
+        {activeTab === "questions" && hasQuestions && (
+          <div className="max-h-[70vh] space-y-4 overflow-auto">
+            {(application.questions ?? []).map((item, index) => (
+              <div
+                key={`${item.question}-${index}`}
+                className="rounded border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-800"
+              >
+                <div className="mb-2 flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">{item.question}</p>
+                  <span className="rounded bg-zinc-200 px-2 py-0.5 text-xs text-zinc-700 dark:bg-zinc-700 dark:text-zinc-300">
+                    {item.type}
+                  </span>
+                  {item.required && (
+                    <span className="rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
+                      Required
+                    </span>
+                  )}
+                </div>
+                <p className="whitespace-pre-wrap text-sm text-zinc-700 dark:text-zinc-300">
+                  {formatAnswer(item.answer) || "—"}
                 </p>
               </div>
+            ))}
+          </div>
+        )}
+        {activeTab === "coverLetter" && hasCoverLetter && (
+          <>
+            <div className="mb-2">
               <button
                 type="button"
-                onClick={handleCopyCluelyPrompt}
-                className="shrink-0 rounded bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+                onClick={handleDownloadCoverLetterTxt}
+                className="rounded bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
               >
-                {cluelyCopyState === "copied" ? "Copied" : cluelyCopyState === "error" ? "Copy failed" : "Copy"}
+                Download as TXT
               </button>
             </div>
-            <pre className="max-h-[70vh] overflow-auto whitespace-pre-wrap p-4 font-mono text-xs text-zinc-800 dark:text-zinc-200">
-              {cluelyPromptText}
-            </pre>
-          </div>
+            <div className="max-h-[70vh] overflow-auto whitespace-pre-wrap rounded border border-zinc-200 bg-zinc-50 p-4 font-sans text-sm dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100">
+              {application.coverLetter}
+            </div>
+          </>
         )}
       </div>
     </div>

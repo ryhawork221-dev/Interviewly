@@ -1,6 +1,6 @@
-import { assertQuestionAnswers, buildQuestionsPayload } from "../../../answers";
+import { assertQuestionAnswers } from "../../../answers";
 import { requestAnswers } from "../../../contentRequests";
-import { loadPageAnswers, loadPageConfig, mergePageAnswers } from "../../../pageSession";
+import { loadPageAnswers, loadPageConfig } from "../../../pageSession";
 import type { BotSceneHandler } from "../../base";
 import { clickWizardNext } from "../dom";
 import {
@@ -32,8 +32,7 @@ export class AdpApplyQuestionsScene implements BotSceneHandler {
     );
     if (questionFields.length > 0) {
       if (!config.qaPath) throw new Error("Q&A path missing — ADP form has questions to answer");
-      const raw = await requestAnswers(config.applicationId, buildQuestionsPayload(questionFields));
-      answers = mergePageAnswers(raw);
+      answers = await requestAnswers(config.applicationId, questionFields);
       assertQuestionAnswers(questionFields, answers);
     }
 

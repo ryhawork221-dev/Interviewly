@@ -1,6 +1,6 @@
-import { buildQuestionsPayload, assertQuestionAnswers } from "../../../answers";
+import { assertQuestionAnswers } from "../../../answers";
 import { requestAnswers } from "../../../contentRequests";
-import { loadPageAnswers, loadPageConfig, mergePageAnswers, removePageAnswers } from "../../../pageSession";
+import { loadPageAnswers, loadPageConfig, removePageAnswers } from "../../../pageSession";
 import type { BotSceneHandler } from "../../base";
 import {
   clearFieldsWithErrors,
@@ -56,11 +56,7 @@ export class ApplyToJobFormScene implements BotSceneHandler {
           .filter((field) => fieldErrors[field.id])
           .map((field) => [field.id, fieldErrors[field.id] as string])
       );
-      const raw = await requestAnswers(
-        config.applicationId,
-        buildQuestionsPayload(questionFields, feedback)
-      );
-      answers = mergePageAnswers(raw);
+      answers = await requestAnswers(config.applicationId, questionFields, feedback);
       assertQuestionAnswers(questionFields, answers);
     }
 

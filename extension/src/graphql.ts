@@ -410,9 +410,16 @@ export async function gqlProfileApplicationCounts(
   return res.data?.profileApplicationCounts ?? [];
 }
 
+export interface ApplicationQuestionInput {
+  question: string;
+  answer?: string | string[] | null;
+  type: string;
+  required: boolean;
+}
+
 export async function gqlUpdateApplication(
   applicationId: string,
-  input: { status?: string }
+  input: { status?: string; questions?: ApplicationQuestionInput[]; coverLetter?: string }
 ): Promise<void> {
   const res = await extensionApollo.mutate<{ updateApplication: { ok: boolean } }>({
     mutation: gql`
@@ -427,9 +434,19 @@ export async function gqlUpdateApplication(
   if (!res.data?.updateApplication?.ok) throw new Error("Update failed");
 }
 
-export async function gqlMarkApplicationApplied(applicationId: string): Promise<void> {
+export async function gqlMarkApplicationApplied(
+  applicationId: string,
+  options?: { questions?: ApplicationQuestionInput[]; coverLetter?: string }
+): Promise<void> {
   try {
-    await gqlUpdateApplication(applicationId, { status: "applied" });
+    const input: {
+      status: string;
+      questions?: ApplicationQuestionInput[];
+      coverLetter?: string;
+    } = { status: "applied" };
+    if (options?.questions?.length) input.questions = options.questions;
+    if (options?.coverLetter) input.coverLetter = options.coverLetter;
+    await gqlUpdateApplication(applicationId, input);
   } catch (err) {
     throw new Error(gqlErrorMessage(err, "Mark applied failed"));
   }

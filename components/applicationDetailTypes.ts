@@ -1,5 +1,12 @@
 import type { InterviewWorkflowStatus, ResumeData } from "@/types";
 
+export interface ApplicationQuestionDetail {
+  question: string;
+  answer: string | string[] | number | boolean | null;
+  type: string;
+  required: boolean;
+}
+
 export interface ApplicationDetailModel {
   _id: string;
   associatedProfile: string;
@@ -14,6 +21,8 @@ export interface ApplicationDetailModel {
   status: string;
   bot: boolean;
   templateId?: string;
+  questions?: ApplicationQuestionDetail[] | null;
+  coverLetter?: string | null;
   createdAt: string;
   updatedAt: string;
 }

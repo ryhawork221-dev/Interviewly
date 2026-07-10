@@ -1,12 +1,16 @@
+import { buildQuestionsPayload } from "./answers";
 import {
+  buildApplicationQaSnapshot,
   clearPageBotState,
   isTerminalReported,
   markTerminalReported,
+  mergePageAnswers,
   mergePageCoverLetterBlobs,
 } from "./pageSession";
 import type {
   BotAdpVerificationCodeResponse,
   BotAnswersResponse,
+  BotFormField,
   BotGreenhouseCodeResponse,
   BotWorkdayVerificationLinkResponse,
 } from "./types";
@@ -36,12 +40,13 @@ async function sendCoordinator<T>(message: Record<string, unknown>): Promise<T |
 
 export async function requestAnswers(
   applicationId: string,
-  questions: string
+  fields: BotFormField[],
+  feedback: Record<string, string> = {}
 ): Promise<Record<string, string | string[]>> {
   const res = await sendCoordinator<BotAnswersResponse>({
     action: "botRequestAnswers",
     applicationId,
-    questions,
+    questions: buildQuestionsPayload(fields, feedback),
   });
   if (!res?.ok || !res.answers) {
     throw new Error(res?.error ?? "Failed to get ChatGPT answers");
@@ -49,7 +54,7 @@ export async function requestAnswers(
   if (res.coverLetterBlobs && Object.keys(res.coverLetterBlobs).length > 0) {
     mergePageCoverLetterBlobs(res.coverLetterBlobs);
   }
-  return res.answers;
+  return mergePageAnswers(res.answers, fields);
 }
 
 export async function reportDone(
@@ -60,7 +65,13 @@ export async function reportDone(
   if (isTerminalReported(applicationId)) return;
 
   markTerminalReported(applicationId, reason);
-  await sendCoordinator({ action: "botDone", applicationId, reason, error });
+  const message: Record<string, unknown> = { action: "botDone", applicationId, reason, error };
+  if (reason === "success") {
+    const qa = buildApplicationQaSnapshot();
+    if (qa.questions.length > 0) message.questions = qa.questions;
+    if (qa.coverLetter) message.coverLetter = qa.coverLetter;
+  }
+  await sendCoordinator(message);
   clearPageBotState();
 }
 
