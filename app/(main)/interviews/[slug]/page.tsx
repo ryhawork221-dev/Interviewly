@@ -330,7 +330,7 @@ export default function InterviewDetailPage() {
             onStartNewInterview={startNewInterview}
             onDeleteApplication={handleDeleteApplication}
             highlightInterviewId={data._id}
-            onChangeStatus={handleChangeStatus}
+            onChangeStatus={isAdmin ? handleChangeStatus : undefined}
             isAdmin={isAdmin}
             onToggleBot={isAdmin ? handleToggleBot : undefined}
           />

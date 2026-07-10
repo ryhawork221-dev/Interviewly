@@ -144,7 +144,7 @@ export default function ApplicationDetailPage() {
           interviews={interviews}
           onStartNewInterview={startNewInterview}
           onDeleteApplication={handleDelete}
-          onChangeStatus={handleChangeStatus}
+          onChangeStatus={isAdmin ? handleChangeStatus : undefined}
           isAdmin={isAdmin}
           onToggleBot={isAdmin ? handleToggleBot : undefined}
         />

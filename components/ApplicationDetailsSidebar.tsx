@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { format } from "date-fns";
+import { ApplicationBotToggle } from "@/components/ApplicationBotToggle";
 import { JobTitleLink } from "@/components/JobTitleLink";
 import { ProfileNameLink } from "@/components/ProfileNameLink";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
@@ -117,40 +118,29 @@ export function ApplicationDetailsSidebar({
         </div>
         {isAdmin ? (
           <div>
-            <dt className="text-zinc-500 dark:text-zinc-400">Source</dt>
+            <dt className="text-zinc-500 dark:text-zinc-400">Bot</dt>
             <dd className="mt-1">
-              {onToggleBot ? (
-                <button
-                  type="button"
-                  onClick={() => onToggleBot(!application.bot)}
-                  className={[
-                    "rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors",
-                    application.bot
-                      ? "bg-violet-100 text-violet-800 hover:bg-violet-200 dark:bg-violet-900/40 dark:text-violet-200 dark:hover:bg-violet-900/60"
-                      : "bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700",
-                  ].join(" ")}
-                  title="Click to toggle"
-                >
-                  {application.bot ? "Bot" : "Manual"}
-                </button>
-              ) : (
-                <span className="font-medium text-zinc-900 dark:text-zinc-100">
-                  {application.bot ? "Bot" : "Manual"}
-                </span>
-              )}
+              <ApplicationBotToggle
+                bot={application.bot}
+                onToggle={onToggleBot}
+              />
             </dd>
           </div>
         ) : null}
         <div>
           <dt className="text-zinc-500 dark:text-zinc-400">Created</dt>
           <dd className="text-zinc-700 dark:text-zinc-300">
-            {application.createdAt ? format(new Date(application.createdAt), "MMM d, yyyy HH:mm") : "—"}
+            {application.createdAt
+              ? format(new Date(application.createdAt), "MM/dd/yyyy HH:mm:ss")
+              : "—"}
           </dd>
         </div>
         <div>
           <dt className="text-zinc-500 dark:text-zinc-400">Updated</dt>
           <dd className="text-zinc-700 dark:text-zinc-300">
-            {application.updatedAt ? format(new Date(application.updatedAt), "MMM d, yyyy HH:mm") : "—"}
+            {application.updatedAt
+              ? format(new Date(application.updatedAt), "MM/dd/yyyy HH:mm:ss")
+              : "—"}
           </dd>
         </div>
       </dl>
