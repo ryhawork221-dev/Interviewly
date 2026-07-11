@@ -609,7 +609,7 @@ export default function BotApplySection() {
       finalizeCurrentLog(logStatus);
     }
 
-    // await closeJobTab();
+    await closeJobTab();
 
     if (!runningRef.current) return;
     if (msg.reason === "error" || msg.reason === "stopped") {
