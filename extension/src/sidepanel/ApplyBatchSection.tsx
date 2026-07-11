@@ -12,8 +12,6 @@ import {
   type ApplyBatchApplication,
   type ExtensionProfile,
 } from "../graphql";
-import RelayListener from "./RelayListener";
-import { usePanelSectionOpen } from "./usePanelSectionOpen";
 
 const APPLY_BATCH_STORAGE_KEY = "applyBatchState";
 
@@ -134,8 +132,6 @@ export default function ApplyBatchSection() {
   const stopTimerRef = useRef<number | null>(null);
   const hydratedRef = useRef(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
-
-  const applyBatchSection = usePanelSectionOpen("apply-batch");
 
   const clearStopTimer = useCallback(() => {
     if (stopTimerRef.current != null) {
@@ -450,15 +446,7 @@ export default function ApplyBatchSection() {
   }, [questions, jobs, selectedId, targetPath, clearStopTimer, resetSendState]);
 
   return (
-    <details
-      className="panel-section"
-      open={applyBatchSection.open}
-      onToggle={applyBatchSection.onToggle}
-      style={{ marginTop: "10px" }}
-    >
-      <summary style={{ margin: "0 0 6px", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}>
-        Apply batch (5 jobs)
-      </summary>
+    <div className="panel-section-content">
       <p style={{ margin: "0 0 6px", fontSize: "11px", color: "#71717a" }}>
         Loads the 5 earliest applying (non-bot) applications for the selected profile, opens their
         original job links, and use the menu on each row to download a resume, mark applied, or delete.
@@ -690,7 +678,6 @@ export default function ApplyBatchSection() {
           <textarea readOnly value={answer} rows={6} style={{ width: "100%", fontSize: "11px" }} />
         </div>
       )}
-      <RelayListener />
-    </details>
+    </div>
   );
 }

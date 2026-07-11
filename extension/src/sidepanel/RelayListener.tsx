@@ -236,7 +236,10 @@ export default function RelayListener() {
   }, [listening, path, promptId]);
 
   return (
-    <div style={{ marginTop: "8px", borderTop: "1px solid #e4e4e7", paddingTop: "8px" }}>
+    <div className="relay-listener">
+      <p style={{ margin: "0 0 6px", fontSize: "11px", fontWeight: 600, color: "#3f3f46" }}>
+        Listen path
+      </p>
       <div className="inline-row" style={{ marginTop: 0 }}>
         <select
           value={promptId}

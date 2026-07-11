@@ -20,7 +20,6 @@ import { detectScenarioId } from "../bot/scenarioId";
 import type { BotResumeBlob, BotStartConfig } from "../bot/types";
 import { coverLetterTextToBlob } from "../coverLetterPdf";
 import { injectContentScript, sendToBotScript } from "../tabsMessage";
-import { usePanelSectionOpen } from "./usePanelSectionOpen";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -408,8 +407,6 @@ export default function BotApplySection() {
   const currentLogRef = useRef<BotApplyLogEntry | null>(null);
   const workdayPollAfterRef = useRef<Record<string, number>>({});
   const logsHydratedRef = useRef(false);
-
-  const botApplySection = usePanelSectionOpen("bot-apply");
 
   useEffect(() => {
     chrome.storage.local.get(BOT_APPLY_LOG_STORAGE_KEY, (data) => {
@@ -856,14 +853,7 @@ export default function BotApplySection() {
   }, [finalizeCurrentLog, path, retryRunAfterDelay, runNextApplication]);
 
   return (
-    <details
-      className="panel-section"
-      open={botApplySection.open}
-      onToggle={botApplySection.onToggle}
-    >
-      <summary style={{ margin: "0 0 6px", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}>
-        Full bot apply
-      </summary>
+    <div className="panel-section-content">
       <p style={{ margin: "0 0 6px", fontSize: "11px", color: "#71717a" }}>
         Opens the earliest bot job, sends profile + resume to the tab, then the content script
         detects scenes and applies on its own. It messages this panel for ChatGPT answers and
@@ -938,6 +928,6 @@ export default function BotApplySection() {
         {status}
       </p>
       {error && <p className="error">{error}</p>}
-    </details>
+    </div>
   );
 }
