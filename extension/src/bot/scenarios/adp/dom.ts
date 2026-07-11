@@ -654,8 +654,8 @@ function sdfSelectItems(selectId: string): HTMLElement[] {
   );
   if (portalItems.length > 0) return portalItems;
 
-  const select = document.getElementById(selectId);
-  return select ? Array.from(select.querySelectorAll<HTMLElement>("sdf-select-item")) : [];
+  const root = sdfSelectRoot(selectId);
+  return root ? Array.from(root.querySelectorAll<HTMLElement>("sdf-select-item")) : [];
 }
 
 async function waitForSdfSelectItems(selectId: string, timeoutMs = 5000): Promise<HTMLElement[]> {
@@ -795,23 +795,56 @@ export function attachResume(dataBase64: string, filename: string): boolean {
 
 // --- Self-attest ------------------------------------------------------------
 
-export function selfAttestValid(fullName: string): boolean {
-  const sig = document.getElementById("electronicSignature");
-  const sigValue =
-    sig instanceof HTMLInputElement ? sig.value : (sig?.getAttribute("value") ?? "");
+function selfAttestView(): Element | null {
   return (
-    checkboxCheckedByName("self_att_agree_chk") &&
-    inputHasValue("electronicSignature") &&
-    normalizeText(sigValue) === normalizeText(fullName)
+    document.getElementById("selfReviewView") ??
+    document.querySelector(".self-attestation-view")
+  );
+}
+
+/** Required attestation checkboxes in the self-attest step (e.g. e-sign agree, lie detector). */
+function selfAttestRequiredCheckboxes(): HTMLInputElement[] {
+  const view = selfAttestView();
+  if (!view) return [];
+  return Array.from(view.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')).filter(
+    (input) => {
+      if (!input.name) return false;
+      if (input.disabled || input.getAttribute("aria-disabled") === "true") return false;
+      return input.required || input.getAttribute("aria-required") === "true";
+    }
+  );
+}
+
+function selfAttestSignatureInput(): HTMLInputElement | null {
+  const el = document.getElementById("electronicSignature");
+  return el instanceof HTMLInputElement ? el : null;
+}
+
+export function selfAttestValid(fullName: string): boolean {
+  const checkboxes = selfAttestRequiredCheckboxes();
+  if (checkboxes.length > 0 && !checkboxes.every((cb) => cb.checked)) return false;
+
+  const sig = selfAttestSignatureInput();
+  if (!sig) return checkboxes.length > 0;
+
+  const sigValue = sig.value;
+  return (
+    inputHasValue("electronicSignature") && normalizeText(sigValue) === normalizeText(fullName)
   );
 }
 
 export async function fillSelfAttest(fullName: string): Promise<boolean> {
-  checkByName("self_att_agree_chk");
-  const el = document.getElementById("electronicSignature");
-  if (!(el instanceof HTMLInputElement)) return false;
-  await typeTextIncrementally(el, fullName);
-  return inputHasValue("electronicSignature");
+  for (const checkbox of selfAttestRequiredCheckboxes()) {
+    checkByName(checkbox.name);
+  }
+
+  const sig = selfAttestSignatureInput();
+  if (sig) {
+    await typeTextIncrementally(sig, fullName);
+    return inputHasValue("electronicSignature");
+  }
+
+  return selfAttestRequiredCheckboxes().every((cb) => cb.checked);
 }
 
 // --- Success detection ------------------------------------------------------
