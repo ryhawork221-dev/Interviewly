@@ -9,7 +9,7 @@ const CODE_PATTERNS = [
   /\b(\d{6})\b/,
 ];
 
-const SEARCH_WINDOW_MS = 120_000;
+const SEARCH_WINDOW_MS = 60_000;
 
 function decodeBase64Url(data: string): string {
   const normalized = data.replace(/-/g, "+").replace(/_/g, "/");
@@ -47,14 +47,18 @@ function gmailSearchQuote(value: string): string {
   return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
-function buildAdpVerificationQuery(profileEmail: string): string {
-  const afterSeconds = Math.floor((Date.now() - SEARCH_WINDOW_MS) / 1000);
-  return [
+function buildAdpVerificationQuery(profileEmail: string, afterSeconds?: number): string {
+  const parts = [
     "from:SecurityServices_NoReply@adp.com",
     `to:${gmailSearchQuote(profileEmail)}`,
     'subject:"Here\'s your verification code from ADP"',
-    `after:${afterSeconds}`,
-  ].join(" ");
+  ];
+  if (afterSeconds != null && afterSeconds > 0) {
+    parts.push(`after:${afterSeconds}`);
+  } else {
+    parts.push(`after:${Math.floor((Date.now() - SEARCH_WINDOW_MS) / 1000)}`);
+  }
+  return parts.join(" ");
 }
 
 async function getAuthorizedClient(): Promise<OAuth2Client | null> {
@@ -73,12 +77,15 @@ async function getAuthorizedClient(): Promise<OAuth2Client | null> {
 /**
  * Find a 6-digit ADP verification code sent to profileEmail recently.
  */
-export async function findAdpVerificationCode(profileEmail: string): Promise<string | null> {
+export async function findAdpVerificationCode(
+  profileEmail: string,
+  afterSeconds?: number
+): Promise<string | null> {
   const client = await getAuthorizedClient();
   if (!client) throw new Error("Gmail not connected — connect in Admin → Gmail");
 
   const gmail = google.gmail({ version: "v1", auth: client });
-  const q = buildAdpVerificationQuery(profileEmail);
+  const q = buildAdpVerificationQuery(profileEmail, afterSeconds);
   const list = await gmail.users.messages.list({
     userId: "me",
     maxResults: 15,

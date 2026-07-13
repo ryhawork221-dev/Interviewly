@@ -12,7 +12,7 @@ const CODE_PATTERNS = [
   /\b([A-Za-z0-9]{8})\b/,
 ];
 
-const SEARCH_WINDOW_MS = 5_000;
+const SEARCH_WINDOW_MS = 60_000;
 
 function decodeBase64Url(data: string): string {
   const normalized = data.replace(/-/g, "+").replace(/_/g, "/");
@@ -50,16 +50,19 @@ function gmailSearchQuote(value: string): string {
   return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
-function buildGreenhouseSecurityQuery(profileEmail: string): string {
-  // Gmail search `after:` accepts epoch seconds. Use a rolling 30s server-side
-  // window so the extension does not need to provide or persist timestamps.
-  const afterSeconds = Math.floor((Date.now() - SEARCH_WINDOW_MS) / 1000);
-  return [
+function buildGreenhouseSecurityQuery(profileEmail: string, afterSeconds?: number): string {
+  const parts = [
     "from:greenhouse-mail.io",
     `to:${gmailSearchQuote(profileEmail)}`,
     'subject:"Security code"',
-    `after:${afterSeconds}`,
-  ].join(" ");
+  ];
+  // Prefer a stable UTC epoch from the extension; fall back to a short server window.
+  if (afterSeconds != null && afterSeconds > 0) {
+    parts.push(`after:${afterSeconds}`);
+  } else {
+    parts.push(`after:${Math.floor((Date.now() - SEARCH_WINDOW_MS) / 1000)}`);
+  }
+  return parts.join(" ");
 }
 
 async function getAuthorizedClient(): Promise<OAuth2Client | null> {
@@ -79,12 +82,15 @@ async function getAuthorizedClient(): Promise<OAuth2Client | null> {
  * Find an 8-character Greenhouse security code sent to profileEmail recently.
  * Returns null if not found in the latest matching inbox messages.
  */
-export async function findGreenhouseSecurityCode(profileEmail: string): Promise<string | null> {
+export async function findGreenhouseSecurityCode(
+  profileEmail: string,
+  afterSeconds?: number
+): Promise<string | null> {
   const client = await getAuthorizedClient();
   if (!client) throw new Error("Gmail not connected — connect in Admin → Gmail");
 
   const gmail = google.gmail({ version: "v1", auth: client });
-  const q = buildGreenhouseSecurityQuery(profileEmail);
+  const q = buildGreenhouseSecurityQuery(profileEmail, afterSeconds);
   const list = await gmail.users.messages.list({
     userId: "me",
     maxResults: 15,

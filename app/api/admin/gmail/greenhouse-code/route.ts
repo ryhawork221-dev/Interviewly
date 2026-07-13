@@ -19,13 +19,18 @@ export async function GET(request: Request): Promise<Response> {
 
   const { searchParams } = new URL(request.url);
   const email = searchParams.get("email")?.trim();
+  const afterRaw = searchParams.get("after")?.trim();
+  const afterSeconds = afterRaw ? Number.parseInt(afterRaw, 10) : undefined;
 
   if (!email) {
     return NextResponse.json({ ok: false, error: "email is required" }, { status: 400 });
   }
 
   try {
-    const code = await findGreenhouseSecurityCode(email);
+    const code = await findGreenhouseSecurityCode(
+      email,
+      afterSeconds != null && Number.isFinite(afterSeconds) ? afterSeconds : undefined
+    );
     return NextResponse.json({ ok: true, code });
   } catch (e) {
     const message = e instanceof Error ? e.message : "Failed to search Gmail";
