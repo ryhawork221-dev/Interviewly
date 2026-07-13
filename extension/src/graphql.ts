@@ -782,6 +782,24 @@ export interface BotProfileDetailResult {
   linkedin?: string;
 }
 
+export interface BotApplicationResumeResult {
+  experience?: {
+    title?: string;
+    company?: string;
+    location?: string;
+    startDate?: string;
+    endDate?: string;
+    descriptionLines?: string[];
+  }[];
+  education?: {
+    degree?: string;
+    major?: string;
+    school?: string;
+    startDate?: string;
+    endDate?: string;
+  }[];
+}
+
 /** Contact detail for a profile, used to auto-fill identity fields. */
 export async function gqlProfileDetail(profileId: string): Promise<BotProfileDetailResult> {
   const res = await extensionApollo.query<{
@@ -810,4 +828,41 @@ export async function gqlProfileDetail(profileId: string): Promise<BotProfileDet
     fetchPolicy: "network-only",
   });
   return res.data?.profile?.detail ?? {};
+}
+
+/** Tailored resume content from an application record. */
+export async function gqlBotApplicationResume(
+  applicationId: string
+): Promise<BotApplicationResumeResult> {
+  const res = await extensionApollo.query<{
+    application: { resume?: BotApplicationResumeResult | null } | null;
+  }>({
+    query: gql`
+      query BotApplicationResume($id: ID!) {
+        application(id: $id) {
+          _id
+          resume {
+            experience {
+              title
+              company
+              location
+              startDate
+              endDate
+              descriptionLines
+            }
+            education {
+              degree
+              major
+              school
+              startDate
+              endDate
+            }
+          }
+        }
+      }
+    `,
+    variables: { id: applicationId },
+    fetchPolicy: "network-only",
+  });
+  return res.data?.application?.resume ?? {};
 }
