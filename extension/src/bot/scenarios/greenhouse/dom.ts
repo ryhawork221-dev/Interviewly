@@ -355,13 +355,13 @@ export async function fillReactSelect(id: string, value: string): Promise<boolea
   return reactSelectHasValue(id);
 }
 
-/** Attach a resume File (bytes supplied by the side panel) to the file input. */
-export function attachResumeFile(dataBase64: string, filename: string): boolean {
-  const input = document.getElementById("resume");
-  if (!(input instanceof HTMLInputElement)) return false;
+/** Attach a File (bytes supplied by the side panel) to a Greenhouse file input. */
+function attachFileToInput(fieldId: string, dataBase64: string, filename: string): boolean {
+  const input = document.getElementById(fieldId);
+  if (!(input instanceof HTMLInputElement) || input.type !== "file") return false;
   try {
     const bytes = Uint8Array.from(atob(dataBase64), (c) => c.charCodeAt(0));
-    const file = new File([bytes], filename || "resume.pdf", { type: "application/pdf" });
+    const file = new File([bytes], filename, { type: "application/pdf" });
     const dt = new DataTransfer();
     dt.items.add(file);
     input.files = dt.files;
@@ -370,6 +370,17 @@ export function attachResumeFile(dataBase64: string, filename: string): boolean 
   } catch {
     return false;
   }
+}
+
+/** Attach a resume File (bytes supplied by the side panel) to the file input. */
+export function attachResumeFile(dataBase64: string, filename: string): boolean {
+  return attachFileToInput("resume", dataBase64, filename || "resume.pdf");
+}
+
+/** Attach a generated cover-letter PDF to input#cover_letter. */
+export function attachCoverLetterFile(dataBase64: string, filename: string): boolean {
+  if (fileInputHasValue("cover_letter")) return true;
+  return attachFileToInput("cover_letter", dataBase64, filename || "cover letter.pdf");
 }
 
 export function clickSubmit(): boolean {
@@ -419,9 +430,21 @@ export function resumeFieldInForm(form: HTMLFormElement): boolean {
   );
 }
 
+/** Required cover letter upload widget (aria-required / required marker). */
+export function coverLetterFieldInForm(form: HTMLFormElement): boolean {
+  const upload = form.querySelector<HTMLElement>(
+    '[aria-labelledby="upload-label-cover_letter"].file-upload'
+  );
+  if (!upload) return false;
+  if (upload.getAttribute("aria-required") === "true") return true;
+  if (upload.querySelector(".required")) return true;
+  const input = form.querySelector<HTMLInputElement>("input#cover_letter[type='file']");
+  return input?.required === true;
+}
+
 export function fileInputHasValue(id: string): boolean {
-  // Greenhouse removes input#resume during upload; only the filename UI means done.
-  if (id === "resume") {
+  // Greenhouse removes the file input during upload; filename UI means done.
+  if (id === "resume" || id === "cover_letter") {
     return greenhouseFileUploadShowsFilename(id);
   }
   const el = document.getElementById(id);

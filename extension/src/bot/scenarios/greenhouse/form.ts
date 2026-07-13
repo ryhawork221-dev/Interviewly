@@ -3,12 +3,14 @@ import {
   type BotFormField,
   type BotProfileDetail,
 } from "../../types";
-import { loadPageResume } from "../../pageSession";
+import { loadPageCoverLetter, loadPageResume } from "../../pageSession";
 import {
+  attachCoverLetterFile,
   attachResumeFile,
   checkBox,
   checkCheckboxGroup,
   checkboxChecked,
+  coverLetterFieldInForm,
   extractReactSelectOptions,
   fileInputHasValue,
   fillNativeInput,
@@ -22,6 +24,11 @@ import {
   resumeFieldInForm,
 } from "./dom";
 import { buildProfileFormValues, isProfileFieldId } from "./profileMap";
+
+const GREENHOUSE_COVER_LETTER_FIELD = "cover_letter";
+
+const COVER_LETTER_FILE_DESCRIPTION =
+  "Provide the full cover letter body as plain text (paragraphs separated by blank lines). It will be converted to PDF and uploaded.";
 
 function checkboxGroupLabel(fieldset: HTMLFieldSetElement): string {
   const text = fieldset.querySelector("legend")?.textContent ?? "";
@@ -146,6 +153,19 @@ export async function extractForm(options: {
     }
   }
 
+  if (coverLetterFieldInForm(form)) {
+    if (!onlyInvalid || !fileInputHasValue(GREENHOUSE_COVER_LETTER_FIELD)) {
+      fields.push({
+        id: GREENHOUSE_COVER_LETTER_FIELD,
+        label: "Cover Letter",
+        type: "file",
+        required: true,
+        source: "question",
+        description: COVER_LETTER_FILE_DESCRIPTION,
+      });
+    }
+  }
+
   return fields;
 }
 
@@ -186,6 +206,23 @@ export async function fillForm(
       }
 
       if (field.type === "file") {
+        if (field.id === GREENHOUSE_COVER_LETTER_FIELD) {
+          if (fileInputHasValue(field.id)) {
+            filled.push(field.id);
+          } else {
+            const blob = loadPageCoverLetter(field.id);
+            if (
+              blob?.dataBase64 &&
+              attachCoverLetterFile(blob.dataBase64, blob.filename ?? "cover letter.pdf")
+            ) {
+              filled.push(field.id);
+            } else if (field.required) {
+              missingRequired.push(field.id);
+            }
+          }
+          continue;
+        }
+
         const resume = loadPageResume();
         if (resume?.dataBase64 && attachResumeFile(resume.dataBase64, resume.filename ?? "resume.pdf")) {
           filled.push(field.id);
