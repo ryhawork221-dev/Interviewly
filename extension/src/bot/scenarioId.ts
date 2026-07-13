@@ -29,6 +29,18 @@ const SCENARIO_URL_MATCHERS: { id: string; test: (url: string) => boolean }[] = 
   { id: "jobdiva", test: (url) => /jobdiva\.com\/portal/i.test(url) },
   { id: "lever", test: (url) => /jobs\.lever\.co\/[^/]+\/[^/?#]+/i.test(url) },
   { id: "rippling", test: (url) => /ats\.rippling\.com\/[^/]+\/jobs(\/|\?|$)/i.test(url) },
+  {
+    id: "smartrecruiters",
+    test: (url) => {
+      try {
+        const parsed = new URL(url);
+        if (!/jobs\.smartrecruiters\.com$/i.test(parsed.hostname)) return false;
+        return /^\/[^/]+\/[^/?#]+/.test(parsed.pathname);
+      } catch {
+        return /jobs\.smartrecruiters\.com\/[^/]+\/[^/?#]+/i.test(url);
+      }
+    },
+  },
   { id: "workday", test: (url) => /\.wd\d+\.myworkdayjobs\.com/i.test(url) },
   {
     id: "workable",

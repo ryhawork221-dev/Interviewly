@@ -1,4 +1,4 @@
-import type { BotFormField, BotProfileDetail, BotResumeBlob, BotStartConfig } from "./types";
+import type { BotFormField, BotProfileDetail, BotResumeBlob, BotStartConfig, BotApplicationResume } from "./types";
 
 const CONFIG_KEY = "botApply.config";
 const ANSWERS_KEY = "botApply.answers";
@@ -57,6 +57,10 @@ export function loadPageProfile(): BotProfileDetail | null {
 
 export function loadPageResume(): BotResumeBlob | null {
   return loadPageConfig()?.resume ?? null;
+}
+
+export function loadPageApplicationResume(): BotApplicationResume | null {
+  return loadPageConfig()?.applicationResume ?? null;
 }
 
 export function loadPageCoverLetterBlobs(): Record<string, BotResumeBlob> {

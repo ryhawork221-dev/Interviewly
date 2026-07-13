@@ -30,6 +30,44 @@ function isAnswerValue(value: unknown): value is string | string[] {
   return Array.isArray(value) && value.every((entry) => typeof entry === "string");
 }
 
+function normalizeLabel(label: string): string {
+  return label
+    .replace(/\s+/g, " ")
+    .replace(/[""]/g, '"')
+    .replace(/['']/g, "'")
+    .trim()
+    .toLowerCase();
+}
+
+/** Minimum label overlap length before fuzzy substring matching is allowed. */
+const FUZZY_LABEL_MIN_LEN = 30;
+
+/**
+ * Resolve an answer for a field from a label-keyed (or id-keyed) answer map.
+ * ChatGPT often returns shortened labels for long boilerplate questions.
+ */
+export function findAnswerForField(
+  field: BotFormField,
+  answers: Record<string, string | string[]>
+): string | string[] | null | undefined {
+  if (!isAnswerEmpty(answers[field.id])) return answers[field.id];
+  if (!isAnswerEmpty(answers[field.label])) return answers[field.label];
+
+  const wanted = normalizeLabel(field.label);
+  if (!wanted) return null;
+
+  for (const [key, value] of Object.entries(answers)) {
+    if (isAnswerEmpty(value) || key === field.id) continue;
+    const got = normalizeLabel(key);
+    if (got === wanted) return value;
+    if (wanted.includes(got) || got.includes(wanted)) {
+      const shorter = wanted.length <= got.length ? wanted : got;
+      if (shorter.length >= FUZZY_LABEL_MIN_LEN) return value;
+    }
+  }
+  return null;
+}
+
 /** Copy label-keyed answers onto field ids when ChatGPT did not use ids. */
 export function normalizeAnswersByFields(
   fields: BotFormField[],
@@ -38,8 +76,8 @@ export function normalizeAnswersByFields(
   const normalized = { ...answers };
   for (const field of fields) {
     if (!isAnswerEmpty(normalized[field.id])) continue;
-    const byLabel = answers[field.label];
-    if (!isAnswerEmpty(byLabel)) normalized[field.id] = byLabel;
+    const value = findAnswerForField(field, answers);
+    if (!isAnswerEmpty(value)) normalized[field.id] = value!;
   }
   return normalized;
 }
@@ -102,7 +140,7 @@ export function assertQuestionAnswers(
   answers: Record<string, string | string[]>
 ): void {
   const empty = fields
-    .filter((field) => isAnswerEmpty(answers[field.id]) && isAnswerEmpty(answers[field.label]))
+    .filter((field) => isAnswerEmpty(findAnswerForField(field, answers)))
     .map((field) => field.label || field.id);
   if (empty.length === 0) return;
   throw new WithheldError(`ChatGPT returned empty answers for: ${empty.join(", ")}`);

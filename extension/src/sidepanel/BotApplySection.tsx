@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { fetchWithAuth } from "../api";
 import {
   gqlEarliestBotApplication,
+  gqlBotApplicationResume,
   gqlListeningPaths,
   gqlProfileDetail,
   gqlProfileApplicationCounts,
@@ -504,6 +505,7 @@ export default function BotApplySection() {
 
     setStatus("Loading profile detail…");
     const profileDetail = await gqlProfileDetail(next.profileId);
+    const applicationResume = await gqlBotApplicationResume(next.applicationId);
     const profileName = profileDisplayName(next.profileId, profileDetail, profilesRef.current);
     const jobUrl = resolveBotJobOpenUrl(next.jobDetail.originalLink || next.jobDetail.link);
     setCurrentLog({
@@ -533,6 +535,7 @@ export default function BotApplySection() {
       applicationId: next.applicationId,
       qaPath: qaPathRef.current,
       profileDetail,
+      applicationResume,
       resume,
     };
     botConfigRef.current = config;

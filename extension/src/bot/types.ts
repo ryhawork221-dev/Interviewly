@@ -1,6 +1,23 @@
 // Shared bot-apply types. This module must stay DOM-free and chrome-free so it
 // can be imported by both the content script and the side-panel coordinator.
 
+export interface BotExperienceItem {
+  title?: string;
+  company?: string;
+  location?: string;
+  startDate?: string;
+  endDate?: string;
+  descriptionLines?: string[];
+}
+
+export interface BotEducationItem {
+  degree?: string;
+  major?: string;
+  school?: string;
+  startDate?: string;
+  endDate?: string;
+}
+
 /** Profile contact details used to auto-fill identity fields. */
 export interface BotProfileDetail {
   firstName?: string;
@@ -16,6 +33,12 @@ export interface BotProfileDetail {
   linkedin?: string;
 }
 
+/** Tailored resume content from the application record. */
+export interface BotApplicationResume {
+  experience?: BotExperienceItem[];
+  education?: BotEducationItem[];
+}
+
 /** Resume bytes passed from the side panel on botStart. */
 export interface BotResumeBlob {
   dataBase64: string;
@@ -27,6 +50,7 @@ export interface BotStartConfig {
   applicationId: string;
   qaPath: string;
   profileDetail: BotProfileDetail;
+  applicationResume: BotApplicationResume;
   resume: BotResumeBlob;
 }
 
