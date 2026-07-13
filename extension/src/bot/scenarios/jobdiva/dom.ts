@@ -165,15 +165,10 @@ function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value: strin
   el.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-function isConsentCheckboxLabel(text: string): boolean {
-  return /^i consent/i.test(text.replace(/\s+/g, " ").trim());
-}
-
+/** JobDiva privacy / SMS / data-processing checkboxes use label.jd-checkbox. */
 function consentCheckboxes(root: ParentNode): HTMLInputElement[] {
   const result: HTMLInputElement[] = [];
   for (const wrapper of root.querySelectorAll("label.jd-checkbox")) {
-    const text = (wrapper.textContent ?? "").replace(/\s+/g, " ").trim();
-    if (!isConsentCheckboxLabel(text)) continue;
     const input = wrapper.querySelector<HTMLInputElement>("input[type='checkbox']");
     if (input) result.push(input);
   }
