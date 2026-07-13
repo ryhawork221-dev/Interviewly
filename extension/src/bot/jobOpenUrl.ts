@@ -3,6 +3,7 @@ const ASHBY_APPLICATION_SUFFIX = "/application";
 const FRESHTEAM_APPLICANT_HASH = "#applicant-form";
 const RIPPLING_APPLY_SUFFIX = "/apply";
 const LEVER_APPLY_SUFFIX = "/apply";
+const WORKABLE_APPLY_SUFFIX = "/apply";
 
 /** Normalize a job URL before opening the tab (side panel only). */
 export function resolveBotJobOpenUrl(url: string): string {
@@ -11,6 +12,7 @@ export function resolveBotJobOpenUrl(url: string): string {
   if (/\.freshteam\.com/i.test(url)) return resolveFreshteamUrl(url);
   if (/ats\.rippling\.com/i.test(url)) return resolveRipplingUrl(url);
   if (/jobs\.lever\.co/i.test(url)) return resolveLeverUrl(url);
+  if (/apply\.workable\.com/i.test(url)) return resolveWorkableUrl(url);
   return url;
 }
 
@@ -62,6 +64,22 @@ function resolveLeverUrl(url: string): string {
     const path = u.pathname.replace(/\/$/, "");
     if (!path.endsWith(LEVER_APPLY_SUFFIX)) {
       u.pathname = `${path}${LEVER_APPLY_SUFFIX}`;
+    }
+    return u.href;
+  } catch {
+    return url;
+  }
+}
+
+/** Workable job URLs (apply.workable.com/[org]/j/[jobId]) need /apply appended. */
+function resolveWorkableUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    const path = u.pathname.replace(/\/$/, "");
+    if (/\/j\/[^/]+$/i.test(path)) {
+      u.pathname = `${path}${WORKABLE_APPLY_SUFFIX}`;
+    } else if (!path.endsWith(WORKABLE_APPLY_SUFFIX)) {
+      u.pathname = `${path}${WORKABLE_APPLY_SUFFIX}`;
     }
     return u.href;
   } catch {

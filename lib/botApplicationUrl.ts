@@ -1,6 +1,7 @@
 /** Host suffixes for ATS sites the extension auto-fill bot supports. */
 export const BOT_APPLICATION_HOST_SUFFIXES = [
   "applytojob.com",
+  "apply.workable.com",
   "ats.rippling.com",
   "bamboohr.com",
   "freshteam.com",

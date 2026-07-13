@@ -10,6 +10,7 @@ import { jobdivaScenario } from "./jobdiva";
 import { leverScenario } from "./lever";
 import { ripplingScenario } from "./rippling";
 import { workdayScenario } from "./workday";
+import { workableScenario } from "./workable";
 
 /**
  * Registered ATS scenarios. Add new scenarios here; the first whose `matches`
@@ -27,6 +28,7 @@ export const SCENARIOS: BotScenario[] = [
   leverScenario,
   ripplingScenario,
   workdayScenario,
+  workableScenario,
 ];
 
 export function selectScenario(url: string): BotScenario | null {

@@ -30,6 +30,18 @@ const SCENARIO_URL_MATCHERS: { id: string; test: (url: string) => boolean }[] = 
   { id: "lever", test: (url) => /jobs\.lever\.co\/[^/]+\/[^/?#]+/i.test(url) },
   { id: "rippling", test: (url) => /ats\.rippling\.com\/[^/]+\/jobs(\/|\?|$)/i.test(url) },
   { id: "workday", test: (url) => /\.wd\d+\.myworkdayjobs\.com/i.test(url) },
+  {
+    id: "workable",
+    test: (url) => {
+      try {
+        const parsed = new URL(url);
+        if (!/apply\.workable\.com$/i.test(parsed.hostname)) return false;
+        return /^\/[^/]+(\/|$)/.test(parsed.pathname);
+      } catch {
+        return /apply\.workable\.com\/[^/?#]+/i.test(url);
+      }
+    },
+  },
 ];
 
 export function detectScenarioId(url: string): string | null {

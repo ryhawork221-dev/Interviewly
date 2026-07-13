@@ -1,15 +1,47 @@
 import type { BotFormField } from "./types";
 import { WithheldError } from "./errors";
 
-/** Master prompt returns a ```json code block: { "answers": { field_id: value } }. */
+/** Master prompt returns a ```json code block: { "answers": { field_id: value } } or a flat id/label map. */
 export function parseBatchAnswers(raw: string): Record<string, string | string[]> {
   try {
-    const parsed = JSON.parse(raw) as { answers?: Record<string, string | string[]> };
-    if (parsed && typeof parsed === "object" && parsed.answers) return parsed.answers;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+
+    if (
+      parsed.answers &&
+      typeof parsed.answers === "object" &&
+      !Array.isArray(parsed.answers)
+    ) {
+      return parsed.answers as Record<string, string | string[]>;
+    }
+
+    const entries = Object.entries(parsed).filter(([, value]) => isAnswerValue(value));
+    if (entries.length > 0) {
+      return Object.fromEntries(entries) as Record<string, string | string[]>;
+    }
   } catch {
     /* not JSON */
   }
   return {};
+}
+
+function isAnswerValue(value: unknown): value is string | string[] {
+  if (typeof value === "string") return true;
+  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
+}
+
+/** Copy label-keyed answers onto field ids when ChatGPT did not use ids. */
+export function normalizeAnswersByFields(
+  fields: BotFormField[],
+  answers: Record<string, string | string[]>
+): Record<string, string | string[]> {
+  const normalized = { ...answers };
+  for (const field of fields) {
+    if (!isAnswerEmpty(normalized[field.id])) continue;
+    const byLabel = answers[field.label];
+    if (!isAnswerEmpty(byLabel)) normalized[field.id] = byLabel;
+  }
+  return normalized;
 }
 
 /** Field ids with `type: "file"` from a questions JSON payload. */
@@ -39,6 +71,12 @@ export function buildQuestionsPayload(
       options: f.options,
     };
     if (f.description) question.description = f.description;
+    if (f.maxLength != null && f.maxLength > 0) {
+      question.maxLength = f.maxLength;
+      if (!question.description) {
+        question.description = `Keep the answer within ${f.maxLength} characters.`;
+      }
+    }
     const validationError = feedback[f.id];
     if (validationError) question.validationError = validationError;
     return question;
@@ -64,7 +102,7 @@ export function assertQuestionAnswers(
   answers: Record<string, string | string[]>
 ): void {
   const empty = fields
-    .filter((field) => isAnswerEmpty(answers[field.id]))
+    .filter((field) => isAnswerEmpty(answers[field.id]) && isAnswerEmpty(answers[field.label]))
     .map((field) => field.label || field.id);
   if (empty.length === 0) return;
   throw new WithheldError(`ChatGPT returned empty answers for: ${empty.join(", ")}`);

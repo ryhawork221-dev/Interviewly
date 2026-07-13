@@ -1,4 +1,4 @@
-import { buildQuestionsPayload } from "./answers";
+import { buildQuestionsPayload, normalizeAnswersByFields } from "./answers";
 import {
   buildApplicationQaSnapshot,
   clearPageBotState,
@@ -55,7 +55,8 @@ export async function requestAnswers(
   if (res.coverLetterBlobs && Object.keys(res.coverLetterBlobs).length > 0) {
     mergePageCoverLetterBlobs(res.coverLetterBlobs);
   }
-  return mergePageAnswers(res.answers, fields);
+  const normalized = normalizeAnswersByFields(fields, res.answers);
+  return mergePageAnswers(normalized, fields);
 }
 
 export async function reportDone(
