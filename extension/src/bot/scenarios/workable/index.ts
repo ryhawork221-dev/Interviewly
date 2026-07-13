@@ -2,6 +2,7 @@ import type { Scene } from "../../types";
 import { BotScenario, runScene } from "../base";
 import { detectScene } from "./scenes";
 import { WORKABLE_SCENES } from "./scenes/constants";
+import { workableDescriptionScene } from "./scenes/descriptionScene";
 import { workableFormScene } from "./scenes/formScene";
 
 /**
@@ -17,11 +18,11 @@ export class WorkableScenario extends BotScenario {
   matches(url: string): boolean {
     try {
       const parsed = new URL(url);
-      if (!/apply\.workable\.com$/i.test(parsed.hostname)) return false;
+      if (!/apply\.workable\.com|jobs\.workable\.com$/i.test(parsed.hostname)) return false;
       // Job apply pages, org landing, and closed-job redirects (?not_found=true).
-      return /^\/[^/]+(\/|$)/.test(parsed.pathname);
+      return /^\/[^/]+(\/|$)/.test(parsed.pathname) || parsed.pathname === "/";
     } catch {
-      return /apply\.workable\.com\/[^/?#]+/i.test(url);
+      return /(?:apply|jobs)\.workable\.com\/[^/?#]+/i.test(url);
     }
   }
 
@@ -31,6 +32,9 @@ export class WorkableScenario extends BotScenario {
 
   async handleScene(scene: Scene): Promise<void> {
     switch (scene) {
+      case WORKABLE_SCENES.description:
+        await runScene(workableDescriptionScene);
+        break;
       case WORKABLE_SCENES.form:
         await runScene(workableFormScene);
         break;

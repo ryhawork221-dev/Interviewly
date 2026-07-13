@@ -12,7 +12,7 @@ export function resolveBotJobOpenUrl(url: string): string {
   if (/\.freshteam\.com/i.test(url)) return resolveFreshteamUrl(url);
   if (/ats\.rippling\.com/i.test(url)) return resolveRipplingUrl(url);
   if (/jobs\.lever\.co/i.test(url)) return resolveLeverUrl(url);
-  if (/apply\.workable\.com/i.test(url)) return resolveWorkableUrl(url);
+  if (/jobs\.workable\.com|apply\.workable\.com/i.test(url)) return resolveWorkableUrl(url);
   return url;
 }
 
@@ -71,10 +71,15 @@ function resolveLeverUrl(url: string): string {
   }
 }
 
-/** Workable job URLs (apply.workable.com/[org]/j/[jobId]) need /apply appended. */
+/** Workable job URLs (jobs.workable.com listings or apply.workable.com/[org]/j/[jobId]) need /apply. */
 function resolveWorkableUrl(url: string): string {
   try {
     const u = new URL(url);
+
+    if (/jobs\.workable\.com$/i.test(u.hostname)) {
+      return url;
+    }
+
     const path = u.pathname.replace(/\/$/, "");
     if (/\/j\/[^/]+$/i.test(path)) {
       u.pathname = `${path}${WORKABLE_APPLY_SUFFIX}`;

@@ -8,6 +8,9 @@ import {
   WORKABLE_PROFILE_FIELDS,
 } from "./profileMap";
 
+const FIELD_CONTAINER_SELECTOR = '[class*="styles__field--"]';
+const REQUIRED_MARKER_SELECTOR = '[class*="33eUF"]';
+
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -24,9 +27,12 @@ export function hasRequiredAvatar(form: HTMLFormElement | null = getForm()): boo
 
   if (input.hasAttribute("required") || input.getAttribute("aria-required") === "true") return true;
 
-  const container = input.closest(".styles--3IYUq");
-  return container?.querySelector("strong")?.textContent?.trim() === "*" ||
-  container?.querySelector(".styles--33eUF") != null;
+  const container =
+    input.closest(FIELD_CONTAINER_SELECTOR) ?? input.closest(".styles--3IYUq");
+  return (
+    container?.querySelector("strong")?.textContent?.trim() === "*" ||
+    container?.querySelector(REQUIRED_MARKER_SELECTOR) != null
+  );
 }
 
 export function getForm(): HTMLFormElement | null {
@@ -36,12 +42,32 @@ export function getForm(): HTMLFormElement | null {
 export function hasApplyForm(): boolean {
   if (hasApplySuccess()) return false;
   if (isClosedPage()) return false;
-  const form = getForm();
-  if (!form) return false;
-  return form.querySelector('[data-ui="apply-button"]') != null;
+  return getForm() != null;
 }
 
-/** Post-submit — /apply/?success or successful-submit panel. */
+/** Job overview — Apply now on jobs board or apply link before the form. */
+export function hasJobDescriptionApply(): boolean {
+  return (
+    document.querySelector('button[data-ui="overview-apply-now"]') != null ||
+    document.querySelector('a[data-ui="apply-button"]') != null
+  );
+}
+
+export function clickJobDescriptionApply(): boolean {
+  const overview = document.querySelector<HTMLElement>('button[data-ui="overview-apply-now"]');
+  if (overview) {
+    overview.click();
+    return true;
+  }
+  const link = document.querySelector<HTMLElement>('a[data-ui="apply-button"]');
+  if (link) {
+    link.click();
+    return true;
+  }
+  return false;
+}
+
+/** Post-submit — /apply/?success, successful-submit panel, or success modal. */
 export function isSuccessUrl(url = location.href): boolean {
   try {
     const parsed = new URL(url);
@@ -57,10 +83,11 @@ export function isSuccessUrl(url = location.href): boolean {
 export function hasApplySuccess(): boolean {
   if (isSuccessUrl()) return true;
   if (document.querySelector('[data-ui="successful-submit"]')) return true;
+  if (document.querySelector('[data-ui="application-form-success-subtitle"]')) return true;
 
   const text = bodyText();
   return (
-    /thank you!/i.test(text) &&
+    /thank you!?/i.test(text) &&
     /application has been submitted successfully/i.test(text)
   );
 }
@@ -210,7 +237,44 @@ export function clampToMaxLength(text: string, maxLength?: number): string {
 }
 
 function fieldContainer(el: Element): Element | null {
-  return el.closest(".styles--3IYUq") ?? el.closest('[data-ui="section-fields"] > div');
+  return (
+    el.closest(FIELD_CONTAINER_SELECTOR) ??
+    el.closest(".styles--3IYUq") ??
+    el.closest('[data-ui="section-fields"] > div')
+  );
+}
+
+function hasRequiredMarker(container: Element): boolean {
+  if (container.querySelector(REQUIRED_MARKER_SELECTOR)) return true;
+  return container.querySelector('[required], [aria-required="true"]') != null;
+}
+
+/** All labeled field wrappers in the application form (profile, summary, screening questions). */
+function formFieldContainers(form: HTMLFormElement): Element[] {
+  const seen = new Set<Element>();
+  const containers: Element[] = [];
+
+  const push = (container: Element | null | undefined) => {
+    if (!container || seen.has(container)) return;
+    seen.add(container);
+    containers.push(container);
+  };
+
+  form
+    .querySelectorAll(`${FIELD_CONTAINER_SELECTOR}, [data-ui="section-fields"] > div, .styles--3IYUq`)
+    .forEach((el) => push(el));
+
+  for (const el of form.querySelectorAll(
+    "textarea[name], input[name]:not([type='hidden']), select[name], fieldset[data-ui]"
+  )) {
+    if (el instanceof HTMLInputElement) {
+      const name = el.name || el.getAttribute("data-ui") || "";
+      if (isSkippableFieldName(name)) continue;
+    }
+    push(fieldContainer(el));
+  }
+
+  return containers;
 }
 
 function labelFromIds(ids: string): string {
@@ -300,7 +364,7 @@ export function isRequiredField(el: Element): boolean {
     if (el.required || el.getAttribute("aria-required") === "true") return true;
 
     const container = fieldContainer(el);
-    if (container?.querySelector(".styles--33eUF")) return true;
+    if (hasRequiredMarker(container ?? el)) return true;
   }
 
   return false;
@@ -395,6 +459,48 @@ function workableComboboxHasValue(container: Element): boolean {
   return display.length > 0 && !/^select an option/i.test(display);
 }
 
+function workableComboboxHasError(container: Element): boolean {
+  const combobox = workableComboboxInContainer(container);
+  if (!combobox) return false;
+  if (combobox.getAttribute("data-error") === "true") return true;
+
+  const dataUi = combobox.getAttribute("data-ui");
+  if (dataUi) {
+    const errorEl = document.getElementById(`${dataUi}_error`);
+    const msg = (errorEl?.textContent ?? "").replace(/\s+/g, " ").trim();
+    if (msg.length > 0) return true;
+  }
+
+  return container.querySelector('[class*="error--3D541"]') != null;
+}
+
+function workableComboboxDisplayValue(container: Element): string {
+  return (workableComboboxTrigger(container)?.value ?? "").trim();
+}
+
+function workableComboboxMatchesAnswer(container: Element, value: string): boolean {
+  if (workableComboboxHasError(container)) return false;
+  if (!workableComboboxHasValue(container)) return false;
+
+  const wanted = normalizeChoice(value);
+  const display = normalizeChoice(workableComboboxDisplayValue(container));
+  if (!display) return false;
+  if (display === wanted) return true;
+  return display.includes(wanted) || wanted.includes(display);
+}
+
+function clickComboboxOption(option: Element): void {
+  const clickTarget =
+    option.querySelector<HTMLElement>('[data-role="option-label"]') ??
+    option.querySelector<HTMLElement>('[role="presentation"]') ??
+    (option instanceof HTMLElement ? option : null);
+  if (!clickTarget) return;
+
+  clickTarget.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+  clickTarget.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  clickTarget.click();
+}
+
 function detectControl(container: Element): CustomQuestionControl | null {
   if (workableComboboxInContainer(container)) return "select";
   if (container.querySelector('fieldset[role="radiogroup"], [role="radiogroup"]')) return "radio";
@@ -421,8 +527,7 @@ function detectControl(container: Element): CustomQuestionControl | null {
 function isRequiredQuestionContainer(container: Element): boolean {
   const label = questionLabelForContainer(container);
   if (label && isOptionalLabel(label)) return false;
-  if (container.querySelector(".styles--33eUF")) return true;
-  return container.querySelector('[required], [aria-required="true"]') != null;
+  return hasRequiredMarker(container);
 }
 
 function profileFieldNames(form: HTMLFormElement): string[] {
@@ -494,15 +599,15 @@ function questionFieldName(container: Element): string | null {
 export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
   const questions: CustomQuestion[] = [];
 
-  form.querySelectorAll('[data-ui="section-fields"] .styles--3IYUq').forEach((container) => {
-    if (isProfileQuestionContainer(container)) return;
-    if (!isRequiredQuestionContainer(container)) return;
+  for (const container of formFieldContainers(form)) {
+    if (isProfileQuestionContainer(container)) continue;
+    if (!isRequiredQuestionContainer(container)) continue;
 
     const control = detectControl(container);
-    if (!control) return;
+    if (!control) continue;
 
     const label = questionLabelForContainer(container);
-    if (!label) return;
+    if (!label) continue;
 
     const id = questionFieldName(container) ?? label;
 
@@ -512,7 +617,7 @@ export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
       control,
       element: container,
     });
-  });
+  }
 
   return questions;
 }
@@ -520,7 +625,7 @@ export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
 export function gdprFieldContainer(form: HTMLFormElement): Element | null {
   const root = form.querySelector('[data-ui="gdpr"]');
   if (!root) return null;
-  return root.querySelector(".styles--3IYUq") ?? root;
+  return root.querySelector(FIELD_CONTAINER_SELECTOR) ?? root.querySelector(".styles--3IYUq") ?? root;
 }
 
 export function gdprFieldLabel(form: HTMLFormElement): string {
@@ -571,7 +676,19 @@ function normalizeChoice(value: string): string {
 }
 
 function workableChoiceOptions(container: Element, role: "radio" | "checkbox"): Element[] {
-  return Array.from(container.querySelectorAll(`[data-ui="option"][role="${role}"]`));
+  const explicit = Array.from(container.querySelectorAll(`[data-ui="option"][role="${role}"]`));
+  if (explicit.length > 0) return explicit;
+
+  // Newer markup: <label data-checked><div role="checkbox|radio" aria-checked>…</div><span id="…_label_X">…</span></label>
+  const seen = new Set<Element>();
+  const options: Element[] = [];
+  for (const el of container.querySelectorAll(`[role="${role}"]`)) {
+    const option = el.closest("label") ?? el;
+    if (seen.has(option)) continue;
+    seen.add(option);
+    options.push(option);
+  }
+  return options;
 }
 
 function optionLabel(option: Element): string {
@@ -629,11 +746,15 @@ function optionMatchesChoice(option: Element, wanted: string): boolean {
   if (value === wanted) return true;
   if (value === "true" && (wanted === "yes" || wanted === "y")) return true;
   if (value === "false" && (wanted === "no" || wanted === "n")) return true;
+  if (wanted === "true" && (label === "yes" || label === "y")) return true;
+  if (wanted === "false" && (label === "no" || label === "n")) return true;
   return false;
 }
 
 function optionIsSelected(option: Element, role: "radio" | "checkbox"): boolean {
   if (option.getAttribute("aria-checked") === "true") return true;
+  if (option.getAttribute("data-checked") === "true") return true;
+  if (option.querySelector(`[role="${role}"][aria-checked="true"]`)) return true;
   const input = option.querySelector<HTMLInputElement>(`input[type="${role}"]`);
   return input?.checked ?? false;
 }
@@ -662,18 +783,38 @@ export function checkboxMatchesAnswer(container: Element, value: string | string
   );
 }
 
+function radioGroupRoot(option: Element): Element {
+  return (
+    option.closest('fieldset[role="radiogroup"], [role="radiogroup"]') ??
+    option.parentElement ??
+    option
+  );
+}
+
 function selectWorkableChoiceOption(option: Element, role: "radio" | "checkbox"): void {
-  const label = option.querySelector<HTMLElement>("label");
+  const input = option.querySelector<HTMLInputElement>(`input[type="${role}"]`);
+  const label = input?.closest("label") ?? option.querySelector<HTMLElement>("label");
+  const roleEl =
+    option.getAttribute("role") === role
+      ? (option as HTMLElement)
+      : option.querySelector<HTMLElement>(`[role="${role}"]`);
+
   if (label) {
     label.click();
+  } else if (roleEl) {
+    roleEl.click();
   } else if (option instanceof HTMLElement) {
     option.click();
   }
 
-  const input = option.querySelector<HTMLInputElement>(`input[type="${role}"]`);
-  if (input && !input.checked) {
+  if (!optionIsSelected(option, role) && input) {
+    input.click();
+  }
+
+  if (!optionIsSelected(option, role) && input) {
     if (role === "radio") {
-      for (const other of option.parentElement?.querySelectorAll<HTMLInputElement>('input[type="radio"]') ?? []) {
+      const group = radioGroupRoot(option);
+      for (const other of group.querySelectorAll<HTMLInputElement>('input[type="radio"]')) {
         other.checked = other === input;
       }
     } else {
@@ -728,7 +869,7 @@ function selectElementHasValue(select: HTMLSelectElement): boolean {
 export function questionSelectHasValue(container: Element): boolean {
   const select = selectInContainer(container);
   if (select) return selectElementHasValue(select);
-  return workableComboboxHasValue(container);
+  return workableComboboxHasValue(container) && !workableComboboxHasError(container);
 }
 
 export function customQuestionHasValue(question: CustomQuestion): boolean {
@@ -756,8 +897,12 @@ export function customQuestionMatchesAnswer(
     case "checkbox":
       return checkboxMatchesAnswer(question.element, answer);
     case "select":
-    case "textarea":
-    case "text":
+      if (workableComboboxInContainer(question.element)) {
+        return workableComboboxMatchesAnswer(
+          question.element,
+          String(Array.isArray(answer) ? answer[0] : answer)
+        );
+      }
       return customQuestionHasValue(question);
     default:
       return customQuestionHasValue(question);
@@ -875,7 +1020,14 @@ export function fillRadio(container: Element, value: string): boolean {
     const match = options.find((option) => optionMatchesChoice(option, wanted));
     if (!match) return false;
     selectWorkableChoiceOption(match, "radio");
-    return radioMatchesAnswer(container, value);
+    if (radioMatchesAnswer(container, value)) return true;
+
+    const input = match.querySelector<HTMLInputElement>('input[type="radio"]');
+    if (input) {
+      input.click();
+      if (radioMatchesAnswer(container, value)) return true;
+    }
+    return false;
   }
 
   const inputs = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
@@ -960,15 +1112,16 @@ export function fillTextInput(container: Element, value: string): boolean {
 }
 
 async function fillWorkableCombobox(container: Element, value: string): Promise<boolean> {
-  if (workableComboboxHasValue(container)) return true;
+  if (workableComboboxMatchesAnswer(container, value)) return true;
 
   const combobox = workableComboboxInContainer(container);
   const trigger = workableComboboxTrigger(container);
   if (!combobox || !trigger) return false;
 
   if (combobox.getAttribute("data-open") !== "true") {
+    trigger.focus();
     trigger.click();
-    await sleep(200);
+    await sleep(250);
   }
 
   const wanted = normalizeChoice(value);
@@ -994,13 +1147,20 @@ async function fillWorkableCombobox(container: Element, value: string): Promise<
 
   if (!match) return false;
 
-  const clickTarget =
-    match.querySelector<HTMLElement>('[role="presentation"]') ??
-    match.querySelector<HTMLElement>('[data-role="option-label"]') ??
-    (match instanceof HTMLElement ? match : null);
-  clickTarget?.click();
-  await sleep(200);
-  return workableComboboxHasValue(container);
+  clickComboboxOption(match);
+  await sleep(300);
+
+  if (!workableComboboxMatchesAnswer(container, value)) {
+    if (match instanceof HTMLElement) match.click();
+    await sleep(300);
+  }
+
+  if (combobox.getAttribute("data-open") === "true") {
+    trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await sleep(100);
+  }
+
+  return workableComboboxMatchesAnswer(container, value);
 }
 
 export async function fillSelect(container: Element, value: string): Promise<boolean> {

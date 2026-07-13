@@ -35,10 +35,10 @@ const SCENARIO_URL_MATCHERS: { id: string; test: (url: string) => boolean }[] = 
     test: (url) => {
       try {
         const parsed = new URL(url);
-        if (!/apply\.workable\.com$/i.test(parsed.hostname)) return false;
-        return /^\/[^/]+(\/|$)/.test(parsed.pathname);
+        if (!/apply\.workable\.com|jobs\.workable\.com$/i.test(parsed.hostname)) return false;
+        return /^\/[^/]+(\/|$)/.test(parsed.pathname) || parsed.pathname === "/";
       } catch {
-        return /apply\.workable\.com\/[^/?#]+/i.test(url);
+        return /(?:apply|jobs)\.workable\.com\/[^/?#]+/i.test(url);
       }
     },
   },
