@@ -273,7 +273,33 @@ export async function typeTextIncrementally(
 
 /** React-selects that need typed search (async / lazy-loaded option lists). */
 export function isSearchableReactSelect(id: string): boolean {
-  return id === "candidate-location" || /^school--\d+$/.test(id);
+  return (
+    id === "candidate-location" ||
+    /^(school|degree|discipline)--\d+$/.test(id)
+  );
+}
+
+/**
+ * Check Greenhouse employment "Current role" (fieldset or single checkbox).
+ * End-date controls disable once this is checked.
+ */
+export function checkCurrentRole(index: number): boolean {
+  const id = `current-role-${index}`;
+  if (checkboxChecked(id)) return true;
+
+  const group = document.getElementById(id);
+  if (group) {
+    const input =
+      group instanceof HTMLInputElement && group.type === "checkbox"
+        ? group
+        : group.querySelector<HTMLInputElement>("input[type='checkbox']:not([disabled])");
+    if (input) {
+      if (!input.checked) input.click();
+      return input.checked;
+    }
+  }
+
+  return checkCheckboxGroup(id, "Current role") || checkCheckboxGroup(id, "current");
 }
 
 /** Fill a react-select using search or static option matching as appropriate. */
@@ -284,8 +310,8 @@ export async function fillReactSelectField(id: string, value: string): Promise<b
 }
 
 /**
- * Async react-select (e.g. candidate-location, school--0): focus, type a search
- * string, wait for options to load, then pick the first result.
+ * Async react-select (e.g. candidate-location, school--0, degree--0): focus, type a
+ * search string, wait for options to load, then pick the first result.
  */
 export async function fillReactSelectBySearch(id: string, searchText: string): Promise<boolean> {
   if (reactSelectHasValue(id)) return true;

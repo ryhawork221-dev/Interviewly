@@ -1,4 +1,9 @@
-import type { BotProfileDetail } from "../../types";
+import type {
+  BotApplicationResume,
+  BotEducationItem,
+  BotExperienceItem,
+  BotProfileDetail,
+} from "../../types";
 
 /**
  * Greenhouse form field ids we fill from profile data (not ChatGPT).
@@ -14,9 +19,41 @@ export const GREENHOUSE_PROFILE_FIELD_IDS = new Set([
   "preferred_name",
 ]);
 
+const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+
+/** Education entry fields: school--0, degree--0, start-year--0, … */
+const EDUCATION_FIELD_RE =
+  /^(school|degree|discipline|start-month|start-year|end-month|end-year)--\d+$/;
+
+/** Employment entry fields: company-name-0, title-0, current-role-0, … */
+const EMPLOYMENT_FIELD_RE =
+  /^(company-name|title|start-date-month|start-date-year|end-date-month|end-date-year|current-role)-\d+$/;
+
+export function isEducationFieldId(id: string): boolean {
+  return EDUCATION_FIELD_RE.test(id);
+}
+
+export function isEmploymentFieldId(id: string): boolean {
+  return EMPLOYMENT_FIELD_RE.test(id);
+}
+
 export function isProfileFieldId(id: string): boolean {
   if (id === "resume") return true;
   if (id.startsWith("gdpr_")) return true;
+  if (isEducationFieldId(id) || isEmploymentFieldId(id)) return true;
   return GREENHOUSE_PROFILE_FIELD_IDS.has(id);
 }
 
@@ -37,6 +74,60 @@ function locationSearch(profile: BotProfileDetail): string {
   return city || state;
 }
 
+export function primaryExperience(resume: BotApplicationResume): BotExperienceItem | null {
+  const items = resume.experience ?? [];
+  return items.find((item) => item.title?.trim() || item.company?.trim()) ?? null;
+}
+
+export function primaryEducation(resume: BotApplicationResume): BotEducationItem | null {
+  const items = resume.education ?? [];
+  return items.find((item) => item.school?.trim() || item.degree?.trim()) ?? null;
+}
+
+function isExactDateFormat(dateStr: string): boolean {
+  const s = dateStr.trim();
+  if (!s) return false;
+  if (/^\d{4}-\d{1,2}(-\d{1,2})?$/.test(s)) return true;
+  if (/^\d{1,2}\/\d{4}$/.test(s)) return true;
+  if (/^\d{4}$/.test(s)) return true;
+  if (/^[A-Za-z]+\s+\d{4}$/.test(s)) return true;
+  return false;
+}
+
+/** True when the role is ongoing — empty, "Present"/"Current", or not a parseable end date. */
+export function isCurrentRole(endDate?: string): boolean {
+  const value = (endDate ?? "").trim();
+  if (!value) return true;
+  if (/present|current|now/i.test(value)) return true;
+  return !isExactDateFormat(value);
+}
+
+export function parseYearMonth(dateStr?: string): { month?: number; year?: number } | null {
+  const s = (dateStr ?? "").trim();
+  if (!s || /present|current|now/i.test(s)) return null;
+
+  let m = s.match(/^(\d{4})-(\d{1,2})(?:-\d{1,2})?$/);
+  if (m) return { year: Number(m[1]), month: Number(m[2]) };
+
+  m = s.match(/^(\d{1,2})\/(\d{4})$/);
+  if (m) return { year: Number(m[2]), month: Number(m[1]) };
+
+  m = s.match(/^(\d{4})$/);
+  if (m) return { year: Number(m[1]) };
+
+  m = s.match(/^([A-Za-z]+)\s+(\d{4})$/);
+  if (m) {
+    const idx = MONTH_NAMES.findIndex((name) => name.toLowerCase() === m![1].toLowerCase());
+    if (idx >= 0) return { year: Number(m[2]), month: idx + 1 };
+  }
+
+  return null;
+}
+
+export function monthLabel(month: number): string {
+  return MONTH_NAMES[month - 1] ?? "";
+}
+
 /**
  * Build fill values keyed by Greenhouse form field id.
  * Profile detail keys (firstName, …) do not match form ids (first_name, …).
@@ -55,4 +146,67 @@ export function buildProfileFormValues(profile: BotProfileDetail): Record<string
   if (location) values["candidate-location"] = location;
 
   return values;
+}
+
+function setDateFields(
+  values: Record<string, string>,
+  monthId: string,
+  yearId: string,
+  dateStr?: string
+): void {
+  const parsed = parseYearMonth(dateStr);
+  if (!parsed) return;
+  if (parsed.month != null) {
+    const label = monthLabel(parsed.month);
+    if (label) values[monthId] = label;
+  }
+  if (parsed.year != null) values[yearId] = String(parsed.year);
+}
+
+/**
+ * Map application resume experience/education onto the first Greenhouse entries
+ * (index/key 0). Employment "current role" is signaled via `current-role-0`.
+ */
+export function buildResumeFormValues(resume: BotApplicationResume): Record<string, string> {
+  const values: Record<string, string> = {};
+
+  const exp = primaryExperience(resume);
+  if (exp) {
+    if (exp.company?.trim()) values["company-name-0"] = exp.company.trim();
+    if (exp.title?.trim()) values["title-0"] = exp.title.trim();
+    setDateFields(values, "start-date-month-0", "start-date-year-0", exp.startDate);
+
+    if (isCurrentRole(exp.endDate)) {
+      values["current-role-0"] = "Current role";
+    } else {
+      setDateFields(values, "end-date-month-0", "end-date-year-0", exp.endDate);
+    }
+  }
+
+  const edu = primaryEducation(resume);
+  if (edu) {
+    if (edu.school?.trim()) values["school--0"] = edu.school.trim();
+    if (edu.degree?.trim()) values["degree--0"] = edu.degree.trim();
+    if (edu.major?.trim()) values["discipline--0"] = edu.major.trim();
+    setDateFields(values, "start-month--0", "start-year--0", edu.startDate);
+    if (!isCurrentRole(edu.endDate)) {
+      setDateFields(values, "end-month--0", "end-year--0", edu.endDate);
+    }
+  }
+
+  return values;
+}
+
+/** Employment entry index from a field id, or null. */
+export function employmentIndex(id: string): number | null {
+  const m = id.match(/^(?:company-name|title|start-date-month|start-date-year|end-date-month|end-date-year|current-role)-(\d+)$/);
+  return m ? Number(m[1]) : null;
+}
+
+export function currentRoleFieldId(index: number): string {
+  return `current-role-${index}`;
+}
+
+export function isEmploymentEndDateFieldId(id: string): boolean {
+  return /^(end-date-month|end-date-year)-\d+$/.test(id);
 }

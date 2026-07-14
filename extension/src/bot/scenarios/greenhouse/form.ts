@@ -3,12 +3,17 @@ import {
   type BotFormField,
   type BotProfileDetail,
 } from "../../types";
-import { loadPageCoverLetter, loadPageResume } from "../../pageSession";
+import {
+  loadPageApplicationResume,
+  loadPageCoverLetter,
+  loadPageResume,
+} from "../../pageSession";
 import {
   attachCoverLetterFile,
   attachResumeFile,
   checkBox,
   checkCheckboxGroup,
+  checkCurrentRole,
   checkboxChecked,
   coverLetterFieldInForm,
   extractReactSelectOptions,
@@ -23,7 +28,13 @@ import {
   reactSelectHasValue,
   resumeFieldInForm,
 } from "./dom";
-import { buildProfileFormValues, isProfileFieldId } from "./profileMap";
+import {
+  buildProfileFormValues,
+  buildResumeFormValues,
+  employmentIndex,
+  isEmploymentEndDateFieldId,
+  isProfileFieldId,
+} from "./profileMap";
 
 const GREENHOUSE_COVER_LETTER_FIELD = "cover_letter";
 
@@ -47,8 +58,27 @@ function groupedCheckboxFieldset(input: HTMLInputElement): HTMLFieldSetElement |
   return fieldset.id && options.length > 1 ? fieldset : null;
 }
 
+/** End-date employment fields are satisfied when "Current role" is checked. */
+function employmentEndDateSatisfied(id: string): boolean {
+  if (!isEmploymentEndDateFieldId(id)) return false;
+  const index = employmentIndex(id);
+  return index != null && checkboxChecked(`current-role-${index}`);
+}
+
+function controlDisabled(id: string): boolean {
+  const el = document.getElementById(id);
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+    return el.disabled;
+  }
+  const shell = el?.closest(".select-shell") ?? el?.closest(".select");
+  const input = shell?.querySelector<HTMLInputElement>("input[role='combobox']");
+  return Boolean(input?.disabled);
+}
+
 /** True when the field currently holds a value in the DOM (read-only check). */
 export function isFieldFilled(field: BotFormField): boolean {
+  if (employmentEndDateSatisfied(field.id) || controlDisabled(field.id)) return true;
+
   switch (field.type) {
     case "checkbox":
       return checkboxChecked(field.id);
@@ -78,8 +108,8 @@ export async function extractForm(options: {
     .querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input.input__single-line, textarea")
     .forEach((el) => {
       const id = el.id;
-      if (!id || !isRequired(el, id)) return;
-      if (onlyInvalid && nativeInputHasValue(id)) return;
+      if (!id || el.disabled || !isRequired(el, id)) return;
+      if (onlyInvalid && (nativeInputHasValue(id) || employmentEndDateSatisfied(id))) return;
       const label = labelFor(id);
       const source = isProfileFieldId(id) ? "profile" : "question";
       fields.push({
@@ -94,8 +124,8 @@ export async function extractForm(options: {
   const comboboxes = form.querySelectorAll<HTMLInputElement>("input[role='combobox']");
   for (const el of comboboxes) {
     const id = el.id;
-    if (!id || !isRequired(el, id)) continue;
-    if (onlyInvalid && reactSelectHasValue(id)) continue;
+    if (!id || el.disabled || !isRequired(el, id)) continue;
+    if (onlyInvalid && (reactSelectHasValue(id) || employmentEndDateSatisfied(id))) continue;
     let selectOptions: string[] | undefined;
     if (loadSelectOptions && !isSearchableReactSelect(id)) {
       const options = await extractReactSelectOptions(id);
@@ -188,10 +218,25 @@ export async function fillForm(
 ): Promise<BotFillResult> {
   const filled: string[] = [];
   const missingRequired: string[] = [];
-  const profileValues = buildProfileFormValues(profileDetail);
+  const profileValues = {
+    ...buildProfileFormValues(profileDetail),
+    ...buildResumeFormValues(loadPageApplicationResume() ?? {}),
+  };
+
+  // Check "Current role" before filling end dates (disables those controls).
+  for (const [id, value] of Object.entries(profileValues)) {
+    if (!value || !id.startsWith("current-role-")) continue;
+    const index = employmentIndex(id);
+    if (index != null) checkCurrentRole(index);
+  }
 
   for (const field of fields) {
     try {
+      if (employmentEndDateSatisfied(field.id) || controlDisabled(field.id)) {
+        filled.push(field.id);
+        continue;
+      }
+
       if (field.type === "checkbox") {
         if (checkBox(field.id)) filled.push(field.id);
         else if (field.required) missingRequired.push(field.id);
