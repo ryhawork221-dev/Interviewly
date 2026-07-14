@@ -26,6 +26,7 @@ import {
   labelFor,
   nativeInputHasValue,
   reactSelectHasValue,
+  questionResumeFileFieldsInForm,
   resumeFieldInForm,
 } from "./dom";
 import {
@@ -37,6 +38,13 @@ import {
 } from "./profileMap";
 
 const GREENHOUSE_COVER_LETTER_FIELD = "cover_letter";
+
+function isResumeFileField(field: BotFormField): boolean {
+  if (field.type !== "file") return false;
+  if (field.id === "resume") return true;
+  if (field.id === GREENHOUSE_COVER_LETTER_FIELD) return false;
+  return /\bresume\b|\bcv\b/i.test(field.label);
+}
 
 const COVER_LETTER_FILE_DESCRIPTION =
   "Provide the full cover letter body as plain text (paragraphs separated by blank lines). It will be converted to PDF and uploaded.";
@@ -183,6 +191,17 @@ export async function extractForm(options: {
     }
   }
 
+  for (const resumeField of questionResumeFileFieldsInForm(form)) {
+    if (onlyInvalid && fileInputHasValue(resumeField.id)) continue;
+    fields.push({
+      id: resumeField.id,
+      label: resumeField.label,
+      type: "file",
+      required: true,
+      source: "profile",
+    });
+  }
+
   if (coverLetterFieldInForm(form)) {
     if (!onlyInvalid || !fileInputHasValue(GREENHOUSE_COVER_LETTER_FIELD)) {
       fields.push({
@@ -268,10 +287,20 @@ export async function fillForm(
           continue;
         }
 
-        const resume = loadPageResume();
-        if (resume?.dataBase64 && attachResumeFile(resume.dataBase64, resume.filename ?? "resume.pdf")) {
-          filled.push(field.id);
-        } else if (field.required) missingRequired.push(field.id);
+        if (isResumeFileField(field)) {
+          const resume = loadPageResume();
+          if (
+            resume?.dataBase64 &&
+            attachResumeFile(resume.dataBase64, resume.filename ?? "resume.pdf", field.id)
+          ) {
+            filled.push(field.id);
+          } else if (field.required) {
+            missingRequired.push(field.id);
+          }
+          continue;
+        }
+
+        if (field.required) missingRequired.push(field.id);
         continue;
       }
 

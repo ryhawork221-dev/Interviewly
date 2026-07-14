@@ -398,9 +398,14 @@ function attachFileToInput(fieldId: string, dataBase64: string, filename: string
   }
 }
 
-/** Attach a resume File (bytes supplied by the side panel) to the file input. */
-export function attachResumeFile(dataBase64: string, filename: string): boolean {
-  return attachFileToInput("resume", dataBase64, filename || "resume.pdf");
+/** Attach a resume File (bytes supplied by the side panel) to a file input. */
+export function attachResumeFile(
+  dataBase64: string,
+  filename: string,
+  fieldId = "resume"
+): boolean {
+  if (fileInputHasValue(fieldId)) return true;
+  return attachFileToInput(fieldId, dataBase64, filename || "resume.pdf");
 }
 
 /** Attach a generated cover-letter PDF to input#cover_letter. */
@@ -454,6 +459,46 @@ export function resumeFieldInForm(form: HTMLFormElement): boolean {
     form.querySelector("input#resume[type='file']") != null ||
     form.querySelector('[aria-labelledby="upload-label-resume"].file-upload') != null
   );
+}
+
+function fileUploadFieldId(upload: HTMLElement): string {
+  const input = upload.querySelector<HTMLInputElement>('input[type="file"]');
+  if (input?.id) return input.id;
+  const labelledBy = upload.getAttribute("aria-labelledby") ?? "";
+  return labelledBy.replace(/^upload-label-/, "").trim();
+}
+
+function fileUploadLabel(upload: HTMLElement): string {
+  const labelEl =
+    upload.querySelector(".upload-label") ??
+    document.getElementById(upload.getAttribute("aria-labelledby") ?? "");
+  return (labelEl?.textContent ?? "").replace(/\*/g, "").trim();
+}
+
+function isRequiredFileUpload(upload: HTMLElement): boolean {
+  if (upload.getAttribute("aria-required") === "true") return true;
+  if (upload.querySelector(".required")) return true;
+  const input = upload.querySelector<HTMLInputElement>('input[type="file"]');
+  return input?.required === true;
+}
+
+/**
+ * Required custom question file uploads labeled as Resume (not the standard
+ * `#resume` / `#cover_letter` widgets).
+ */
+export function questionResumeFileFieldsInForm(
+  form: HTMLFormElement
+): { id: string; label: string }[] {
+  const results: { id: string; label: string }[] = [];
+  for (const upload of form.querySelectorAll<HTMLElement>(".file-upload")) {
+    if (!isRequiredFileUpload(upload)) continue;
+    const label = fileUploadLabel(upload);
+    if (!/\bresume\b|\bcv\b/i.test(label)) continue;
+    const id = fileUploadFieldId(upload);
+    if (!id || id === "resume" || id === "cover_letter") continue;
+    results.push({ id, label: label || "Resume" });
+  }
+  return results;
 }
 
 /** Required cover letter upload widget (aria-required / required marker). */
