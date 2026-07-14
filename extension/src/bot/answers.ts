@@ -107,6 +107,8 @@ function inputFormatHint(type: BotFormField["type"]): string | undefined {
       return "Answer must be a valid phone number. Never use N/A or placeholders.";
     case "number":
       return "Answer must be a numeric value only. Never use N/A or placeholders.";
+    case "date":
+      return "Answer must be a valid calendar date in the format required by the field. Never use N/A or placeholders.";
     default:
       return undefined;
   }

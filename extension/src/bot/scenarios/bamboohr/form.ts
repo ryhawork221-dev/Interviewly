@@ -16,6 +16,7 @@ import {
   getForm,
   resumeUploaded,
   setNativeValue,
+  typingText,
   type BambooFieldRef,
 } from "./dom";
 import { buildProfileFormValues } from "./profileMap";
@@ -37,6 +38,13 @@ function fieldType(ref: BambooFieldRef): BotFormField["type"] {
   }
 }
 
+function dateFormatDescription(placeholder?: string): string | undefined {
+  if (!placeholder?.trim()) {
+    return "Answer must be a valid date. Never use N/A or placeholders.";
+  }
+  return `Answer must be a date in exactly this format: ${placeholder.trim()} (match the field placeholder). Example for "dd mon yyyy": 14 Jul 2026. Never use N/A or other formats.`;
+}
+
 function refToField(ref: BambooFieldRef): BotFormField {
   return {
     id: ref.id,
@@ -44,6 +52,7 @@ function refToField(ref: BambooFieldRef): BotFormField {
     type: fieldType(ref),
     required: true,
     source: fieldSource(ref),
+    description: ref.kind === "date" ? dateFormatDescription(ref.placeholder) : undefined,
   };
 }
 
@@ -115,6 +124,14 @@ function fillTextRef(ref: BambooFieldRef, value: string): boolean {
   return false;
 }
 
+async function fillDateRef(ref: BambooFieldRef, value: string): Promise<boolean> {
+  const el = ref.element;
+  if (!(el instanceof HTMLInputElement)) return false;
+  if (textControlHasValue(el)) return true;
+  await typingText(el, value.trim());
+  return textControlHasValue(el);
+}
+
 function textControlHasValue(el: HTMLInputElement | HTMLTextAreaElement): boolean {
   return (el.value ?? "").trim().length > 0;
 }
@@ -160,6 +177,14 @@ export async function fillForm(
       if (field.type === "radio") {
         const value = fieldValueString(field, profileValues, answers);
         const ok = value && fillRadioGroup(ref.element as HTMLFieldSetElement, value);
+        if (ok) filled.push(field.id);
+        else if (field.required) missingRequired.push(field.id);
+        continue;
+      }
+
+      if (field.type === "date") {
+        const value = fieldValueString(field, profileValues, answers);
+        const ok = value && (await fillDateRef(ref, value));
         if (ok) filled.push(field.id);
         else if (field.required) missingRequired.push(field.id);
         continue;

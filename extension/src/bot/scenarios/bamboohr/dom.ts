@@ -114,6 +114,46 @@ export function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value
   el.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+const TYPE_CHAR_DELAY_MS = 45;
+
+/** Type into a Bamboo date/text input character-by-character (Fabric DatePicker). */
+export async function typingText(input: HTMLInputElement, text: string): Promise<void> {
+  input.focus();
+  input.click();
+  input.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+
+  setNativeValue(input, "");
+  input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+  await sleep(40);
+
+  let built = "";
+  for (const char of text) {
+    built += char;
+    const proto = window.HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+    setter?.call(input, built);
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: char, bubbles: true, cancelable: true })
+    );
+    input.dispatchEvent(
+      new InputEvent("input", {
+        bubbles: true,
+        cancelable: true,
+        inputType: "insertText",
+        data: char,
+      })
+    );
+    input.dispatchEvent(
+      new KeyboardEvent("keyup", { key: char, bubbles: true, cancelable: true })
+    );
+    await sleep(TYPE_CHAR_DELAY_MS);
+  }
+
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+  input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  input.blur();
+}
+
 function selectToggleForName(form: HTMLFormElement, name: string): HTMLButtonElement | null {
   const select = form.querySelector<HTMLSelectElement>(`select[name="${CSS.escape(name)}"]`);
   const container = select?.closest(".fab-Select");
@@ -383,6 +423,8 @@ export interface BambooFieldRef {
   label: string;
   kind: BambooFieldKind;
   name?: string;
+  /** Date format from the input placeholder (e.g. "dd mon yyyy"). */
+  placeholder?: string;
   element: Element;
 }
 
@@ -427,6 +469,19 @@ function fieldIsFilled(ref: BambooFieldRef, form: HTMLFormElement): boolean {
   }
 }
 
+function isDatePlaceholder(placeholder: string): boolean {
+  const s = placeholder.trim().toLowerCase();
+  if (!s) return false;
+  if (/^(mm\/dd\/yyyy|dd\/mm\/yyyy|yyyy-mm-dd|dd mon yyyy|mon dd,? yyyy)$/i.test(s)) return true;
+  // Generic date-mask placeholders used by Fabric DatePicker.
+  return /\b(yyyy|mm|dd|mon)\b/i.test(s) && !/\bhttps?:\/\//i.test(s);
+}
+
+function isDatePickerInput(input: HTMLInputElement): boolean {
+  if (input.closest('[data-fabric-component="DatePicker"]')) return true;
+  return isDatePlaceholder(input.placeholder ?? "");
+}
+
 export function extractFieldRefs(form: HTMLFormElement): BambooFieldRef[] {
   const refs: BambooFieldRef[] = [];
 
@@ -441,16 +496,18 @@ export function extractFieldRefs(form: HTMLFormElement): BambooFieldRef[] {
       return;
     }
 
-    if (input.placeholder === "mm/dd/yyyy") {
+    if (isDatePickerInput(input)) {
       const label = labelForControl(form, input);
       if (!label) return;
       const wrapper = input.closest('[data-fabric-component="TextField InputWrapper"]');
       if (!isRequiredLabel(wrapper?.querySelector("label") ?? null)) return;
+      const placeholder = (input.placeholder ?? "").trim();
       refs.push({
         id: label,
         label,
         kind: "date",
         name: input.name || input.id,
+        placeholder: placeholder || undefined,
         element: input,
       });
       return;
