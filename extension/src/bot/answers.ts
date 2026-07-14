@@ -12,22 +12,38 @@ export function parseBatchAnswers(raw: string): Record<string, string | string[]
       typeof parsed.answers === "object" &&
       !Array.isArray(parsed.answers)
     ) {
-      return parsed.answers as Record<string, string | string[]>;
+      return coerceAnswersMap(parsed.answers as Record<string, unknown>);
     }
 
-    const entries = Object.entries(parsed).filter(([, value]) => isAnswerValue(value));
-    if (entries.length > 0) {
-      return Object.fromEntries(entries) as Record<string, string | string[]>;
-    }
+    const coerced = coerceAnswersMap(parsed);
+    if (Object.keys(coerced).length > 0) return coerced;
   } catch {
     /* not JSON */
   }
   return {};
 }
 
-function isAnswerValue(value: unknown): value is string | string[] {
-  if (typeof value === "string") return true;
-  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
+/** Coerce ChatGPT answer values to string | string[] (JSON numbers → strings). */
+function coerceAnswerValue(value: unknown): string | string[] | null {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  if (typeof value === "boolean") return value ? "true" : "false";
+  if (Array.isArray(value)) {
+    const items = value
+      .map((entry) => coerceAnswerValue(entry))
+      .filter((entry): entry is string => typeof entry === "string");
+    return items.length > 0 ? items : null;
+  }
+  return null;
+}
+
+function coerceAnswersMap(raw: Record<string, unknown>): Record<string, string | string[]> {
+  const out: Record<string, string | string[]> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    const coerced = coerceAnswerValue(value);
+    if (coerced != null) out[key] = coerced;
+  }
+  return out;
 }
 
 function normalizeLabel(label: string): string {
@@ -106,7 +122,7 @@ function inputFormatHint(type: BotFormField["type"]): string | undefined {
     case "tel":
       return "Answer must be a valid phone number. Never use N/A or placeholders.";
     case "number":
-      return "Answer must be a numeric value only. Never use N/A or placeholders.";
+      return 'Answer with digits only as a JSON string (e.g. "120000"), not a JSON number. Never use N/A, currency symbols, or placeholders.';
     case "date":
       return "Answer must be a valid calendar date in the format required by the field. Never use N/A or placeholders.";
     default:
