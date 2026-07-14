@@ -11,6 +11,8 @@ import { jobdivaQuickApplyScene } from "./scenes/quickApplyScene";
  */
 export class JobdivaScenario extends BotScenario {
   readonly id = "jobdiva";
+  /** Give Quick Apply time to show success before re-running the form scene. */
+  readonly sceneTransitionMaxMs = 10_000;
 
   matches(url: string): boolean {
     return /jobdiva\.com\/portal/i.test(url);
