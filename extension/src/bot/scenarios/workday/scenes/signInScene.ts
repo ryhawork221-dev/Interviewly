@@ -21,7 +21,7 @@ import { WORKDAY_PASSWORD } from "./constants";
 const VALIDATE_DELAY_MS = 500;
 const SIGN_IN_SETTLE_MS = 1500;
 const VERIFICATION_POLL_MS = 3000;
-const VERIFICATION_TIMEOUT_MS = 120_000;
+const VERIFICATION_TIMEOUT_MS = 60_000;
 const ACTIVATE_SETTLE_MS = 3000;
 
 /** Workday sign-in form — fill email/password, submit. */
@@ -99,6 +99,19 @@ export class WorkdaySignInScene implements BotSceneHandler {
     await sleep(SIGN_IN_SETTLE_MS);
   }
 
+  private async pollVerificationLink(
+    applicationId: string,
+    profileEmail: string
+  ): Promise<string | null> {
+    const deadline = Date.now() + VERIFICATION_TIMEOUT_MS;
+    while (!isStopped() && Date.now() < deadline) {
+      const link = await requestWorkdayVerificationLinkOnce(applicationId, profileEmail);
+      if (link) return link;
+      await sleep(VERIFICATION_POLL_MS);
+    }
+    return null;
+  }
+
   private async verifyAccountFromEmail(): Promise<void> {
     const config = loadPageConfig();
     if (!config) throw new Error("Bot config missing");
@@ -107,18 +120,22 @@ export class WorkdaySignInScene implements BotSceneHandler {
     if (!profileEmail) throw new Error("Profile email missing — cannot verify Workday account");
 
     console.log("[bot] workday signIn — verification required, polling Gmail", { profileEmail });
-    const deadline = Date.now() + VERIFICATION_TIMEOUT_MS;
-    let link: string | null = null;
+    let link = await this.pollVerificationLink(config.applicationId, profileEmail);
 
-    while (!isStopped() && Date.now() < deadline) {
-      link = await requestWorkdayVerificationLinkOnce(config.applicationId, profileEmail);
-      if (link) break;
-      await sleep(VERIFICATION_POLL_MS);
+    if (!link) {
+      console.log("[bot] workday signIn — no link yet, clicking Resend Account Verification");
+      if (!(await clickAutomationButton("informationalBlurbButton"))) {
+        throw new Error(
+          `Workday verification email not received within ${VERIFICATION_TIMEOUT_MS / 1000} seconds (Resend button not found)`
+        );
+      }
+      await sleep(SIGN_IN_SETTLE_MS);
+      link = await this.pollVerificationLink(config.applicationId, profileEmail);
     }
 
     if (!link) {
       throw new Error(
-        `Workday verification email not received within ${VERIFICATION_TIMEOUT_MS / 1000} seconds`
+        `Workday verification email not received within ${VERIFICATION_TIMEOUT_MS / 1000} seconds after resend`
       );
     }
 
