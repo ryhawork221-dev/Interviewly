@@ -15,4 +15,4 @@ export const WORKDAY_SCENES = {
 } as const;
 
 /** Static password for Workday account creation / sign-in. */
-export const WORKDAY_PASSWORD = "W:Xy7B7-DaYw5xZ";
+export const WORKDAY_PASSWORD = "W:Xy7B7-DaYw5xZa";  // sometimes Workday requires minimum 16 characters

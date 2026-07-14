@@ -176,7 +176,7 @@ function ensureEmailPollAfterSeconds(
   const existing = store[key];
   if (existing != null) return existing;
   // Small skew buffer so mail already in flight still matches.
-  const afterSeconds = Math.floor((Date.now() - 50_000) / 1000);
+  const afterSeconds = Math.floor((Date.now() - 5_000) / 1000);
   store[key] = afterSeconds;
   return afterSeconds;
 }
