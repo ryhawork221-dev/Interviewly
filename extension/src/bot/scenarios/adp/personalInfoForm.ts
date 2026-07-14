@@ -68,6 +68,7 @@ export function personalInfoFormValid(): boolean {
   if (!mdfSelectHasValue(ADP_PROFILE_INPUTS.country)) return false;
   if (!mdfSelectHasValue(ADP_PROFILE_INPUTS.state)) return false;
   for (const id of REQUIRED_TEXT_IDS) {
+    if (!document.getElementById(id)) continue;
     if (!inputHasValue(id)) return false;
   }
   return true;
