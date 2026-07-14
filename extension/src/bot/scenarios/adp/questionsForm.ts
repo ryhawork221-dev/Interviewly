@@ -3,14 +3,18 @@ import {
   type BotFillResult,
   type BotProfileDetail,
 } from "../../types";
+import { findAnswerForField } from "../../answers";
 import {
   clickSdfRadio,
   clickWfnRadio,
   fillSdfSelectByValue,
   fillSdfSelectFirstOption,
+  fillSelect,
   inputHasValue,
   isWizardStep,
   loadSdfSelectOptions,
+  mdfSelectHasValue,
+  pickUnitedStatesDollar,
   sdfRadioChecked,
   sdfSelectHasValue,
   setNativeValue,
@@ -27,22 +31,80 @@ function labelForRow(row: Element): string {
   return (label?.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 
+/** Amount text input — skips react-select currency comboboxes in the same row. */
+function amountInputInRow(row: Element): HTMLInputElement | null {
+  const currencyAmount = row.querySelector<HTMLInputElement>("input.currency[type='text']");
+  if (currencyAmount) return currencyAmount;
+
+  for (const input of row.querySelectorAll<HTMLInputElement>('input[type="text"]')) {
+    if (input.getAttribute("role") === "combobox") continue;
+    if (input.classList.contains("MDFSelectBox__input")) continue;
+    if (/^question_currency_type_/i.test(input.id)) continue;
+    return input;
+  }
+  return null;
+}
+
+/** Companion currency MDF select (e.g. question_currency_type_0). */
+function currencySelectIdInRow(row: Element): string | null {
+  const byId = row.querySelector<HTMLInputElement>('input[id^="question_currency_type_"]');
+  if (byId?.id) return byId.id;
+  const byAria = row.querySelector<HTMLInputElement>(
+    'input[aria-label="Select currency type"], input[aria-label*="currency" i]'
+  );
+  if (byAria?.id) return byAria.id;
+  const inDiv = row.querySelector<HTMLInputElement>(
+    ".currencySelectDiv input.MDFSelectBox__input, .currencyGsrIndicatorClass input[role='combobox']"
+  );
+  return inDiv?.id ?? null;
+}
+
+async function fillCurrencySelectInRow(row: Element): Promise<boolean> {
+  const currencyId = currencySelectIdInRow(row);
+  if (!currencyId) return true;
+  if (mdfSelectHasValue(currencyId)) return true;
+  return fillSelect(currencyId, pickUnitedStatesDollar);
+}
+
 function rowControlType(row: Element): BotFormField["type"] | null {
   if (row.querySelector("sdf-select-simple")) return "select";
   if (row.querySelector("sdf-radio-group, wfn-radio-button")) return "radio";
   if (row.querySelector(".vdl-date-time-picker input[type='text']")) return "date";
   if (row.querySelector("textarea")) return "textarea";
-  if (row.querySelector('input[type="text"]')) return "text";
+  if (amountInputInRow(row)) return "text";
   return null;
 }
 
 function fieldIdForRow(row: Element): string {
   const select = row.querySelector<HTMLElement>("sdf-select-simple");
   if (select?.id) return select.id;
-  const input = row.querySelector<HTMLInputElement>('input[type="text"]');
+
+  const input = amountInputInRow(row);
   if (input?.id) return input.id;
+
+  // Prefer label[for] / questionYes_N so duplicate labels still get unique ids.
+  const labelEl = row.querySelector<HTMLLabelElement>("label.qLabel[for]");
+  const forId = labelEl?.getAttribute("for")?.trim();
+  if (forId) return forId;
+
+  const yesRadio = row.querySelector<HTMLElement>('[id^="questionYes_"]');
+  if (yesRadio?.id) {
+    const suffix = yesRadio.id.replace(/^questionYes_/, "");
+    if (suffix) return `question_${suffix}`;
+  }
+
   const label = labelForRow(row);
-  return label || `row-${questionRows().indexOf(row)}`;
+  if (label) return `${label}#${questionRows().indexOf(row)}`;
+  return `row-${questionRows().indexOf(row)}`;
+}
+
+function answerTextForField(
+  field: BotFormField,
+  answers: Record<string, string | string[]>
+): string {
+  const raw = findAnswerForField(field, answers);
+  if (raw == null) return "";
+  return Array.isArray(raw) ? (raw[0] ?? "") : String(raw);
 }
 
 function datePlaceholderForRow(row: Element): string {
@@ -55,7 +117,7 @@ function rowHasValidationError(row: Element): boolean {
 }
 
 function focusRowPrimaryControl(row: Element): void {
-  const input = row.querySelector<HTMLInputElement>("input[type='text']");
+  const input = amountInputInRow(row);
   if (input) {
     input.click();
     input.focus();
@@ -94,8 +156,14 @@ function rowIsFilled(row: Element): boolean {
     if (inner?.getAttribute("aria-checked") === "true") return true;
   }
 
-  const input = row.querySelector<HTMLInputElement>('input[type="text"], textarea');
+  const currencyId = currencySelectIdInRow(row);
+  if (currencyId && !mdfSelectHasValue(currencyId)) return false;
+
+  const input = amountInputInRow(row);
   if (input?.id && inputHasValue(input.id)) return true;
+
+  const textarea = row.querySelector<HTMLTextAreaElement>("textarea");
+  if (textarea?.id && inputHasValue(textarea.id)) return true;
 
   return false;
 }
@@ -211,10 +279,12 @@ async function fillQuestionRow(row: Element, answer: string): Promise<boolean> {
     if (target?.id) return clickWfnRadio(target.id);
   }
 
-  const input = row.querySelector<HTMLInputElement>("input[type='text']");
+  const input = amountInputInRow(row);
   if (input instanceof HTMLInputElement) {
     await typeTextIncrementally(input, answer);
-    return inputHasValue(input.id);
+    const amountOk = Boolean(input.id && inputHasValue(input.id));
+    const currencyOk = await fillCurrencySelectInRow(row);
+    return amountOk && currencyOk;
   }
 
   const textarea = row.querySelector<HTMLTextAreaElement>("textarea");
@@ -246,11 +316,12 @@ export async function fillQuestionsForm(
 ): Promise<BotFillResult> {
   const filled: string[] = [];
   const missingRequired: string[] = [];
+  const filledIds = new Set<string>();
 
   for (const field of fields) {
     if (field.id === "desiredSalaryId") {
-      const raw = answers[field.id] ?? answers[field.label] ?? "";
-      const amount = String(raw).replace(/[^\d.]/g, "");
+      const answer = answerTextForField(field, answers);
+      const amount = answer.replace(/[^\d.]/g, "");
       if (!amount) {
         if (field.required) missingRequired.push(field.id);
         continue;
@@ -265,6 +336,7 @@ export async function fillQuestionsForm(
       if (inputHasValue("desiredSalaryId")) {
         await fillSdfSelectFirstOption("add_info_select_box");
         filled.push(field.id);
+        filledIds.add(field.id);
       } else if (field.required) {
         missingRequired.push(field.id);
       }
@@ -277,15 +349,41 @@ export async function fillQuestionsForm(
       continue;
     }
 
-    const raw = answers[field.id] ?? answers[field.label] ?? "";
-    const answer = Array.isArray(raw) ? raw[0] ?? "" : String(raw);
+    const answer = answerTextForField(field, answers).trim();
     if (!answer) {
       if (field.required) missingRequired.push(field.id);
       continue;
     }
 
-    if (await fillQuestionRow(row, answer)) filled.push(field.id);
-    else if (field.required) missingRequired.push(field.id);
+    if (await fillQuestionRow(row, answer)) {
+      filled.push(field.id);
+      filledIds.add(field.id);
+    } else if (field.required) {
+      missingRequired.push(field.id);
+    }
+  }
+
+  // Duplicate questions share a label; ChatGPT may answer once by label.
+  // Copy that answer onto any still-empty rows with the same label.
+  for (const row of questionRows()) {
+    const id = fieldIdForRow(row);
+    if (filledIds.has(id) || rowIsFilled(row)) continue;
+
+    const label = labelForRow(row);
+    if (!label) continue;
+    const answer = answerTextForField({ id, label, type: "text", required: true, source: "question" }, answers).trim();
+    if (!answer) continue;
+    if (await fillQuestionRow(row, answer)) {
+      filled.push(id);
+      filledIds.add(id);
+      const missIdx = missingRequired.indexOf(id);
+      if (missIdx >= 0) missingRequired.splice(missIdx, 1);
+    }
+  }
+
+  // Amount may already be filled from a prior pass while currency MDF is still empty.
+  for (const row of questionRows()) {
+    await fillCurrencySelectInRow(row);
   }
 
   return {

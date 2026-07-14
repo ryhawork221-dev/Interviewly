@@ -363,7 +363,9 @@ function adpSelectSelectedLabel(inputId: string): string {
 export function mdfSelectHasValue(inputId: string): boolean {
   const label = adpSelectSelectedLabel(inputId);
   if (!label) return false;
-  return !/^--select one--$/i.test(label);
+  if (/^--select one--$/i.test(label)) return false;
+  if (/^select currency type$/i.test(label)) return false;
+  return true;
 }
 
 function openMdfSelectMenu(input: HTMLInputElement): void {
@@ -574,6 +576,15 @@ export function pickUnitedStates(options: string[]): string {
   const exact = options.find((o) => /united states$/i.test(o.trim()));
   if (exact) return exact;
   return options.find((o) => /united states/i.test(o)) ?? options[1] ?? "";
+}
+
+/** Prefer USD for ADP currency MDF selects; fall back to the first option. */
+export function pickUnitedStatesDollar(options: string[]): string {
+  const usd = options.find((o) => /united states dollar/i.test(o));
+  if (usd) return usd;
+  const short = options.find((o) => /\bUSD\b/i.test(o) || /US Dollar/i.test(o));
+  if (short) return short;
+  return options[0] ?? "";
 }
 
 export function pickProfileState(options: string[], state: string): string {
