@@ -171,6 +171,32 @@ function formatValueForInput(el: HTMLInputElement | HTMLTextAreaElement, value: 
   return value;
 }
 
+function isPlaceholderAnswer(value: string): boolean {
+  return /^(n\/?a|none|null|undefined|-)$/i.test(value.trim());
+}
+
+/** True when a typed answer is usable for this input (rejects N/A for url/email/…). */
+function isAcceptableTextValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): boolean {
+  const v = value.trim();
+  if (!v || v === "NaN") return false;
+  if (!(el instanceof HTMLInputElement)) return true;
+  if (["url", "email", "tel", "number"].includes(el.type) && isPlaceholderAnswer(v)) {
+    return false;
+  }
+  if (el.type === "url") {
+    try {
+      const parsed = new URL(v);
+      return parsed.protocol === "http:" || parsed.protocol === "https:";
+    } catch {
+      return false;
+    }
+  }
+  if (el.type === "email") {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+  }
+  return true;
+}
+
 function textInput(row: Element): HTMLInputElement | HTMLTextAreaElement | null {
   return (
     primaryFieldInput(row) ??
@@ -179,6 +205,13 @@ function textInput(row: Element): HTMLInputElement | HTMLTextAreaElement | null 
       'input[type="text"], input[type="email"], input[type="tel"], input[type="url"], input[type="number"], input:not([type]):not([role="combobox"])'
     )
   );
+}
+
+/** HTML `input.type` for text-like Ashby fields (`url`, `email`, `tel`, `number`, `text`). */
+export function htmlTextInputType(row: Element): string {
+  const el = textInput(row);
+  if (el instanceof HTMLInputElement) return el.type || "text";
+  return "text";
 }
 
 export function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
@@ -194,7 +227,7 @@ export function fillTextInput(row: Element, value: string): boolean {
   const el = textInput(row);
   if (!el) return false;
   const formatted = formatValueForInput(el, value);
-  if (!formatted) return false;
+  if (!isAcceptableTextValue(el, formatted)) return false;
   el.focus();
   setNativeValue(el, formatted);
   el.blur();
@@ -204,7 +237,8 @@ export function fillTextInput(row: Element, value: string): boolean {
 export function nativeInputHasValue(row: Element): boolean {
   const el = textInput(row);
   const v = (el?.value ?? "").trim();
-  return v.length > 0 && v !== "NaN";
+  if (!el || !v || v === "NaN") return false;
+  return isAcceptableTextValue(el, v);
 }
 
 // --- yes/no button group ---------------------------------------------------

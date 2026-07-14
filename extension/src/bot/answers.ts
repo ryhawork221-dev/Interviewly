@@ -97,6 +97,21 @@ export function fileFieldIdsFromQuestionsPayload(questions: string): string[] {
   }
 }
 
+function inputFormatHint(type: BotFormField["type"]): string | undefined {
+  switch (type) {
+    case "url":
+      return "Answer must be a valid URL starting with http:// or https:// (e.g. https://example.com). Never use N/A, None, or placeholders.";
+    case "email":
+      return "Answer must be a valid email address. Never use N/A or placeholders.";
+    case "tel":
+      return "Answer must be a valid phone number. Never use N/A or placeholders.";
+    case "number":
+      return "Answer must be a numeric value only. Never use N/A or placeholders.";
+    default:
+      return undefined;
+  }
+}
+
 export function buildQuestionsPayload(
   fields: BotFormField[],
   feedback: Record<string, string> = {}
@@ -108,12 +123,15 @@ export function buildQuestionsPayload(
       type: f.type,
       options: f.options,
     };
-    if (f.description) question.description = f.description;
+    const descriptionParts = [f.description, inputFormatHint(f.type)].filter(
+      (part): part is string => Boolean(part && part.trim())
+    );
     if (f.maxLength != null && f.maxLength > 0) {
       question.maxLength = f.maxLength;
-      if (!question.description) {
-        question.description = `Keep the answer within ${f.maxLength} characters.`;
-      }
+      descriptionParts.push(`Keep the answer within ${f.maxLength} characters.`);
+    }
+    if (descriptionParts.length > 0) {
+      question.description = descriptionParts.join(" ");
     }
     const validationError = feedback[f.id];
     if (validationError) question.validationError = validationError;
@@ -121,7 +139,7 @@ export function buildQuestionsPayload(
   });
   const header =
     Object.keys(feedback).length > 0
-      ? "Required application questions (fix validation errors from the form)\n"
+      ? "Required application questions (form validation errors from the form)\n"
       : "Required application questions\n";
   return `${header}${JSON.stringify(questions, null, 2)}`;
 }

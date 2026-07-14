@@ -79,6 +79,10 @@ export type BotFieldType =
   | "multiselect"
   | "file"
   | "date"
+  | "url"
+  | "email"
+  | "tel"
+  | "number"
   | "unknown";
 
 export interface BotFormField {

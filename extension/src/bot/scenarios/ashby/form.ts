@@ -23,6 +23,7 @@ import {
   fillTextInput,
   fillYesNo,
   getFormRoot,
+  htmlTextInputType,
   isMultiCheckboxRow,
   isRequiredRow,
   normalizedDescription,
@@ -55,6 +56,22 @@ function fieldType(row: Element): BotFormField["type"] {
       return "radio";
     case "checkbox":
       return isMultiCheckboxRow(row) ? "multiselect" : "checkbox";
+    default:
+      return textInputFieldType(row);
+  }
+}
+
+/** Map HTML input type (url/email/tel/number) so ChatGPT gets the right format. */
+function textInputFieldType(row: Element): BotFormField["type"] {
+  switch (htmlTextInputType(row)) {
+    case "url":
+      return "url";
+    case "email":
+      return "email";
+    case "tel":
+      return "tel";
+    case "number":
+      return "number";
     default:
       return "text";
   }
