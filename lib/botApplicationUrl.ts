@@ -4,6 +4,7 @@ export const BOT_APPLICATION_HOST_SUFFIXES = [
   "workable.com",
   "ats.rippling.com",
   "bamboohr.com",
+  "careers-page.com",
   "freshteam.com",
   "greenhouse.io",
   "jobdiva.com",

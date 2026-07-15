@@ -4,6 +4,7 @@ const FRESHTEAM_APPLICANT_HASH = "#applicant-form";
 const RIPPLING_APPLY_SUFFIX = "/apply";
 const LEVER_APPLY_SUFFIX = "/apply";
 const WORKABLE_APPLY_SUFFIX = "/apply";
+const CAREERSPAGE_APPLY_SUFFIX = "/apply";
 
 /** Normalize a job URL before opening the tab (side panel only). */
 export function resolveBotJobOpenUrl(url: string): string {
@@ -13,6 +14,7 @@ export function resolveBotJobOpenUrl(url: string): string {
   if (/ats\.rippling\.com/i.test(url)) return resolveRipplingUrl(url);
   if (/jobs\.lever\.co/i.test(url)) return resolveLeverUrl(url);
   if (/jobs\.workable\.com|apply\.workable\.com/i.test(url)) return resolveWorkableUrl(url);
+  if (/careers-page\.com/i.test(url)) return resolveCareersPageUrl(url);
   return url;
 }
 
@@ -103,5 +105,19 @@ function resolveFreshteamUrl(url: string): string {
   } catch {
     const base = url.split("#")[0];
     return `${base}${FRESHTEAM_APPLICANT_HASH}`;
+  }
+}
+
+/** careers-page.com job URLs ([org]/job/[jobId]) need /apply appended. */
+function resolveCareersPageUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    const path = u.pathname.replace(/\/$/, "");
+    if (!/\/apply$/i.test(path)) {
+      u.pathname = `${path}${CAREERSPAGE_APPLY_SUFFIX}`;
+    }
+    return u.href;
+  } catch {
+    return url;
   }
 }
