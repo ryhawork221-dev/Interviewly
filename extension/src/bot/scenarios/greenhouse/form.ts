@@ -32,7 +32,9 @@ import {
 import {
   buildProfileFormValues,
   buildResumeFormValues,
+  DEFAULT_EDUCATION_MONTH,
   employmentIndex,
+  isEducationMonthFieldId,
   isEmploymentEndDateFieldId,
   isProfileFieldId,
 } from "./profileMap";
@@ -224,7 +226,11 @@ function fieldValue(
   answers: Record<string, string | string[]>
 ): string {
   if (field.source === "profile") {
-    return profileValues[field.id] ?? "";
+    const fromProfile = profileValues[field.id] ?? "";
+    if (fromProfile) return fromProfile;
+    // Resume often omits month; Greenhouse education month selects are still required.
+    if (isEducationMonthFieldId(field.id)) return DEFAULT_EDUCATION_MONTH;
+    return "";
   }
   const a = answers[field.id];
   return Array.isArray(a) ? a.join(", ") : (a ?? "");

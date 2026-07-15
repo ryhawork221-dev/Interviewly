@@ -148,19 +148,32 @@ export function buildProfileFormValues(profile: BotProfileDetail): Record<string
   return values;
 }
 
+/** Default education month when resume has year-only (or no) date — Greenhouse often requires it. */
+export const DEFAULT_EDUCATION_MONTH = "May";
+
 function setDateFields(
   values: Record<string, string>,
   monthId: string,
   yearId: string,
-  dateStr?: string
+  dateStr?: string,
+  defaultMonthLabel?: string
 ): void {
   const parsed = parseYearMonth(dateStr);
-  if (!parsed) return;
+  if (!parsed) {
+    if (defaultMonthLabel) values[monthId] = defaultMonthLabel;
+    return;
+  }
   if (parsed.month != null) {
     const label = monthLabel(parsed.month);
     if (label) values[monthId] = label;
+  } else if (defaultMonthLabel) {
+    values[monthId] = defaultMonthLabel;
   }
   if (parsed.year != null) values[yearId] = String(parsed.year);
+}
+
+export function isEducationMonthFieldId(id: string): boolean {
+  return /^(start-month|end-month)--\d+$/.test(id);
 }
 
 /**
@@ -188,9 +201,21 @@ export function buildResumeFormValues(resume: BotApplicationResume): Record<stri
     if (edu.school?.trim()) values["school--0"] = edu.school.trim();
     if (edu.degree?.trim()) values["degree--0"] = edu.degree.trim();
     if (edu.major?.trim()) values["discipline--0"] = edu.major.trim();
-    setDateFields(values, "start-month--0", "start-year--0", edu.startDate);
+    setDateFields(
+      values,
+      "start-month--0",
+      "start-year--0",
+      edu.startDate,
+      DEFAULT_EDUCATION_MONTH
+    );
     if (!isCurrentRole(edu.endDate)) {
-      setDateFields(values, "end-month--0", "end-year--0", edu.endDate);
+      setDateFields(
+        values,
+        "end-month--0",
+        "end-year--0",
+        edu.endDate,
+        DEFAULT_EDUCATION_MONTH
+      );
     }
   }
 
