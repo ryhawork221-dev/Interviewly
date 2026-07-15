@@ -13,7 +13,7 @@ export const SMARTRECRUITERS_PROFILE_FIELDS = {
   emailConfirm: "personal-info-email-confirm-input",
   city: "location-autocomplete",
   phone: "personal-info-phone",
-  resume: "resume-upload",
+  resume: "apply-with-resume-container",
   linkedin: "web-profiles-linkedin",
   facebook: "web-profiles-facebook",
   twitter: "web-profiles-twitter",

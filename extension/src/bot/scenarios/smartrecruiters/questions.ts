@@ -49,6 +49,22 @@ export function isLocallyFilledQuestionField(field: BotFormField): boolean {
   return false;
 }
 
+/**
+ * After a local-fill pass, fields that still need an answer from ChatGPT.
+ * Excludes pure UI controls (consent / checkboxes / Agree selects) that are never sent to GPT.
+ * Includes profile-classified fields that failed local fill so they are not abandoned.
+ */
+export function needsChatGptAnswer(
+  field: BotFormField,
+  answers: Record<string, string | string[]>
+): boolean {
+  if (field.id === SMARTRECRUITERS_CONSENT_FIELDS.consent) return false;
+  if (field.type === "checkbox") return false;
+  if (isAutoAgreeQuestion(field.options ?? [])) return false;
+  const stored = findAnswerForField(field, answers);
+  return stored == null || String(stored).trim() === "";
+}
+
 function findQuestionById(id: string): ScreeningQuestionDef | null {
   return parseScreeningDefinition().find((q) => q.id === id) ?? null;
 }
@@ -150,7 +166,19 @@ export async function fillQuestions(
       }
 
       if (field.source === "profile") {
-        const ok = await fillProfileScreeningQuestion(question);
+        let ok = await fillProfileScreeningQuestion(question);
+        if (!ok) {
+          const answer = findAnswerForField(field, answers) ?? "";
+          if (Array.isArray(answer)) {
+            for (const item of answer) {
+              if (!item) continue;
+              await fillScreeningQuestion(question, String(item));
+            }
+            ok = questionMatchesAnswer(question, answer);
+          } else if (String(answer).trim()) {
+            ok = await fillScreeningQuestion(question, String(answer));
+          }
+        }
         if (ok) filled.push(field.id);
         else if (field.required) missingRequired.push(field.id);
         continue;

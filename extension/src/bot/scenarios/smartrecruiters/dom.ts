@@ -228,6 +228,7 @@ export function fillTextField(dataTest: string, value: string): boolean {
 // --- location autocomplete --------------------------------------------------
 
 const MANUAL_LOCATION_COUNTRY_TEST = "manual-location-country";
+const MANUAL_LOCATION_CITY_TEST = "manual-location-city";
 const MANUAL_LOCATION_ZIP_TEST = "manual-location-zip-code";
 
 function isManualLocationMode(): boolean {
@@ -236,6 +237,14 @@ function isManualLocationMode(): boolean {
 
 function manualLocationWrapper(): Element | null {
   return document.querySelector("oc-location-autocomplete-wrapper");
+}
+
+function manualLocationHasCityField(): boolean {
+  return document.querySelector(`[data-test="${MANUAL_LOCATION_CITY_TEST}"]`) != null;
+}
+
+function manualLocationHasZipField(): boolean {
+  return document.querySelector(`[data-test="${MANUAL_LOCATION_ZIP_TEST}"]`) != null;
 }
 
 function locationHost(): Element | null {
@@ -270,6 +279,10 @@ function manualLocationCountrySelected(): string {
   return (singleSelectSelectedLabel(countryHost) || input?.value || "").trim();
 }
 
+function manualLocationCountryHasValue(): boolean {
+  return manualLocationCountrySelected().length > 0;
+}
+
 function manualLocationCountryMatchesProfile(): boolean {
   const country = manualLocationCountrySelected();
   return (
@@ -278,13 +291,37 @@ function manualLocationCountryMatchesProfile(): boolean {
   );
 }
 
+function manualLocationCityHasValue(): boolean {
+  const host = document.querySelector(`[data-test="${MANUAL_LOCATION_CITY_TEST}"]`);
+  if (!host) return false;
+
+  const input = deepQuerySelector<HTMLInputElement>(host, "input.c-spl-input, input[type='text']");
+  const fromInput = (input?.value ?? "").trim();
+  if (fromInput) return true;
+
+  return (host.getAttribute("value") ?? "").trim().length > 0;
+}
+
 function manualLocationZipHasValue(): boolean {
   const input = textInputInField(MANUAL_LOCATION_ZIP_TEST);
   return (input?.value ?? "").trim().length > 0;
 }
 
+/** Manual mode uses Country + City and/or Zip depending on the listing. */
+function manualLocationSecondarySatisfied(): boolean {
+  const cityPresent = manualLocationHasCityField();
+  const zipPresent = manualLocationHasZipField();
+
+  if (cityPresent && zipPresent) {
+    return manualLocationCityHasValue() && manualLocationZipHasValue();
+  }
+  if (cityPresent) return manualLocationCityHasValue();
+  if (zipPresent) return manualLocationZipHasValue();
+  return true;
+}
+
 function manualLocationHasValue(): boolean {
-  return manualLocationCountryMatchesProfile() && manualLocationZipHasValue();
+  return manualLocationCountryHasValue() && manualLocationSecondarySatisfied();
 }
 
 export function locationHasValue(): boolean {
@@ -613,6 +650,21 @@ async function fillManualCountrySelect(wrapper: Element, country: string): Promi
   return manualLocationCountryMatchesProfile();
 }
 
+function fillManualCity(city: string): boolean {
+  if (!city.trim()) return false;
+  if (manualLocationCityHasValue()) return true;
+
+  const host = document.querySelector(`[data-test="${MANUAL_LOCATION_CITY_TEST}"]`);
+  if (!host) return false;
+
+  const input = deepQuerySelector<HTMLInputElement>(host, "input.c-spl-input, input[type='text']");
+  if (!input) return false;
+
+  setNativeValue(input, city.trim());
+  input.dispatchEvent(new Event("blur", { bubbles: true }));
+  return manualLocationCityHasValue();
+}
+
 function fillManualZip(zipCode: string): boolean {
   if (!zipCode.trim()) return false;
 
@@ -623,21 +675,43 @@ function fillManualZip(zipCode: string): boolean {
   return fillTextField(MANUAL_LOCATION_ZIP_TEST, zipCode);
 }
 
-async function fillManualLocation(country: string, zipCode: string): Promise<boolean> {
+function profileCityForManualLocation(value: string, profile?: BotProfileDetail): string {
+  const fromProfile = profile?.city?.trim() ?? "";
+  if (fromProfile) return fromProfile;
+
+  // Autocomplete queries look like "Columbus, OH" — take the city part.
+  const beforeComma = value.split(",")[0]?.trim() ?? "";
+  return beforeComma || value.trim();
+}
+
+async function fillManualLocation(
+  country: string,
+  zipCode: string,
+  city: string
+): Promise<boolean> {
   const wrapper = manualLocationWrapper();
   if (!wrapper) return false;
 
   const countryOk = await fillManualCountrySelect(wrapper, country);
-  if (!zipCode.trim()) return countryOk && manualLocationZipHasValue();
+  if (!countryOk && !manualLocationCountryHasValue()) return false;
 
-  const zipOk = fillManualZip(zipCode);
-  return countryOk && zipOk;
+  let secondaryOk = true;
+  if (manualLocationHasCityField()) {
+    secondaryOk = city.trim() ? fillManualCity(city) : manualLocationCityHasValue();
+  }
+  if (manualLocationHasZipField()) {
+    const zipOk = zipCode.trim() ? fillManualZip(zipCode) : manualLocationZipHasValue();
+    secondaryOk = secondaryOk && zipOk;
+  }
+
+  return secondaryOk && manualLocationHasValue();
 }
 
 export async function fillLocation(value: string, profile?: BotProfileDetail): Promise<boolean> {
   if (isManualLocationMode()) {
     const zip = profile?.zipCode?.trim() ?? "";
-    return fillManualLocation(SMARTRECRUITERS_PROFILE_COUNTRY, zip);
+    const city = profileCityForManualLocation(value, profile);
+    return fillManualLocation(SMARTRECRUITERS_PROFILE_COUNTRY, zip, city);
   }
 
   if (!value.trim()) return false;
@@ -721,8 +795,20 @@ export function fillPhone(value: string): boolean {
 
 // --- resume upload ----------------------------------------------------------
 
+const RESUME_PREFILL_TOAST_RE =
+  /prefilled\s+using\s+data\s+from\s+resume|application\s+has\s+been\s+prefilled/i;
+const RESUME_PREFILL_WAIT_MS = 12000;
+const RESUME_PREFILL_SETTLED_KEY = "botApply.smartrecruiters.resumePrefillSettled";
+
+/** Easy Apply "apply with resume" dropzone only — never the later Resume section. */
 function resumeDropzone(): Element | null {
-  return document.querySelector('spl-dropzone[data-test="resume-upload"]');
+  return (
+    document.querySelector(
+      'oc-easy-apply oc-apply-with-resume spl-dropzone[data-test="apply-with-resume-container"]'
+    ) ??
+    document.querySelector('oc-easy-apply spl-dropzone[data-test="apply-with-resume-container"]') ??
+    document.querySelector("oc-easy-apply oc-apply-with-resume spl-dropzone")
+  );
 }
 
 function resumeDropzoneShadowRoot(): ShadowRoot | null {
@@ -746,6 +832,66 @@ function resumeDropzoneWrapper(): Element | null {
 
 function resumeFilesAttr(): string {
   return resumeDropzone()?.getAttribute("files") ?? "";
+}
+
+/** Toast shown after SmartRecruiters autofills the form from the uploaded resume. */
+export function resumePrefillToastVisible(): boolean {
+  for (const toast of document.querySelectorAll("spl-toast")) {
+    if (RESUME_PREFILL_TOAST_RE.test(toast.textContent ?? "")) return true;
+  }
+  return false;
+}
+
+export function resumePrefillSettled(): boolean {
+  try {
+    return window.sessionStorage.getItem(RESUME_PREFILL_SETTLED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function markResumePrefillSettled(): void {
+  try {
+    window.sessionStorage.setItem(RESUME_PREFILL_SETTLED_KEY, "1");
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * After resume upload completes, wait for the prefill toast (or timeout) so we
+ * only manually fill fields that remain empty.
+ */
+export async function waitForResumePrefill(): Promise<boolean> {
+  if (resumePrefillSettled()) return true;
+
+  const deadline = Date.now() + RESUME_PREFILL_WAIT_MS;
+  let completeAt: number | null = resumeUploadComplete() ? Date.now() : null;
+
+  while (Date.now() < deadline) {
+    if (completeAt == null && resumeUploadComplete()) completeAt = Date.now();
+
+    if (resumePrefillToastVisible()) {
+      // Give the form a moment to populate after the toast appears.
+      await sleep(800);
+      markResumePrefillSettled();
+      return true;
+    }
+
+    // Upload finished but toast never appeared — settle after a short grace period.
+    if (completeAt != null && Date.now() - completeAt >= 5000) {
+      markResumePrefillSettled();
+      return true;
+    }
+
+    await sleep(200);
+  }
+
+  if (completeAt != null || resumePrefillToastVisible()) {
+    markResumePrefillSettled();
+    return true;
+  }
+  return false;
 }
 
 function dispatchComposed(el: Element, type: string): void {
@@ -2596,6 +2742,11 @@ function hasRequiredAsterisk(host: Element): boolean {
 export function isFormFieldRequired(dataTest: string): boolean {
   const host = formFieldHost(dataTest);
   if (!host) return false;
+
+  // Easy Apply resume dropzone is often unmarked, but upload is required for prefill.
+  if (dataTest === SMARTRECRUITERS_PROFILE_FIELDS.resume) {
+    return true;
+  }
 
   const customField =
     host.matches("spl-input, spl-autocomplete, spl-phone-field, spl-dropzone")

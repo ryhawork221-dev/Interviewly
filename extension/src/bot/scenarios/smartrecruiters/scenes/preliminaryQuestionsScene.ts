@@ -1,14 +1,28 @@
-import { assertQuestionAnswers, findAnswerForField } from "../../../answers";
+import { assertQuestionAnswers } from "../../../answers";
 import { requestAnswers } from "../../../contentRequests";
 import { loadPageAnswers, loadPageConfig } from "../../../pageSession";
+import type { BotFormField } from "../../../types";
 import type { BotSceneHandler } from "../../base";
 import { clickOcButton, isFooterButtonEnabled, sleep } from "../dom";
-import { extractQuestions, fillQuestions, isLocallyFilledQuestionField, validateQuestions } from "../questions";
+import {
+  extractQuestions,
+  fillQuestions,
+  isLocallyFilledQuestionField,
+  needsChatGptAnswer,
+  validateQuestions,
+} from "../questions";
 
 const VALIDATE_DELAY_MS = 2000;
 /** Parent answers can unlock nested follow-up questions that must be filled next. */
 const CONDITIONAL_PASSES = 5;
 const CONDITIONAL_WAIT_MS = 600;
+
+/** Remap failed profile/local fields so fillQuestions applies ChatGPT answers. */
+function asQuestionFields(fields: BotFormField[]): BotFormField[] {
+  return fields.map((field) =>
+    field.source === "profile" ? { ...field, source: "question" as const } : field
+  );
+}
 
 /** Preliminary questions — answer required screening questions, check consent, submit. */
 export class SmartrecruitersPreliminaryQuestionsScene implements BotSceneHandler {
@@ -28,19 +42,18 @@ export class SmartrecruitersPreliminaryQuestionsScene implements BotSceneHandler
         return;
       }
 
+      // Fill consent / checkboxes / EEO locally first — do not skip ChatGPT for the rest.
       const localFields = fields.filter(isLocallyFilledQuestionField);
       if (localFields.length > 0) {
         await fillQuestions(answers, localFields);
         answers = { ...loadPageAnswers() };
         await sleep(CONDITIONAL_WAIT_MS);
-        continue;
+        fields = extractQuestions({ onlyInvalid: true, answers });
+        if (fields.length === 0) return;
       }
 
-      const questionFields = fields.filter((field) => {
-        if (isLocallyFilledQuestionField(field)) return false;
-        const stored = findAnswerForField(field, answers);
-        return stored == null || String(stored).trim() === "";
-      });
+      // Still-invalid fields after local fill (including misclassified profile) go to ChatGPT.
+      const questionFields = asQuestionFields(fields.filter((field) => needsChatGptAnswer(field, answers)));
 
       if (questionFields.length > 0) {
         if (!config.qaPath) throw new Error("Q&A path missing — form has questions to answer");
@@ -48,8 +61,13 @@ export class SmartrecruitersPreliminaryQuestionsScene implements BotSceneHandler
         assertQuestionAnswers(questionFields, answers);
       }
 
-      console.log(`[bot] preliminary fields to fill (pass ${pass + 1})`, fields);
-      await fillQuestions(answers, fields);
+      const chatgptIds = new Set(questionFields.map((field) => field.id));
+      const fillFields = fields.map((field) =>
+        chatgptIds.has(field.id) ? { ...field, source: "question" as const } : field
+      );
+
+      console.log(`[bot] preliminary fields to fill (pass ${pass + 1})`, fillFields);
+      await fillQuestions(answers, fillFields);
       answers = { ...loadPageAnswers() };
 
       // Wait for conditional sub-questions that mount after parent answers (e.g. relocate follow-ups).

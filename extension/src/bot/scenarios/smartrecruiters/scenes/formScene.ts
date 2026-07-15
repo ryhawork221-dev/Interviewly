@@ -7,15 +7,20 @@ import {
   hasResumeSection,
   isFooterButtonEnabled,
   isFormFieldRequired,
+  resumePrefillSettled,
   resumeUploadComplete,
   resumeUploadPending,
+  waitForResumePrefill,
 } from "../dom";
 import { extractForm, fillForm, validateForm } from "../form";
 import { SMARTRECRUITERS_PROFILE_FIELDS } from "../profileMap";
 
 const VALIDATE_DELAY_MS = 2500;
 
-/** Easy Apply form — upload resume, fill required personal-info fields, click Next. */
+/**
+ * Easy Apply form — upload resume first so SmartRecruiters can prefill, then
+ * fill only remaining empty required fields and click Next/Submit.
+ */
 export class SmartrecruitersFormScene implements BotSceneHandler {
   validateDelayMs = VALIDATE_DELAY_MS;
   maxRetries = 30;
@@ -29,26 +34,36 @@ export class SmartrecruitersFormScene implements BotSceneHandler {
     if (hasResumeSection() && !resumeUploadComplete() && !resumeUploadPending()) {
       const resume = loadPageResume();
       if (resume?.dataBase64) {
+        console.log("[bot] uploading resume for SmartRecruiters prefill");
         const attached = await attachResumeFile(resume.dataBase64, resume.filename ?? "resume.pdf");
-        if (attached) return;
+        if (!attached) return;
       }
     }
 
-    if (resumeRequired && !resumeUploadComplete()) {
+    if (resumeRequired && !resumeUploadComplete() && !resumeUploadPending()) {
       return;
     }
 
     if (resumeUploadPending()) {
+      console.log("[bot] waiting for resume upload to finish");
       return;
     }
 
-    const fields = extractForm({ onlyInvalid: true });
+    // Wait for "prefilled using data from resume" before touching empty fields.
+    if (hasResumeSection() && resumeUploadComplete() && !resumePrefillSettled()) {
+      console.log("[bot] waiting for resume prefill toast");
+      await waitForResumePrefill();
+    }
+
+    const fields = extractForm({ onlyInvalid: true }).filter(
+      (f) => f.id !== SMARTRECRUITERS_PROFILE_FIELDS.resume
+    );
     if (fields.length === 0) {
-      console.log("[bot] no invalid fields to fill");
+      console.log("[bot] no invalid fields to fill after resume prefill");
       return;
     }
 
-    console.log("[bot] invalid fields to fill", fields);
+    console.log("[bot] invalid fields to fill after resume prefill", fields);
     await fillForm({}, config.profileDetail, fields);
   }
 
@@ -64,6 +79,11 @@ export class SmartrecruitersFormScene implements BotSceneHandler {
         console.log("[bot] form not yet valid — resume upload pending");
         return false;
       }
+    }
+
+    if (hasResumeSection() && resumeUploadComplete() && !resumePrefillSettled()) {
+      console.log("[bot] form not yet valid — waiting for resume prefill");
+      return false;
     }
 
     const fields = extractForm();
