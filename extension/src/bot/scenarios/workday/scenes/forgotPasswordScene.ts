@@ -1,4 +1,5 @@
 import { requestWorkdayPasswordResetLinkOnce } from "../../../contentRequests";
+import { WithheldError } from "../../../errors";
 import { isStopped, loadPageConfig } from "../../../pageSession";
 import { sleep } from "../../../util";
 import type { BotSceneHandler } from "../../base";
@@ -12,7 +13,7 @@ import {
 const VALIDATE_DELAY_MS = 500;
 const SETTLE_MS = 1500;
 const RESET_LINK_POLL_MS = 3000;
-const RESET_LINK_TIMEOUT_MS = 120_000;
+const RESET_LINK_TIMEOUT_MS = 60_000;
 
 /** Workday forgot-password — request reset email, poll Gmail, redirect same tab. */
 export class WorkdayForgotPasswordScene implements BotSceneHandler {
@@ -68,7 +69,7 @@ export class WorkdayForgotPasswordScene implements BotSceneHandler {
     }
 
     if (!link) {
-      throw new Error(
+      throw new WithheldError(
         `Workday password reset email not received within ${RESET_LINK_TIMEOUT_MS / 1000} seconds`
       );
     }
