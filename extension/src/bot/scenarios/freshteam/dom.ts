@@ -31,6 +31,21 @@ export function hasApplyFailed(): boolean {
   return isAlertVisible("applicant-error");
 }
 
+/** Submission reload attempt count from `?retry=` (0 when absent). */
+export function getFreshteamRetryCount(): number {
+  const raw = new URLSearchParams(location.search).get("retry");
+  if (!raw) return 0;
+  const n = parseInt(raw, 10);
+  return Number.isFinite(n) && n >= 0 ? n : 0;
+}
+
+/** Navigate to the same page with an updated `retry` query param. */
+export function reloadWithFreshteamRetry(nextRetry: number): void {
+  const url = new URL(location.href);
+  url.searchParams.set("retry", String(nextRetry));
+  location.href = url.toString();
+}
+
 export function isSuccessPage(): boolean {
   return hasApplySuccess();
 }
