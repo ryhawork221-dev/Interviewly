@@ -304,9 +304,19 @@ export function checkCurrentRole(index: number): boolean {
 
 /** Fill a react-select using search or static option matching as appropriate. */
 export async function fillReactSelectField(id: string, value: string): Promise<boolean> {
-  return isSearchableReactSelect(id)
-    ? fillReactSelectBySearch(id, value)
-    : fillReactSelect(id, value);
+  if (!isSearchableReactSelect(id)) {
+    return fillReactSelect(id, value);
+  }
+
+  const ok = await fillReactSelectBySearch(id, value);
+  if (ok) return true;
+
+  // Discipline option lists are sparse for many majors — retry with a broad term.
+  if (/^discipline--\d+$/.test(id) && value.trim().toLowerCase() !== "computer") {
+    return fillReactSelectBySearch(id, "Computer");
+  }
+
+  return false;
 }
 
 /**
