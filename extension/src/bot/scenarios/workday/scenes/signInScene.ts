@@ -2,6 +2,7 @@ import {
   requestOpenTabUntilLoadedAndClose,
   requestWorkdayVerificationLinkOnce,
 } from "../../../contentRequests";
+import { WithheldError } from "../../../errors";
 import { isStopped, loadPageConfig } from "../../../pageSession";
 import { sleep } from "../../../util";
 import type { BotSceneHandler } from "../../base";
@@ -125,7 +126,7 @@ export class WorkdaySignInScene implements BotSceneHandler {
     if (!link) {
       console.log("[bot] workday signIn — no link yet, clicking Resend Account Verification");
       if (!(await clickAutomationButton("informationalBlurbButton"))) {
-        throw new Error(
+        throw new WithheldError(
           `Workday verification email not received within ${VERIFICATION_TIMEOUT_MS / 1000} seconds (Resend button not found)`
         );
       }
@@ -134,7 +135,7 @@ export class WorkdaySignInScene implements BotSceneHandler {
     }
 
     if (!link) {
-      throw new Error(
+      throw new WithheldError(
         `Workday verification email not received within ${VERIFICATION_TIMEOUT_MS / 1000} seconds after resend`
       );
     }
