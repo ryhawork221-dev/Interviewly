@@ -5,6 +5,7 @@ const RIPPLING_APPLY_SUFFIX = "/apply";
 const LEVER_APPLY_SUFFIX = "/apply";
 const WORKABLE_APPLY_SUFFIX = "/apply";
 const CAREERSPAGE_APPLY_SUFFIX = "/apply";
+const JOBVITE_APPLY_SUFFIX = "/apply";
 
 /** Normalize a job URL before opening the tab (side panel only). */
 export function resolveBotJobOpenUrl(url: string): string {
@@ -15,6 +16,7 @@ export function resolveBotJobOpenUrl(url: string): string {
   if (/jobs\.lever\.co/i.test(url)) return resolveLeverUrl(url);
   if (/jobs\.workable\.com|apply\.workable\.com/i.test(url)) return resolveWorkableUrl(url);
   if (/careers-page\.com/i.test(url)) return resolveCareersPageUrl(url);
+  if (/jobs\.jobvite\.com/i.test(url)) return resolveJobviteUrl(url);
   return url;
 }
 
@@ -116,6 +118,20 @@ function resolveCareersPageUrl(url: string): string {
     if (!/\/apply$/i.test(path)) {
       u.pathname = `${path}${CAREERSPAGE_APPLY_SUFFIX}`;
     }
+    return u.href;
+  } catch {
+    return url;
+  }
+}
+
+/** Jobvite job URLs (jobs.jobvite.com/[org]/job/[jobId]) need /apply appended. */
+function resolveJobviteUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    const path = u.pathname.replace(/\/$/, "");
+    // Only bare job pages — leave /apply, confirmation, duplicate, careers, etc.
+    if (!/^\/[^/]+\/job\/[^/]+$/i.test(path)) return url;
+    u.pathname = `${path}${JOBVITE_APPLY_SUFFIX}`;
     return u.href;
   } catch {
     return url;

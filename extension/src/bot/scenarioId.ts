@@ -39,6 +39,26 @@ const SCENARIO_URL_MATCHERS: { id: string; test: (url: string) => boolean }[] = 
       /(^|\.)greenhouse\.io|boards\.greenhouse\.io|job-boards\.greenhouse\.io/i.test(url),
   },
   { id: "jobdiva", test: (url) => /jobdiva\.com\/portal/i.test(url) },
+  {
+    id: "jobvite",
+    test: (url) => {
+      try {
+        const parsed = new URL(url);
+        if (!/jobs\.jobvite\.com$/i.test(parsed.hostname)) return false;
+        // Closed jobs redirect to /careers/[org]/jobs?error=404
+        if (parsed.searchParams.get("error") === "404") return true;
+        return /^\/[^/]+\/job\/[^/]+(?:\/(?:apply|applyConfirmation|duplicateApplication))?\/?$/i.test(
+          parsed.pathname
+        );
+      } catch {
+        return (
+          /jobs\.jobvite\.com\/[^/]+\/job\/[^/?#]+(?:\/(?:apply|applyConfirmation|duplicateApplication))?/i.test(
+            url
+          ) || /jobs\.jobvite\.com\/.*[?&]error=404(?:&|$|#)/i.test(url)
+        );
+      }
+    },
+  },
   { id: "lever", test: (url) => /jobs\.lever\.co\/[^/]+\/[^/?#]+/i.test(url) },
   { id: "rippling", test: (url) => /ats\.rippling\.com\/[^/]+\/jobs(\/|\?|$)/i.test(url) },
   {

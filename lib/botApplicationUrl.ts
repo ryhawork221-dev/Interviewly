@@ -10,6 +10,7 @@ export const BOT_APPLICATION_HOST_SUFFIXES = [
   "jobdiva.com",
   "jobs.ashbyhq.com",
   "jobs.gem.com",
+  "jobs.jobvite.com",
   "jobs.lever.co",
   "myworkdayjobs.com",
   "smartrecruiters.com",

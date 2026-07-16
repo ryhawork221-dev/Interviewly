@@ -8,6 +8,7 @@ import { freshteamScenario } from "./freshteam";
 import { gemScenario } from "./gem";
 import { greenhouseScenario } from "./greenhouse";
 import { jobdivaScenario } from "./jobdiva";
+import { jobviteScenario } from "./jobvite";
 import { leverScenario } from "./lever";
 import { ripplingScenario } from "./rippling";
 import { smartrecruitersScenario } from "./smartrecruiters";
@@ -28,6 +29,7 @@ export const SCENARIOS: BotScenario[] = [
   gemScenario,
   greenhouseScenario,
   jobdivaScenario,
+  jobviteScenario,
   leverScenario,
   ripplingScenario,
   smartrecruitersScenario,
