@@ -1,6 +1,8 @@
 // Greenhouse-specific DOM helpers. Everything here is scoped to the Greenhouse
 // application form markup so other scenarios stay independent.
 
+import { degreeLevelSearchTerm } from "./profileMap";
+
 export const GREENHOUSE_FORM_SELECTOR = "form#application-form";
 
 export function sleep(ms: number): Promise<void> {
@@ -316,6 +318,16 @@ export async function fillReactSelectField(id: string, value: string): Promise<b
     return fillReactSelectBySearch(id, "Computer");
   }
 
+  // Degree lists often lack exact resume strings — retry by Master/Bachelor level.
+  if (/^degree--\d+$/.test(id)) {
+    const level = degreeLevelSearchTerm(value);
+    if (level) {
+      return fillReactSelectBySearch(id, level, {
+        skipOption: (text) => /business administration/i.test(text),
+      });
+    }
+  }
+
   return false;
 }
 
@@ -323,7 +335,11 @@ export async function fillReactSelectField(id: string, value: string): Promise<b
  * Async react-select (e.g. candidate-location, school--0, degree--0): focus, type a
  * search string, wait for options to load, then pick the first result.
  */
-export async function fillReactSelectBySearch(id: string, searchText: string): Promise<boolean> {
+export async function fillReactSelectBySearch(
+  id: string,
+  searchText: string,
+  options?: { skipOption?: (text: string) => boolean }
+): Promise<boolean> {
   if (reactSelectHasValue(id)) return true;
 
   const input = document.getElementById(id);
@@ -334,28 +350,34 @@ export async function fillReactSelectBySearch(id: string, searchText: string): P
 
   await typeTextIncrementally(input, searchText);
 
+  const skipOption = options?.skipOption;
   const deadline = Date.now() + SEARCH_MENU_WAIT_MS;
-  let firstOption: HTMLElement | null = null;
+  let chosen: HTMLElement | null = null;
   while (Date.now() < deadline) {
     const listbox = listboxFor(id);
     if (listbox) {
-      const options = Array.from(listbox.querySelectorAll<HTMLElement>("[role='option']")).filter(
-        (o) => (o.textContent ?? "").trim().length > 0
+      const menuOptions = Array.from(listbox.querySelectorAll<HTMLElement>("[role='option']")).filter(
+        (o) => {
+          const text = (o.textContent ?? "").trim();
+          if (!text) return false;
+          if (skipOption?.(text)) return false;
+          return true;
+        }
       );
-      if (options.length > 0) {
-        firstOption = options[0];
+      if (menuOptions.length > 0) {
+        chosen = menuOptions[0];
         break;
       }
     }
     await sleep(SEARCH_MENU_POLL_MS);
   }
 
-  if (!firstOption) {
+  if (!chosen) {
     await closeReactSelectMenu(id);
     return false;
   }
 
-  dispatchMouseClick(firstOption);
+  dispatchMouseClick(chosen);
   await sleep(200);
   return reactSelectHasValue(id);
 }

@@ -177,6 +177,38 @@ export function isEducationMonthFieldId(id: string): boolean {
 }
 
 /**
+ * When Greenhouse has no option matching the resume degree string, search by
+ * level ("Master" / "Bachelor") instead.
+ */
+export function degreeLevelSearchTerm(degree: string): "Master" | "Bachelor" | null {
+  const raw = degree.trim();
+  if (!raw) return null;
+
+  const d = raw.toLowerCase().replace(/\./g, "");
+
+  // Master first so MBA is not misclassified via "ba".
+  if (
+    /\b(master|masters|mba|msc|meng|mfa|mse|mph|llm|mphil)\b/.test(d) ||
+    /\bms\b/.test(d) ||
+    /\bma\b/.test(d) ||
+    /master'?s?/.test(d)
+  ) {
+    return "Master";
+  }
+
+  if (
+    /\b(bachelor|bachelors|bsc|beng|bfa|undergraduate)\b/.test(d) ||
+    /\bbs\b/.test(d) ||
+    /\bba\b/.test(d) ||
+    /bachelor'?s?/.test(d)
+  ) {
+    return "Bachelor";
+  }
+
+  return null;
+}
+
+/**
  * Map application resume experience/education onto the first Greenhouse entries
  * (index/key 0). Employment "current role" is signaled via `current-role-0`.
  */
