@@ -124,7 +124,7 @@ function inputFormatHint(type: BotFormField["type"]): string | undefined {
     case "number":
       return 'Answer with digits only as a JSON string (e.g. "120000"), not a JSON number. Never use N/A, currency symbols, or placeholders.';
     case "date":
-      return "Answer must be a valid calendar date in the format required by the field. Never use N/A or placeholders.";
+      return 'Answer must be a valid calendar date in the format required by the field (e.g. mm/dd/yyyy). Never use words like "Immediately", "ASAP", N/A, or placeholders.';
     default:
       return undefined;
   }

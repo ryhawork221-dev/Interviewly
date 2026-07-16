@@ -56,6 +56,8 @@ function fieldType(row: Element): BotFormField["type"] {
       return "radio";
     case "checkbox":
       return isMultiCheckboxRow(row) ? "multiselect" : "checkbox";
+    case "date":
+      return "date";
     default:
       return textInputFieldType(row);
   }
@@ -86,6 +88,11 @@ function fieldId(row: Element): string {
   return fieldPath(row) || normalizedLabel(row);
 }
 
+/** Ashby DatePicker uses mm/dd/yyyy — tell ChatGPT explicitly. */
+function dateFormatDescription(): string {
+  return 'Answer must be a calendar date in exactly this format: mm/dd/yyyy (e.g. 08/15/2026). Never use words like "Immediately", "ASAP", N/A, or other non-date text.';
+}
+
 function rowToField(row: Element): BotFormField | null {
   const label = normalizedLabel(row);
   if (!label || !isRequiredRow(row)) return null;
@@ -93,7 +100,9 @@ function rowToField(row: Element): BotFormField | null {
   const type = controlType(row);
   if (!type) return null;
 
-  const description = normalizedDescription(row);
+  const descriptionParts = [normalizedDescription(row)];
+  if (type === "date") descriptionParts.push(dateFormatDescription());
+  const description = descriptionParts.filter((part) => part.trim()).join(" ");
 
   return {
     id: fieldId(row),
@@ -228,6 +237,7 @@ export async function fillForm(
         if (ok) filled.push(field.id);
         else if (field.required) missingRequired.push(field.id);
       } else {
+        // text / textarea / date / url / email / tel / number
         const value = answerValue(field, profileDetail, answers);
         if (value && fillTextInput(row, value)) filled.push(field.id);
         else if (field.required) missingRequired.push(field.id);

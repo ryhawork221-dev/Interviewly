@@ -127,11 +127,19 @@ type RowControl =
   | "checkbox"
   | "radio"
   | "autocomplete"
-  | "combobox";
+  | "combobox"
+  | "date";
 
 function isLocationAutocomplete(row: Element): boolean {
   if (fieldPath(row) === "_systemfield_location") return true;
   return normalizedLabel(row).toLowerCase() === "location";
+}
+
+/** Ashby react-datepicker (availability / start date questions). */
+export function isDatePickerRow(row: Element): boolean {
+  return (
+    row.querySelector(".react-datepicker-wrapper, .react-datepicker__input-container") != null
+  );
 }
 
 export function controlType(row: Element): RowControl | null {
@@ -140,6 +148,7 @@ export function controlType(row: Element): RowControl | null {
   if (row.querySelector("textarea")) return "textarea";
   if (row.querySelector('input[type="file"]')) return "file";
   if (row.querySelector("select")) return "select";
+  if (isDatePickerRow(row)) return "date";
   if (autocompleteInput(row)) {
     return isLocationAutocomplete(row) ? "autocomplete" : "combobox";
   }
@@ -175,10 +184,27 @@ function isPlaceholderAnswer(value: string): boolean {
   return /^(n\/?a|none|null|undefined|-)$/i.test(value.trim());
 }
 
+/** Ashby DatePicker expects a real calendar date (typically mm/dd/yyyy). */
+function isDateLikeValue(value: string): boolean {
+  const v = value.trim();
+  if (!v || isPlaceholderAnswer(v)) return false;
+  if (/^(immediately|asap|soon|now|tbd|flexible)$/i.test(v)) return false;
+  // mm/dd/yyyy or m/d/yyyy
+  if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(v)) return true;
+  // yyyy-mm-dd
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return true;
+  return false;
+}
+
 /** True when a typed answer is usable for this input (rejects N/A for url/email/…). */
-function isAcceptableTextValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): boolean {
+function isAcceptableTextValue(
+  el: HTMLInputElement | HTMLTextAreaElement,
+  value: string,
+  row?: Element
+): boolean {
   const v = value.trim();
   if (!v || v === "NaN") return false;
+  if (row && isDatePickerRow(row)) return isDateLikeValue(v);
   if (!(el instanceof HTMLInputElement)) return true;
   if (["url", "email", "tel", "number"].includes(el.type) && isPlaceholderAnswer(v)) {
     return false;
@@ -200,6 +226,9 @@ function isAcceptableTextValue(el: HTMLInputElement | HTMLTextAreaElement, value
 function textInput(row: Element): HTMLInputElement | HTMLTextAreaElement | null {
   return (
     primaryFieldInput(row) ??
+    row.querySelector<HTMLInputElement>(
+      ".react-datepicker__input-container input, .react-datepicker-wrapper input"
+    ) ??
     row.querySelector<HTMLTextAreaElement>("textarea") ??
     row.querySelector<HTMLInputElement>(
       'input[type="text"], input[type="email"], input[type="tel"], input[type="url"], input[type="number"], input:not([type]):not([role="combobox"])'
@@ -227,7 +256,7 @@ export function fillTextInput(row: Element, value: string): boolean {
   const el = textInput(row);
   if (!el) return false;
   const formatted = formatValueForInput(el, value);
-  if (!isAcceptableTextValue(el, formatted)) return false;
+  if (!isAcceptableTextValue(el, formatted, row)) return false;
   el.focus();
   setNativeValue(el, formatted);
   el.blur();
@@ -238,7 +267,7 @@ export function nativeInputHasValue(row: Element): boolean {
   const el = textInput(row);
   const v = (el?.value ?? "").trim();
   if (!el || !v || v === "NaN") return false;
-  return isAcceptableTextValue(el, v);
+  return isAcceptableTextValue(el, v, row);
 }
 
 // --- yes/no button group ---------------------------------------------------
@@ -780,6 +809,7 @@ export function rowIsFilled(row: Element): boolean {
   switch (type) {
     case "text":
     case "textarea":
+    case "date":
       return nativeInputHasValue(row) && !hasFieldError(row);
     case "select":
       return selectHasValue(row) && !hasFieldError(row);
