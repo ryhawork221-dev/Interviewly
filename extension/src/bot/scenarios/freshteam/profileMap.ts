@@ -11,6 +11,9 @@ const PROFILE_FIELD_IDS: Record<string, keyof BotProfileDetail> = {
 
 export const FRESHTEAM_PHONE_FIELD_ID = "applicant_lead_attributes[phone]";
 
+/** Required cover letter file upload (`#uploadCoverLetter`). */
+export const FRESHTEAM_COVER_LETTER_FIELD = "cover_letter";
+
 /** Digits only (e.g. 3128009515). Strips formatting like (312) 800-9515. */
 export function normalizePhoneNumber(phone: string): string {
   const digits = phone.replace(/\D/g, "");

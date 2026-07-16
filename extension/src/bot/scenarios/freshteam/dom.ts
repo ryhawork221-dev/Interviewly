@@ -1,6 +1,12 @@
 // Freshteam careers site DOM helpers.
 
-import { buildProfileValuesById, isPhoneFieldId, isProfileFieldId, normalizePhoneNumber } from "./profileMap";
+import {
+  buildProfileValuesById,
+  FRESHTEAM_COVER_LETTER_FIELD,
+  isPhoneFieldId,
+  isProfileFieldId,
+  normalizePhoneNumber,
+} from "./profileMap";
 import type { BotProfileDetail } from "../../types";
 
 export function bodyText(): string {
@@ -68,6 +74,9 @@ function labelElement(group: Element): HTMLElement | null {
 }
 
 export function normalizedLabel(group: Element): string {
+  if (isCoverLetterGroup(group)) return "Cover Letter";
+  if (group.classList.contains("resume-upload")) return "Resume";
+
   const sectionTitle = group
     .closest(".section-group")
     ?.querySelector<HTMLElement>(".link-label-title");
@@ -82,12 +91,16 @@ export function isRequiredGroup(group: Element): boolean {
     return group.querySelector("label .required, label span.required") != null;
   }
 
+  if (isCoverLetterGroup(group)) {
+    return group.querySelector(".required") != null;
+  }
+
   const label = labelElement(group);
   if (!label) return false;
   return label.querySelector(".required") != null;
 }
 
-type GroupControl = "text" | "select" | "file";
+type GroupControl = "text" | "select" | "file" | "cover-letter";
 
 function textInput(group: Element): HTMLInputElement | null {
   return group.querySelector<HTMLInputElement>(
@@ -97,12 +110,34 @@ function textInput(group: Element): HTMLInputElement | null {
 
 /** id attribute of the group's fillable control (input or select). */
 export function groupControlId(group: Element): string {
-  const control =
-    group.querySelector<HTMLElement>("select") ?? textInput(group);
+  if (isCoverLetterGroup(group)) return FRESHTEAM_COVER_LETTER_FIELD;
+  if (group.classList.contains("resume-upload") || group.querySelector('input[type="file"]#uploadFile')) {
+    return "resume";
+  }
+  const control = group.querySelector<HTMLElement>("select") ?? textInput(group);
   return control?.id ?? "";
 }
 
+export function isCoverLetterGroup(group: Element): boolean {
+  return (
+    group.classList.contains("file-field") &&
+    group.querySelector('input[type="file"]#uploadCoverLetter') != null
+  );
+}
+
+export function coverLetterField(form: HTMLFormElement): Element | null {
+  const input = form.querySelector<HTMLInputElement>("#uploadCoverLetter");
+  return input?.closest(".file-field") ?? null;
+}
+
+/** Required cover letter file upload is present on the form. */
+export function coverLetterFieldInForm(form: HTMLFormElement): boolean {
+  const field = coverLetterField(form);
+  return field != null && isRequiredGroup(field);
+}
+
 export function controlType(group: Element): GroupControl | null {
+  if (isCoverLetterGroup(group)) return "cover-letter";
   if (group.classList.contains("resume-upload") || group.querySelector('input[type="file"]#uploadFile')) {
     return "file";
   }
@@ -117,6 +152,11 @@ export function fieldGroups(form: HTMLFormElement): Element[] {
   const resumeUpload = form.querySelector(".resume-upload");
   if (resumeUpload && isRequiredGroup(resumeUpload)) {
     groups.push(resumeUpload);
+  }
+
+  const coverLetter = coverLetterField(form);
+  if (coverLetter && isRequiredGroup(coverLetter)) {
+    groups.push(coverLetter);
   }
 
   form.querySelectorAll<HTMLElement>(".form-group").forEach((group) => {
@@ -202,7 +242,21 @@ export function nativeInputHasValue(group: Element): boolean {
 
 export function resumeUploaded(form: HTMLFormElement): boolean {
   const resumeId = form.querySelector<HTMLInputElement>("#resume_id");
-  return (resumeId?.value ?? "").trim().length > 0;
+  if ((resumeId?.value ?? "").trim().length > 0) return true;
+
+  const input = form.querySelector<HTMLInputElement>("#uploadFile");
+  return input instanceof HTMLInputElement && (input.files?.length ?? 0) > 0;
+}
+
+export function coverLetterUploaded(form: HTMLFormElement): boolean {
+  const input = form.querySelector<HTMLInputElement>("#uploadCoverLetter");
+  if (input instanceof HTMLInputElement && (input.files?.length ?? 0) > 0) return true;
+
+  const nameEl = form.querySelector("#sanitizedCoverLetterName");
+  if (nameEl && (nameEl.textContent ?? "").trim().length > 0) return true;
+
+  const del = form.querySelector("#cover-letter-delete");
+  return del != null && !del.classList.contains("hide");
 }
 
 export function attachResumeFile(dataBase64: string, filename: string): boolean {
@@ -226,6 +280,28 @@ export function attachResumeFile(dataBase64: string, filename: string): boolean 
   }
 }
 
+export function attachCoverLetterFile(dataBase64: string, filename: string): boolean {
+  const form = getForm();
+  if (!form) return false;
+  if (coverLetterUploaded(form)) return true;
+
+  const input = form.querySelector<HTMLInputElement>("#uploadCoverLetter");
+  if (!(input instanceof HTMLInputElement)) return false;
+
+  try {
+    const bytes = Uint8Array.from(atob(dataBase64), (c) => c.charCodeAt(0));
+    const file = new File([bytes], filename || "cover letter.pdf", { type: "application/pdf" });
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    input.files = dt.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    return coverLetterUploaded(form);
+  } catch {
+    return false;
+  }
+}
+
 export function groupIsFilled(group: Element, form: HTMLFormElement): boolean {
   const type = controlType(group);
   switch (type) {
@@ -235,13 +311,17 @@ export function groupIsFilled(group: Element, form: HTMLFormElement): boolean {
       return selectHasValue(group);
     case "file":
       return resumeUploaded(form);
+    case "cover-letter":
+      return coverLetterUploaded(form);
     default:
       return false;
   }
 }
 
 export function isProfileGroup(group: Element): boolean {
-  if (controlType(group) === "file") return true;
+  const type = controlType(group);
+  if (type === "cover-letter") return false;
+  if (type === "file") return true;
   return isProfileFieldId(groupControlId(group));
 }
 

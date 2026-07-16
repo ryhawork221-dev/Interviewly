@@ -3,10 +3,12 @@ import {
   type BotFormField,
   type BotProfileDetail,
 } from "../../types";
-import { loadPageResume } from "../../pageSession";
+import { loadPageCoverLetter, loadPageResume } from "../../pageSession";
 import {
+  attachCoverLetterFile,
   attachResumeFile,
   controlType,
+  coverLetterUploaded,
   extractSelectOptions,
   fieldGroups,
   fillSelect,
@@ -18,7 +20,10 @@ import {
   normalizedLabel,
   resumeUploaded,
 } from "./dom";
-import { buildProfileValuesById } from "./profileMap";
+import { buildProfileValuesById, FRESHTEAM_COVER_LETTER_FIELD } from "./profileMap";
+
+const COVER_LETTER_FILE_DESCRIPTION =
+  "Provide the full cover letter body as plain text (paragraphs separated by blank lines). It will be converted to PDF and uploaded.";
 
 function fieldType(group: Element): BotFormField["type"] {
   const type = controlType(group);
@@ -26,6 +31,7 @@ function fieldType(group: Element): BotFormField["type"] {
     case "select":
       return "select";
     case "file":
+    case "cover-letter":
       return "file";
     default:
       return "text";
@@ -33,13 +39,17 @@ function fieldType(group: Element): BotFormField["type"] {
 }
 
 function groupToField(group: Element): BotFormField {
+  const type = controlType(group);
   const label = normalizedLabel(group);
+  const id = type === "cover-letter" ? FRESHTEAM_COVER_LETTER_FIELD : label;
+
   return {
-    id: label,
+    id,
     label,
     type: fieldType(group),
     required: true,
     source: isProfileGroup(group) ? "profile" : "question",
+    description: type === "cover-letter" ? COVER_LETTER_FILE_DESCRIPTION : undefined,
   };
 }
 
@@ -90,12 +100,14 @@ function fieldValueString(
   return Array.isArray(value) ? value.join(", ") : value;
 }
 
-function findGroupByLabel(label: string): Element | null {
+function findGroup(field: BotFormField): Element | null {
   const form = getForm();
   if (!form) return null;
 
   for (const group of fieldGroups(form)) {
-    if (normalizedLabel(group) === label) return group;
+    if (groupControlId(group) === field.id || normalizedLabel(group) === field.label) {
+      return group;
+    }
   }
   return null;
 }
@@ -111,13 +123,30 @@ export async function fillForm(
   const form = getForm();
 
   for (const field of fields) {
-    const group = findGroupByLabel(field.label);
+    const group = findGroup(field);
     if (!group) {
       if (field.required) missingRequired.push(field.id);
       continue;
     }
 
     try {
+      if (field.id === FRESHTEAM_COVER_LETTER_FIELD || controlType(group) === "cover-letter") {
+        if (form && coverLetterUploaded(form)) {
+          filled.push(field.id);
+          continue;
+        }
+        const blob = loadPageCoverLetter(field.id);
+        if (
+          blob?.dataBase64 &&
+          attachCoverLetterFile(blob.dataBase64, blob.filename ?? "cover letter.pdf")
+        ) {
+          filled.push(field.id);
+        } else if (field.required) {
+          missingRequired.push(field.id);
+        }
+        continue;
+      }
+
       if (field.type === "file") {
         if (form && resumeUploaded(form)) {
           filled.push(field.id);
@@ -159,7 +188,7 @@ export function validateForm(fields: BotFormField[]): { valid: boolean; missing:
   const missing: string[] = [];
   for (const field of fields) {
     if (!field.required) continue;
-    const group = findGroupByLabel(field.label);
+    const group = findGroup(field);
     if (!group || !groupIsFilled(group, form)) missing.push(field.id);
   }
 
