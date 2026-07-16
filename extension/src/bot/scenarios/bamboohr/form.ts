@@ -11,6 +11,7 @@ import {
   extractSelectOptionsByName,
   fieldRefIsFilled,
   fieldSource,
+  fillCheckbox,
   fillRadioGroup,
   fillSelectByName,
   getForm,
@@ -29,6 +30,8 @@ function fieldType(ref: BambooFieldRef): BotFormField["type"] {
       return "select";
     case "radio":
       return "radio";
+    case "checkbox":
+      return "checkbox";
     case "file":
       return "file";
     case "date":
@@ -108,10 +111,12 @@ function fieldValueString(
   return Array.isArray(value) ? value.join(", ") : value;
 }
 
-function findRefByLabel(label: string): BambooFieldRef | null {
+function findRef(field: BotFormField): BambooFieldRef | null {
   const form = getForm();
   if (!form) return null;
-  return extractFieldRefs(form).find((ref) => ref.label === label) ?? null;
+  return (
+    extractFieldRefs(form).find((ref) => ref.id === field.id || ref.label === field.label) ?? null
+  );
 }
 
 function fillTextRef(ref: BambooFieldRef, value: string): boolean {
@@ -147,7 +152,7 @@ export async function fillForm(
   const form = getForm();
 
   for (const field of fields) {
-    const ref = findRefByLabel(field.label);
+    const ref = findRef(field);
     if (!ref) {
       if (field.required) missingRequired.push(field.id);
       continue;
@@ -163,6 +168,14 @@ export async function fillForm(
         if (resume?.dataBase64 && attachResumeFile(resume.dataBase64, resume.filename ?? "resume.pdf")) {
           filled.push(field.id);
         } else if (field.required) missingRequired.push(field.id);
+        continue;
+      }
+
+      if (field.type === "checkbox") {
+        const el = ref.element;
+        const ok = el instanceof HTMLInputElement && fillCheckbox(el);
+        if (ok) filled.push(field.id);
+        else if (field.required) missingRequired.push(field.id);
         continue;
       }
 
@@ -208,7 +221,7 @@ export function validateForm(fields: BotFormField[]): { valid: boolean; missing:
   const missing: string[] = [];
   for (const field of fields) {
     if (!field.required) continue;
-    const ref = findRefByLabel(field.label);
+    const ref = findRef(field);
     if (!ref || !fieldRefIsFilled(ref)) missing.push(field.id);
   }
 

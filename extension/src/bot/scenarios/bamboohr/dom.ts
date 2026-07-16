@@ -416,7 +416,7 @@ export function hasSubmitApplicationButton(): boolean {
   );
 }
 
-export type BambooFieldKind = "text" | "textarea" | "select" | "radio" | "file" | "date";
+export type BambooFieldKind = "text" | "textarea" | "select" | "radio" | "checkbox" | "file" | "date";
 
 export interface BambooFieldRef {
   id: string;
@@ -430,11 +430,52 @@ export interface BambooFieldRef {
 
 function isRequiredTextInput(form: HTMLFormElement, input: HTMLInputElement): boolean {
   if (isHoneypotInput(input)) return false;
-  if (input.type === "hidden" || input.type === "file" || input.type === "radio") return false;
+  if (
+    input.type === "hidden" ||
+    input.type === "file" ||
+    input.type === "radio" ||
+    input.type === "checkbox"
+  ) {
+    return false;
+  }
   const label = labelForControl(form, input);
   if (!label) return false;
   const wrapper = input.closest('[data-fabric-component="TextField InputWrapper"]');
   return isRequiredLabel(wrapper?.querySelector("label") ?? null);
+}
+
+function checkboxLabel(input: HTMLInputElement): string {
+  const root = input.closest('[data-fabric-component="Checkbox"]') ?? input.closest("label");
+  const content =
+    root?.querySelector(".fabric-wk2lju-labelContent")?.textContent ??
+    root?.querySelector(".MuiFormControlLabel-label")?.textContent ??
+    input.closest("label")?.textContent ??
+    "";
+  return cleanLabelText(content) || input.name || input.id;
+}
+
+function isRequiredCheckbox(input: HTMLInputElement): boolean {
+  if (input.type !== "checkbox") return false;
+  if (input.required) return true;
+  const label =
+    input.closest("label") ??
+    input.closest('[data-fabric-component="Checkbox"]')?.querySelector("label") ??
+    null;
+  return isRequiredLabel(label);
+}
+
+export function fillCheckbox(input: HTMLInputElement): boolean {
+  if (input.checked) return true;
+  input.click();
+  if (input.checked) return true;
+  // Fabric/MUI sometimes needs the visible box or label click.
+  const box = input
+    .closest('[data-fabric-component="Checkbox"]')
+    ?.querySelector<HTMLElement>(".MuiCheckbox-root, .fabric-chjiqd-unselectedBox");
+  box?.click();
+  if (input.checked) return true;
+  input.closest("label")?.click();
+  return input.checked;
 }
 
 function isRequiredTextarea(textarea: HTMLTextAreaElement): boolean {
@@ -462,6 +503,8 @@ function fieldIsFilled(ref: BambooFieldRef, form: HTMLFormElement): boolean {
       return ref.name ? selectHasValueByName(form, ref.name) : false;
     case "radio":
       return radioHasValue(ref.element as HTMLFieldSetElement);
+    case "checkbox":
+      return (ref.element as HTMLInputElement).checked;
     case "file":
       return resumeUploaded(form);
     default:
@@ -491,6 +534,20 @@ export function extractFieldRefs(form: HTMLFormElement): BambooFieldRef[] {
         id: "Resume",
         label: "Resume",
         kind: "file",
+        element: input,
+      });
+      return;
+    }
+
+    if (input.type === "checkbox") {
+      if (!isRequiredCheckbox(input)) return;
+      const label = checkboxLabel(input);
+      const id = input.name || input.id || label;
+      refs.push({
+        id,
+        label,
+        kind: "checkbox",
+        name: input.name || undefined,
         element: input,
       });
       return;
@@ -567,6 +624,8 @@ export function extractFieldRefs(form: HTMLFormElement): BambooFieldRef[] {
 
 export function fieldSource(ref: BambooFieldRef): "profile" | "question" {
   if (ref.kind === "file") return "profile";
+  // Required BambooHR checkboxes are acknowledgments (consent / certify) — auto-check.
+  if (ref.kind === "checkbox") return "profile";
   if (ref.name && isProfileFieldName(ref.name)) return "profile";
   if (isProfileFieldLabel(ref.label)) return "profile";
   return "question";
