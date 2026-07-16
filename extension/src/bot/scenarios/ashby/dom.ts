@@ -686,10 +686,17 @@ async function typeIncrementally(input: HTMLInputElement, text: string): Promise
   input.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-/** Type a search string, wait for the listbox, then pick the first option. */
-export async function fillAutocomplete(row: Element, searchText: string): Promise<boolean> {
-  if (autocompleteHasValue(row)) return true;
+async function clearAutocompleteInput(input: HTMLInputElement): Promise<void> {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  if (setter) setter.call(input, "");
+  else input.value = "";
+  input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+  await closeComboboxMenu(input);
+}
 
+/** Type a search string, wait for the listbox, then pick the first option. */
+async function tryAutocompleteSearch(row: Element, searchText: string): Promise<boolean> {
   const input = autocompleteInput(row);
   if (!input) return false;
 
@@ -716,10 +723,34 @@ export async function fillAutocomplete(row: Element, searchText: string): Promis
     await sleep(200);
   }
 
-  if (!firstOption) return false;
+  if (!firstOption) {
+    // Clear typed text so the field isn't treated as filled without a selection.
+    await clearAutocompleteInput(input);
+    return false;
+  }
+
   firstOption.click();
   await sleep(300);
   return autocompleteHasValue(row);
+}
+
+/**
+ * Type a search string, wait for the listbox, then pick the first option.
+ * Location: if city/state yields no options, retry with "United States".
+ */
+export async function fillAutocomplete(row: Element, searchText: string): Promise<boolean> {
+  if (autocompleteHasValue(row)) return true;
+
+  if (await tryAutocompleteSearch(row, searchText)) return true;
+
+  if (
+    isLocationAutocomplete(row) &&
+    searchText.trim().toLowerCase() !== "united states"
+  ) {
+    return tryAutocompleteSearch(row, "United States");
+  }
+
+  return false;
 }
 
 // --- overview tab ----------------------------------------------------------
