@@ -564,7 +564,10 @@ function authViewTitleText(): string {
 export function hasSignInCredentialsError(): boolean {
   const alert = document.querySelector('[data-automation-id="errorMessage"]');
   const text = alert?.textContent ?? "";
-  return /wrong email address or password|account might be locked/i.test(text);
+  return (
+    /wrong email address or password|account might be locked/i.test(text) ||
+    /need to reset your password|forgot password to continue/i.test(text)
+  );
 }
 
 export function hasForgotPasswordPage(): boolean {
