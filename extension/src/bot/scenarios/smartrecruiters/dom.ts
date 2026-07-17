@@ -800,8 +800,22 @@ const RESUME_PREFILL_TOAST_RE =
 const RESUME_PREFILL_WAIT_MS = 12000;
 const RESUME_PREFILL_SETTLED_KEY = "botApply.smartrecruiters.resumePrefillSettled";
 
-/** Easy Apply "apply with resume" dropzone only — never the later Resume section. */
-function resumeDropzone(): Element | null {
+/**
+ * When experience/education aren't required, prefer the form Resume section
+ * (`data-test="resume-upload"`) over Easy Apply (`apply-with-resume-container`).
+ */
+function preferFormResumeUpload(): boolean {
+  return !isExperienceRequired() && !isEducationRequired();
+}
+
+function formResumeDropzone(): Element | null {
+  return (
+    document.querySelector('spl-dropzone[data-test="resume-upload"]') ??
+    document.querySelector('oc-resume spl-dropzone[data-test="resume-upload"]')
+  );
+}
+
+function easyApplyResumeDropzone(): Element | null {
   return (
     document.querySelector(
       'oc-easy-apply oc-apply-with-resume spl-dropzone[data-test="apply-with-resume-container"]'
@@ -809,6 +823,19 @@ function resumeDropzone(): Element | null {
     document.querySelector('oc-easy-apply spl-dropzone[data-test="apply-with-resume-container"]') ??
     document.querySelector("oc-easy-apply oc-apply-with-resume spl-dropzone")
   );
+}
+
+/** Active resume dropzone — form section when exp/edu optional, else Easy Apply. */
+function resumeDropzone(): Element | null {
+  if (preferFormResumeUpload()) {
+    return formResumeDropzone() ?? easyApplyResumeDropzone();
+  }
+  return easyApplyResumeDropzone() ?? formResumeDropzone();
+}
+
+/** Easy Apply upload triggers form prefill; form Resume section does not. */
+export function resumeUploadTriggersPrefill(): boolean {
+  return resumeDropzone()?.getAttribute("data-test") === "apply-with-resume-container";
 }
 
 function resumeDropzoneShadowRoot(): ShadowRoot | null {
@@ -861,9 +888,14 @@ function markResumePrefillSettled(): void {
 /**
  * After resume upload completes, wait for the prefill toast (or timeout) so we
  * only manually fill fields that remain empty.
+ * No-op when uploading to the form Resume section (no Easy Apply prefill).
  */
 export async function waitForResumePrefill(): Promise<boolean> {
   if (resumePrefillSettled()) return true;
+  if (!resumeUploadTriggersPrefill()) {
+    markResumePrefillSettled();
+    return true;
+  }
 
   const deadline = Date.now() + RESUME_PREFILL_WAIT_MS;
   let completeAt: number | null = resumeUploadComplete() ? Date.now() : null;

@@ -10,6 +10,7 @@ import {
   resumePrefillSettled,
   resumeUploadComplete,
   resumeUploadPending,
+  resumeUploadTriggersPrefill,
   waitForResumePrefill,
 } from "../dom";
 import { extractForm, fillForm, validateForm } from "../form";
@@ -34,7 +35,8 @@ export class SmartrecruitersFormScene implements BotSceneHandler {
     if (hasResumeSection() && !resumeUploadComplete() && !resumeUploadPending()) {
       const resume = loadPageResume();
       if (resume?.dataBase64) {
-        console.log("[bot] uploading resume for SmartRecruiters prefill");
+        const target = resumeUploadTriggersPrefill() ? "easy-apply" : "form-resume";
+        console.log(`[bot] uploading resume for SmartRecruiters (${target})`);
         const attached = await attachResumeFile(resume.dataBase64, resume.filename ?? "resume.pdf");
         if (!attached) return;
       }
@@ -50,7 +52,12 @@ export class SmartrecruitersFormScene implements BotSceneHandler {
     }
 
     // Wait for "prefilled using data from resume" before touching empty fields.
-    if (hasResumeSection() && resumeUploadComplete() && !resumePrefillSettled()) {
+    if (
+      hasResumeSection() &&
+      resumeUploadComplete() &&
+      resumeUploadTriggersPrefill() &&
+      !resumePrefillSettled()
+    ) {
       console.log("[bot] waiting for resume prefill toast");
       await waitForResumePrefill();
     }
@@ -81,7 +88,12 @@ export class SmartrecruitersFormScene implements BotSceneHandler {
       }
     }
 
-    if (hasResumeSection() && resumeUploadComplete() && !resumePrefillSettled()) {
+    if (
+      hasResumeSection() &&
+      resumeUploadComplete() &&
+      resumeUploadTriggersPrefill() &&
+      !resumePrefillSettled()
+    ) {
       console.log("[bot] form not yet valid — waiting for resume prefill");
       return false;
     }
