@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { useCallback, useEffect, useState } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { ApplicationDetailsSidebar } from "@/components/ApplicationDetailsSidebar";
 import {
   ApplicationTabbedPanels,
@@ -56,6 +58,7 @@ interface Profile {
   _id: string;
   detailLink?: string;
   profileName: string;
+  color?: string;
 }
 
 export default function InterviewDetailPage() {
@@ -251,7 +254,7 @@ export default function InterviewDetailPage() {
   if (!slug) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <p className="text-zinc-500">Invalid link.</p>
+        <p className="text-muted-foreground">Invalid link.</p>
       </div>
     );
   }
@@ -259,7 +262,7 @@ export default function InterviewDetailPage() {
   if (loading) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <p className="text-zinc-500">Loading…</p>
+        <p className="text-muted-foreground">Loading…</p>
       </div>
     );
   }
@@ -267,14 +270,17 @@ export default function InterviewDetailPage() {
   if (error && (!data || !application)) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <p className="text-red-600 dark:text-red-400">{error}</p>
-        <button
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+        <Button
           type="button"
+          variant="link"
+          className="mt-4 h-auto p-0"
           onClick={() => router.push("/interviews")}
-          className="mt-4 text-sm text-blue-600 hover:underline"
         >
           Back to Interviews
-        </button>
+        </Button>
       </div>
     );
   }
@@ -287,9 +293,12 @@ export default function InterviewDetailPage() {
   const profileDetailLinks = Object.fromEntries(
     profiles.map((p) => [p._id, p.detailLink ?? ""])
   );
+  const profileColors = Object.fromEntries(
+    profiles.map((p) => [p._id, p.color ?? ""])
+  );
 
   return (
-    <div className="mx-auto max-w-[1600px] px-4 py-8">
+    <div className="mx-auto max-w-400 px-4 py-8">
       {data.status === "rescheduled" && data.rescheduledToInterviewId ? (
         <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100">
           This interview was rescheduled. The details below are the record from before the change.{" "}
@@ -303,29 +312,32 @@ export default function InterviewDetailPage() {
         </div>
       ) : null}
       <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
-        <Link href="/interviews" className="text-zinc-600 hover:underline dark:text-zinc-400">
+        <Button variant="link" size="sm" className="h-auto p-0" render={<Link href="/interviews" />}>
           ← Interviews
-        </Link>
-        <span className="text-zinc-300 dark:text-zinc-600">·</span>
-        <Link href="/applications" className="text-zinc-600 hover:underline dark:text-zinc-400">
+        </Button>
+        <span className="text-border">·</span>
+        <Button variant="link" size="sm" className="h-auto p-0" render={<Link href="/applications" />}>
           Applications
-        </Link>
-        <span className="text-zinc-300 dark:text-zinc-600">·</span>
-        <Link
-          href={`/applications/${application._id}`}
-          className="text-zinc-600 hover:underline dark:text-zinc-400"
+        </Button>
+        <span className="text-border">·</span>
+        <Button
+          variant="link"
+          size="sm"
+          className="h-auto p-0"
+          render={<Link href={`/applications/${application._id}`} />}
         >
           Application only view
-        </Link>
+        </Button>
       </div>
 
       <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(240px,280px)_1fr_minmax(260px,300px)] lg:items-start">
-        <div className="order-1 lg:order-none">
+        <div className="order-1 lg:order-0">
           <ApplicationDetailsSidebar
             application={application}
             applicationId={application._id}
             profileMap={profileMap}
             profileDetailLinks={profileDetailLinks}
+            profileColors={profileColors}
             interviews={interviews}
             onStartNewInterview={startNewInterview}
             onDeleteApplication={handleDeleteApplication}
@@ -336,7 +348,7 @@ export default function InterviewDetailPage() {
           />
         </div>
 
-        <div className="order-3 min-w-0 lg:order-none">
+        <div className="order-3 min-w-0 lg:order-0">
           <ApplicationTabbedPanels
             application={application}
             applicationId={application._id}
@@ -348,7 +360,7 @@ export default function InterviewDetailPage() {
           />
         </div>
 
-        <div className="order-2 lg:order-none">
+        <div className="order-2 lg:order-0">
           <InterviewSchedulingPanel
             data={{
               _id: data._id,

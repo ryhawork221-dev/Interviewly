@@ -13,6 +13,31 @@ function optionalStr(v: unknown): string | null {
   return s ? s : null;
 }
 
+/** Normalize to `#RRGGBB` or null. */
+export function normalizeHexColor(v: unknown): string | null {
+  const raw = str(v).trim();
+  if (!raw) return null;
+  const withHash = raw.startsWith("#") ? raw : `#${raw}`;
+  if (!/^#[0-9A-Fa-f]{6}$/.test(withHash)) return null;
+  return withHash.toUpperCase();
+}
+
+/** Saturated random hex suitable for calendar slots. */
+export function randomProfileColor(): string {
+  const h = Math.floor(Math.random() * 360);
+  const s = 0.62 + Math.random() * 0.2;
+  const l = 0.42 + Math.random() * 0.12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) => {
+    const k = (n + h / 30) % 12;
+    const color = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
+    return Math.round(255 * color)
+      .toString(16)
+      .padStart(2, "0");
+  };
+  return `#${f(0)}${f(8)}${f(4)}`.toUpperCase();
+}
+
 export function normalizeProfileDetail(detail: unknown, legacyDetailLink?: unknown) {
   const d = (detail && typeof detail === "object" ? detail : {}) as Record<string, unknown>;
   const link =
@@ -33,6 +58,7 @@ export function normalizeProfileDetail(detail: unknown, legacyDetailLink?: unkno
     email: str(d.email),
     link,
     linkedin: optionalStr(d.linkedin),
+    color: normalizeHexColor(d.color),
   };
 }
 

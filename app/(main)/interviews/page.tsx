@@ -1,16 +1,28 @@
 "use client";
 
-import { addMonths, endOfMonth, startOfDay, subMonths } from "date-fns";
+import { addMonths, startOfDay, subMonths } from "date-fns";
+import { Loader2Icon } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   InterviewCalendarTimeline,
   type TimelineInterviewRow,
   weekColumnDays,
 } from "@/components/InterviewCalendarTimeline";
-import { InterviewDescriptionSheet } from "@/components/InterviewDescriptionSheet";
 import { InterviewMonthGrid, monthGridDateRange } from "@/components/InterviewMonthGrid";
 import { VideoInterviewRecordingReminderDialog } from "@/components/VideoInterviewRecordingReminderDialog";
+import { Button } from "@/components/ui/button";
+import { Calendar, CalendarDayButton } from "@/components/ui/calendar";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import { Label } from "@/components/ui/label";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { cn } from "@/lib/utils";
 import {
   type InterviewDetails,
   type InterviewWorkflowStatus,
@@ -29,13 +41,15 @@ import {
 import { interviewInterviewerKey } from "@/lib/interviewMetrics";
 import {
   interviewerCheckboxClassNames,
-  profileCheckboxClassNames,
+  profileCheckboxStyle,
+  resolveProfileColor,
 } from "@/lib/profileTimelineColor";
 import { isVideoInterviewPlatform } from "@/lib/videoInterviewRecordingReminder";
 import {
   loadInterviewerOptions,
   loadInterviews as loadInterviewsApi,
   loadProfileOptions,
+  type ProfileOption,
 } from "@/lib/graphql/api";
 
 interface InterviewRow {
@@ -48,8 +62,6 @@ interface InterviewRow {
   applicationCreatedAt?: string;
   updatedAt: string;
 }
-
-const WEEKDAY_LABELS = ["S", "M", "T", "W", "T", "F", "S"] as const;
 
 type CalendarPanelView = "month" | "week" | "day";
 
@@ -84,190 +96,52 @@ function rangeForViewportAndDay(
 }
 
 const interviewToolbarShellClassName =
-  "flex items-center rounded-lg border border-zinc-200 bg-zinc-50/80 p-0.5 dark:border-zinc-700 dark:bg-zinc-800/60";
+  "flex items-center rounded-lg border border-border bg-muted/50 p-0.5";
 
-const interviewToolbarControlClassName =
-  "h-7 rounded-md bg-white px-2 text-xs font-semibold leading-none text-zinc-900 shadow-sm focus:outline-none focus:ring-1 focus:ring-zinc-400 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:ring-zinc-500";
-
-function InterviewMonthCalendar({
+function InterviewSideCalendar({
   selectedDay,
   onSelectDay,
   countsByDayKey,
-  compact = false,
 }: {
   selectedDay: Date | null;
   onSelectDay: (day: Date) => void;
   countsByDayKey: Map<string, number>;
-  compact?: boolean;
 }) {
-  const [visibleMonthKey, setVisibleMonthKey] = useState(() => monthStartDayKey(todayDayKey()));
+  const [month, setMonth] = useState<Date>(
+    () => selectedDay ?? dayKeyToReferenceDate(todayDayKey())
+  );
 
   useEffect(() => {
-    if (selectedDay) {
-      setVisibleMonthKey(monthStartDayKey(toDayKey(selectedDay)));
-    }
+    if (selectedDay) setMonth(selectedDay);
   }, [selectedDay]);
 
-  const goToToday = () => {
-    const todayKey = todayDayKey();
-    setVisibleMonthKey(monthStartDayKey(todayKey));
-    onSelectDay(dayKeyToReferenceDate(todayKey));
-  };
-
-  const monthRef = dayKeyToReferenceDate(visibleMonthKey);
-  const monthEndKey = toDayKey(endOfMonth(monthRef));
-  const monthPrefix = visibleMonthKey.slice(0, 7);
-  const gridStartKey = startOfWeekDayKey(visibleMonthKey);
-  const gridEndKey = addDaysToDayKey(startOfWeekDayKey(monthEndKey), 6);
-  const days: string[] = [];
-  for (let k = gridStartKey; k <= gridEndKey; k = addDaysToDayKey(k, 1)) {
-    days.push(k);
-  }
-
   return (
-    <div
-      className={
-        compact
-          ? "w-full"
-          : "rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-700 dark:bg-zinc-900"
-      }
-    >
-      <div
-        className={
-          compact
-            ? "flex items-center justify-between px-1 py-1"
-            : "flex items-center justify-between border-b border-zinc-100 px-2 py-2 dark:border-zinc-800"
-        }
-      >
-        <button
-          type="button"
-          aria-label="Previous month"
-          onClick={() =>
-            setVisibleMonthKey(monthStartDayKey(toDayKey(subMonths(monthRef, 1))))
-          }
-          className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
-        >
-          <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M15 18l-6-6 6-6" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </button>
-        <div className="flex flex-col items-center gap-1">
-          <div
-            className={
-              compact
-                ? "text-sm font-medium text-zinc-900 dark:text-zinc-100"
-                : "text-sm font-semibold text-zinc-900 dark:text-zinc-100"
-            }
-          >
-            {formatDayKey(visibleMonthKey, { month: "long", year: "numeric" })}
-          </div>
-          {!compact ? (
-            <button
-              type="button"
-              onClick={goToToday}
-              className="rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-600 hover:bg-zinc-100 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
-            >
-              Today
-            </button>
-          ) : null}
-        </div>
-        <button
-          type="button"
-          aria-label="Next month"
-          onClick={() =>
-            setVisibleMonthKey(monthStartDayKey(toDayKey(addMonths(monthRef, 1))))
-          }
-          className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
-        >
-          <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M9 18l6-6-6-6" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </button>
-      </div>
-      <div className={compact ? "px-0.5 pb-1 pt-1" : "px-2 pb-2 pt-2"}>
-        <div
-          className={[
-            "mb-1 grid grid-cols-7 text-center font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400",
-            compact ? "text-[10px]" : "text-[11px]",
-          ].join(" ")}
-        >
-          {WEEKDAY_LABELS.map((d, i) => (
-            <div key={`${d}-${i}`} className={compact ? "py-0.5" : "py-1"}>
-              {d}
-            </div>
-          ))}
-        </div>
-        <div className={["grid grid-cols-7 text-center", compact ? "gap-y-0" : "gap-y-1"].join(" ")}>
-          {days.map((dayKey) => {
-            const inMonth = dayKey.startsWith(monthPrefix);
-            const count = countsByDayKey.get(dayKey) ?? 0;
-            const isSelected = selectedDay != null && toDayKey(selectedDay) === dayKey;
-            const isToday = dayKey === todayDayKey();
-
-            return (
-              <button
-                key={dayKey}
-                type="button"
-                onClick={() => {
-                  onSelectDay(dayKeyToReferenceDate(dayKey));
-                  if (!dayKey.startsWith(monthPrefix)) {
-                    setVisibleMonthKey(monthStartDayKey(dayKey));
-                  }
-                }}
-                aria-label={
-                  count > 0
-                    ? `${formatDayKey(dayKey, { month: "long", day: "numeric", year: "numeric" })}, ${count} interviews`
-                    : formatDayKey(dayKey, { month: "long", day: "numeric", year: "numeric" })
-                }
-                className={[
-                  "relative flex w-full flex-col items-center transition-colors",
-                  compact
-                    ? "h-8 justify-center rounded-full text-xs"
-                    : "h-12 justify-between rounded-lg px-0.5 pb-1 pt-1 text-[13px]",
-                  inMonth
-                    ? "text-zinc-900 dark:text-zinc-100"
-                    : "text-zinc-300 dark:text-zinc-600",
-                  // Today: strong filled mark. Selected (not today): dimmed mark.
-                  isToday
-                    ? compact
-                      ? "bg-blue-600 font-semibold text-white hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600"
-                      : "bg-blue-600 font-semibold text-white hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600"
-                    : isSelected
-                      ? compact
-                        ? "bg-blue-200 font-semibold text-blue-900 hover:bg-blue-300 dark:bg-blue-700/80 dark:text-blue-100 dark:hover:bg-blue-600/80"
-                        : "bg-blue-200 font-semibold text-blue-900 hover:bg-blue-300 dark:bg-blue-700/80 dark:text-blue-100 dark:hover:bg-blue-600/80"
-                      : "hover:bg-zinc-100 dark:hover:bg-zinc-800",
-                ].join(" ")}
-              >
-                <span className="leading-none">{formatDayKey(dayKey, { day: "numeric" })}</span>
-                {!compact ? (
-                  count > 0 ? (
-                    <span
-                      className={[
-                        "flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none",
-                        isToday ? "bg-white text-red-600" : "bg-red-600 text-white",
-                      ].join(" ")}
-                    >
-                      {count > 99 ? "99+" : count}
-                    </span>
-                  ) : (
-                    <span className="h-4" aria-hidden />
-                  )
-                ) : count > 0 && !isToday ? (
-                  <span
-                    className={[
-                      "absolute bottom-0.5 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full",
-                      isSelected ? "bg-blue-500/70" : "bg-blue-500",
-                    ].join(" ")}
-                    aria-hidden
-                  />
-                ) : null}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    </div>
+    <Calendar
+      mode="single"
+      selected={selectedDay ?? undefined}
+      onSelect={(date) => {
+        if (date) onSelectDay(date);
+      }}
+      month={month}
+      onMonthChange={setMonth}
+      className="w-full p-0 [--cell-size:--spacing(8)]"
+      components={{
+        DayButton: ({ children, day, modifiers, ...props }) => {
+          const count = countsByDayKey.get(toDayKey(day.date)) ?? 0;
+          return (
+            <CalendarDayButton day={day} modifiers={modifiers} {...props}>
+              {children}
+              {count > 0 && !modifiers.selected && !modifiers.today ? (
+                <span
+                  className="absolute bottom-1 left-1/2 size-1 -translate-x-1/2 rounded-full bg-primary"
+                  aria-hidden
+                />
+              ) : null}
+            </CalendarDayButton>
+          );
+        },
+      }}
+    />
   );
 }
 
@@ -277,28 +151,25 @@ function CalendarFilterSection({
   hiddenIds,
   onToggle,
   colorForId,
+  styleForId,
   defaultOpen = true,
 }: {
   title: string;
   items: { id: string; name: string; href?: string }[];
   hiddenIds: Set<string>;
   onToggle: (id: string) => void;
-  colorForId: (id: string) => string;
+  colorForId?: (id: string) => string;
+  styleForId?: (id: string) => CSSProperties | undefined;
   defaultOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
-
   return (
-    <div className="border-t border-zinc-200 pt-2 dark:border-zinc-700">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center justify-between rounded-md px-1 py-1.5 text-left text-sm font-medium text-zinc-800 hover:bg-zinc-100 dark:text-zinc-100 dark:hover:bg-zinc-800"
-        aria-expanded={open}
+    <Collapsible defaultOpen={defaultOpen} className="border-t border-border pt-2">
+      <CollapsibleTrigger
+        className="group flex h-auto w-full items-center justify-between rounded-lg px-1 py-1.5 text-sm font-medium outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
       >
         <span>{title}</span>
         <svg
-          className={["h-4 w-4 text-zinc-500 transition-transform", open ? "rotate-0" : "-rotate-90"].join(" ")}
+          className="h-4 w-4 -rotate-90 text-muted-foreground transition-transform group-data-panel-open:rotate-0"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
@@ -307,15 +178,16 @@ function CalendarFilterSection({
         >
           <path d="M6 9l6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
-      </button>
-      {open ? (
+      </CollapsibleTrigger>
+      <CollapsibleContent>
         <ul className="mt-0.5 space-y-0.5">
           {items.length === 0 ? (
-            <li className="px-1 py-1 text-xs text-zinc-500 dark:text-zinc-400">None</li>
+            <li className="px-1 py-1 text-xs text-muted-foreground">None</li>
           ) : (
             items.map((item) => {
               const checked = !hiddenIds.has(item.id);
-              const color = colorForId(item.id);
+              const color = colorForId?.(item.id);
+              const colorStyle = styleForId?.(item.id);
               const href = item.href?.trim();
               const externalHref = href
                 ? /^(https?:|mailto:)/i.test(href)
@@ -324,45 +196,43 @@ function CalendarFilterSection({
                 : null;
               return (
                 <li key={item.id}>
-                  <div className="flex items-center gap-0.5 rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800">
-                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-1 py-1 text-sm text-zinc-800 dark:text-zinc-200">
-                      <input
-                        type="checkbox"
-                        className="sr-only"
+                  <div className="flex items-center gap-0.5 rounded-md hover:bg-muted">
+                    <Label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-1 py-1 text-sm font-normal text-foreground">
+                      <Checkbox
                         checked={checked}
-                        onChange={() => onToggle(item.id)}
+                        onCheckedChange={() => onToggle(item.id)}
+                        className={cn(
+                          "border-2",
+                          checked
+                            ? color ?? "border-primary bg-primary"
+                            : "border-border bg-transparent",
+                        )}
+                        style={checked ? colorStyle : undefined}
                       />
-                      <span
-                        className={[
-                          "flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3px] border-2",
-                          checked ? color : "border-zinc-400 bg-transparent dark:border-zinc-500",
-                        ].join(" ")}
-                        aria-hidden
-                      >
-                        {checked ? (
-                          <svg className="h-2.5 w-2.5 text-white" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="3">
-                            <path d="M3 8.5l3.5 3.5L13 4" strokeLinecap="round" strokeLinejoin="round" />
-                          </svg>
-                        ) : null}
-                      </span>
                       <span className="min-w-0 truncate">{item.name}</span>
-                    </label>
+                    </Label>
                     {externalHref ? (
-                      <a
-                        href={externalHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`Open ${item.name} profile`}
-                        title="Open profile"
-                        className="mr-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded text-zinc-400 hover:bg-zinc-200 hover:text-blue-600 dark:text-zinc-500 dark:hover:bg-zinc-700 dark:hover:text-blue-400"
-                        onClick={(e) => e.stopPropagation()}
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="mr-0.5 text-muted-foreground hover:text-primary"
+                        render={
+                          <a
+                            href={externalHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Open ${item.name} profile`}
+                            title="Open profile"
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                        }
                       >
                         <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
                           <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" strokeLinecap="round" strokeLinejoin="round" />
                           <path d="M15 3h6v6" strokeLinecap="round" strokeLinejoin="round" />
                           <path d="M10 14L21 3" strokeLinecap="round" strokeLinejoin="round" />
                         </svg>
-                      </a>
+                      </Button>
                     ) : null}
                   </div>
                 </li>
@@ -370,8 +240,8 @@ function CalendarFilterSection({
             })
           )}
         </ul>
-      ) : null}
-    </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -379,12 +249,9 @@ function InterviewsPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [interviews, setInterviews] = useState<InterviewRow[]>([]);
-  const [profiles, setProfiles] = useState<
-    { _id: string; detailLink?: string; profileName: string }[]
-  >([]);
+  const [profiles, setProfiles] = useState<ProfileOption[]>([]);
   const [interviewers, setInterviewers] = useState<{ _id: string; name: string }[]>([]);
-  const [initialLoading, setInitialLoading] = useState(true);
-  const [calendarRefreshing, setCalendarRefreshing] = useState(false);
+  const [slotsLoading, setSlotsLoading] = useState(true);
   const fetchGenRef = useRef(0);
 
   const paramViewport = searchParams.get("viewport");
@@ -411,8 +278,10 @@ function InterviewsPageContent() {
   });
   const [hiddenInterviewerIds, setHiddenInterviewerIds] = useState<Set<string>>(() => new Set());
   const [hiddenProfileIds, setHiddenProfileIds] = useState<Set<string>>(() => new Set());
-  const [selectedSlotRow, setSelectedSlotRow] = useState<TimelineInterviewRow | null>(null);
-  const [videoReminderRow, setVideoReminderRow] = useState<TimelineInterviewRow | null>(null);
+  const [videoReminder, setVideoReminder] = useState<{
+    row: TimelineInterviewRow;
+    proceed: () => void;
+  } | null>(null);
 
   // Fill missing/invalid URL params once (defaults to current week).
   useEffect(() => {
@@ -465,13 +334,11 @@ function InterviewsPageContent() {
   const weekRange = fetchRange;
 
   const loadInterviews = useCallback(
-    (opts?: { dateFrom?: string; dateTo?: string; initial?: boolean }) => {
+    (opts?: { dateFrom?: string; dateTo?: string }) => {
       const dateFrom = opts?.dateFrom ?? fetchRange.dateFrom;
       const dateTo = opts?.dateTo ?? fetchRange.dateTo;
-      const initial = Boolean(opts?.initial);
       const gen = ++fetchGenRef.current;
-      if (initial) setInitialLoading(true);
-      else setCalendarRefreshing(true);
+      setSlotsLoading(true);
 
       return loadInterviewsApi({
         interviewsTab: true,
@@ -490,41 +357,46 @@ function InterviewsPageContent() {
         })
         .finally(() => {
           if (gen !== fetchGenRef.current) return;
-          if (initial) setInitialLoading(false);
-          setCalendarRefreshing(false);
+          setSlotsLoading(false);
         });
     },
     [fetchRange.dateFrom, fetchRange.dateTo]
   );
 
-  const initialFetchDoneRef = useRef(false);
   useEffect(() => {
     if (!urlReady) return;
-    const initial = !initialFetchDoneRef.current;
-    initialFetchDoneRef.current = true;
     void loadInterviews({
       dateFrom: fetchRange.dateFrom,
       dateTo: fetchRange.dateTo,
-      initial,
     });
   }, [loadInterviews, fetchRange.dateFrom, fetchRange.dateTo, urlReady]);
 
   useEffect(() => {
-    loadProfileOptions().then(setProfiles).catch(() => { });
+    loadProfileOptions()
+      .then(setProfiles)
+      .catch(() => setProfiles([]));
   }, []);
 
   useEffect(() => {
     loadInterviewerOptions()
       .then((data) => {
         if (Array.isArray(data)) setInterviewers(data);
+        else setInterviewers([]);
       })
-      .catch(() => { });
+      .catch(() => setInterviewers([]));
   }, []);
 
   const profileMap = Object.fromEntries(profiles.map((p) => [p._id, p.profileName || p._id]));
   const profileDetailLinks = useMemo(
     () => Object.fromEntries(profiles.map((p) => [p._id, p.detailLink ?? ""])),
     [profiles]
+  );
+  const profileColors = useMemo(
+    () =>
+      Object.fromEntries(
+        profiles.map((p) => [p._id, resolveProfileColor(p._id, p.color)]),
+      ),
+    [profiles],
   );
   const interviewerMap = Object.fromEntries(interviewers.map((p) => [p._id, p.name || p._id]));
 
@@ -680,33 +552,27 @@ function InterviewsPageContent() {
     router.push(`/interviews/${interviewDetailSlug(row.associatedApplication, row._id)}`);
   }, [router]);
 
-  const handleSelectSlot = useCallback((row: TimelineInterviewRow) => {
-    if (selectedSlotRow?._id === row._id && !videoReminderRow) {
-      setSelectedSlotRow(null);
-      return;
-    }
-    if (videoReminderRow?._id === row._id) {
-      setVideoReminderRow(null);
-      return;
-    }
-    if (isVideoInterviewPlatform(row.interview?.platform)) {
-      setSelectedSlotRow(null);
-      setVideoReminderRow(row);
-      return;
-    }
-    setVideoReminderRow(null);
-    setSelectedSlotRow(row);
-  }, [selectedSlotRow, videoReminderRow]);
+  const handleBeforeOpenSheet = useCallback(
+    (row: TimelineInterviewRow, open: () => void) => {
+      if (isVideoInterviewPlatform(row.interview?.platform)) {
+        setVideoReminder({ row, proceed: open });
+        return false;
+      }
+      return true;
+    },
+    [],
+  );
 
   const closeVideoReminder = useCallback(() => {
-    setVideoReminderRow(null);
+    setVideoReminder(null);
   }, []);
 
   const continueFromVideoReminder = useCallback(() => {
-    if (!videoReminderRow) return;
-    setSelectedSlotRow(videoReminderRow);
-    setVideoReminderRow(null);
-  }, [videoReminderRow]);
+    if (!videoReminder) return;
+    const { proceed } = videoReminder;
+    setVideoReminder(null);
+    proceed();
+  }, [videoReminder]);
 
   const handleDescriptionSaved = useCallback((interviewId: string, description: string) => {
     setInterviews((prev) =>
@@ -719,28 +585,17 @@ function InterviewsPageContent() {
         };
       })
     );
-    setSelectedSlotRow((prev) =>
-      prev && prev._id === interviewId
-        ? {
-          ...prev,
-          interview: { ...(prev.interview ?? {}), description },
-        }
-        : prev
-    );
   }, []);
 
   return (
     <div className="box-border flex h-full min-h-0 flex-col overflow-hidden px-4 py-3">
-      {initialLoading ? (
-        <p className="text-zinc-500">Loading...</p>
-      ) : (
-        <div className="grid min-h-0 flex-1 grid-cols-[15rem_minmax(0,1fr)] gap-4 overflow-hidden">
-          <aside className="min-h-0 w-60 overflow-x-hidden overflow-y-auto overscroll-contain space-y-3">
-            <InterviewMonthCalendar
+      <div className="grid min-h-0 flex-1 grid-cols-[15rem_minmax(0,1fr)] gap-4 overflow-hidden">
+        <ScrollArea className="min-h-0 w-60">
+          <aside className="w-60 space-y-3 pr-3">
+            <InterviewSideCalendar
               selectedDay={selectedDay}
               onSelectDay={onSelectDay}
               countsByDayKey={countsByDayKey}
-              compact
             />
             <CalendarFilterSection
               title="Interviewees"
@@ -755,143 +610,148 @@ function InterviewsPageContent() {
               items={profileFilterItems}
               hiddenIds={hiddenProfileIds}
               onToggle={toggleHiddenProfile}
-              colorForId={profileCheckboxClassNames}
+              styleForId={(id) =>
+                profileCheckboxStyle(
+                  profileColors[id] ?? resolveProfileColor(id),
+                )
+              }
               defaultOpen
             />
           </aside>
+        </ScrollArea>
 
-          <section className="grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] gap-3 overflow-hidden">
-            <div className="flex shrink-0 items-center gap-2">
-              <button
+        <section className="grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] gap-3 overflow-hidden">
+          <div className="flex shrink-0 items-center gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={goToToday}>
+              Today
+            </Button>
+            <div className="flex items-center gap-0.5">
+              <Button
                 type="button"
-                onClick={goToToday}
-                className="h-8 rounded-full border border-zinc-300 bg-white px-3 text-sm font-medium text-zinc-800 hover:bg-zinc-50 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={
+                  calendarView === "day"
+                    ? "Previous day"
+                    : calendarView === "month"
+                      ? "Previous month"
+                      : "Previous week"
+                }
+                onClick={goPrevPeriod}
               >
-                Today
-              </button>
-              <div className="flex items-center gap-0.5">
-                <button
-                  type="button"
-                  aria-label={
-                    calendarView === "day"
-                      ? "Previous day"
-                      : calendarView === "month"
-                        ? "Previous month"
-                        : "Previous week"
-                  }
-                  onClick={goPrevPeriod}
-                  className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                >
-                  <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M15 18l-6-6 6-6" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  aria-label={
-                    calendarView === "day"
-                      ? "Next day"
-                      : calendarView === "month"
-                        ? "Next month"
-                        : "Next week"
-                  }
-                  onClick={goNextPeriod}
-                  className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                >
-                  <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M9 18l6-6-6-6" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </button>
-              </div>
-              <div className="min-w-0 flex-1 text-base font-semibold text-zinc-900 dark:text-zinc-100 sm:text-lg">
-                {periodLabel}
-              </div>
-              <div className={interviewToolbarShellClassName}>
-                <select
-                  aria-label="Calendar period"
-                  value={calendarView}
-                  onChange={(e) => {
-                    const next = e.target.value as CalendarPanelView;
-                    if (next === "month") setSelectedSlotRow(null);
-                    navigateCalendar(next, selectedDay);
-                  }}
-                  className={`${interviewToolbarControlClassName} min-w-[96px] border-0`}
-                >
-                  <option value="day">Day</option>
-                  <option value="week">Week</option>
-                  <option value="month">Month</option>
-                </select>
-              </div>
+                <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M15 18l-6-6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={
+                  calendarView === "day"
+                    ? "Next day"
+                    : calendarView === "month"
+                      ? "Next month"
+                      : "Next week"
+                }
+                onClick={goNextPeriod}
+              >
+                <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M9 18l6-6-6-6" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </Button>
             </div>
-            <div className="relative min-h-0 min-w-0 overflow-hidden">
-              {calendarRefreshing ? (
-                <div
-                  className="pointer-events-none absolute inset-0 z-40 bg-white/50 dark:bg-zinc-950/50"
-                  aria-hidden
-                />
-              ) : null}
-              {calendarView === "month" ? (
-                <InterviewMonthGrid
-                  selectedDay={selectedDay}
-                  onSelectDay={onSelectDay}
-                  interviews={listFilteredInterviews}
-                  onSelectInterview={handleSelectSlot}
-                />
-              ) : null}
-              {calendarView === "week" ? (
-                <InterviewCalendarTimeline
-                  mode="week"
-                  columnDays={weekTimelineDays}
-                  viewWeekStart={viewWeekStart}
-                  onViewWeekStartChange={onSelectDay}
-                  selectedDay={selectedDay}
-                  onSelectDay={onSelectDay}
-                  interviews={listFilteredInterviews}
-                  profileMap={profileMap}
-                  profileDetailLinks={profileDetailLinks}
-                  whoLabel={whoLabel}
-                  onOpenInterview={openInterviewFromTimeline}
-                  selectedSlotId={selectedSlotRow?._id ?? videoReminderRow?._id ?? null}
-                  onSelectSlot={handleSelectSlot}
-                  hideHeader
-                  fillHeight
-                />
-              ) : null}
-              {calendarView === "day" ? (
-                <InterviewCalendarTimeline
-                  mode="day"
-                  columnDays={dayTimelineDays}
-                  viewWeekStart={viewWeekStart}
-                  onViewWeekStartChange={onSelectDay}
-                  selectedDay={selectedDay}
-                  onSelectDay={onSelectDay}
-                  interviews={listFilteredInterviews}
-                  profileMap={profileMap}
-                  profileDetailLinks={profileDetailLinks}
-                  whoLabel={whoLabel}
-                  onOpenInterview={openInterviewFromTimeline}
-                  selectedSlotId={selectedSlotRow?._id ?? videoReminderRow?._id ?? null}
-                  onSelectSlot={handleSelectSlot}
-                  hideHeader
-                  fillHeight
-                />
-              ) : null}
+            <div className="min-w-0 flex-1 text-base font-semibold text-foreground sm:text-lg">
+              {periodLabel}
             </div>
-          </section>
-        </div>
-      )}
-      {selectedSlotRow ? (
-        <InterviewDescriptionSheet
-          row={selectedSlotRow}
-          profileMap={profileMap}
-          profileDetailLinks={profileDetailLinks}
-          onClose={() => setSelectedSlotRow(null)}
-          onOpenInterview={() => openInterviewFromTimeline(selectedSlotRow)}
-          onSaved={(description) => handleDescriptionSaved(selectedSlotRow._id, description)}
-        />
-      ) : null}
+            <div className={interviewToolbarShellClassName}>
+              <NativeSelect
+                size="sm"
+                aria-label="Calendar period"
+                className="min-w-24 border-0 bg-card shadow-sm"
+                value={calendarView}
+                onChange={(e) => {
+                  const view = e.target.value as CalendarPanelView;
+                  navigateCalendar(view, selectedDay);
+                }}
+              >
+                <NativeSelectOption value="day">Day</NativeSelectOption>
+                <NativeSelectOption value="week">Week</NativeSelectOption>
+                <NativeSelectOption value="month">Month</NativeSelectOption>
+              </NativeSelect>
+            </div>
+          </div>
+          <div className="relative min-h-0 min-w-0 overflow-hidden">
+            {slotsLoading ? (
+              <div
+                className="absolute inset-0 z-40 flex items-center justify-center bg-background/40"
+                aria-busy
+                aria-label="Loading interviews"
+              >
+                <Loader2Icon className="size-8 animate-spin text-muted-foreground" />
+              </div>
+            ) : null}
+            {calendarView === "month" ? (
+              <InterviewMonthGrid
+                selectedDay={selectedDay}
+                onSelectDay={onSelectDay}
+                interviews={listFilteredInterviews}
+                profileMap={profileMap}
+                profileDetailLinks={profileDetailLinks}
+                profileColors={profileColors}
+                onOpenInterview={openInterviewFromTimeline}
+                onDescriptionSaved={handleDescriptionSaved}
+                onBeforeOpenSheet={handleBeforeOpenSheet}
+                selectedSlotId={videoReminder?.row._id ?? null}
+              />
+            ) : null}
+            {calendarView === "week" ? (
+              <InterviewCalendarTimeline
+                mode="week"
+                columnDays={weekTimelineDays}
+                viewWeekStart={viewWeekStart}
+                onViewWeekStartChange={onSelectDay}
+                selectedDay={selectedDay}
+                onSelectDay={onSelectDay}
+                interviews={listFilteredInterviews}
+                profileMap={profileMap}
+                profileDetailLinks={profileDetailLinks}
+                profileColors={profileColors}
+                whoLabel={whoLabel}
+                onOpenInterview={openInterviewFromTimeline}
+                onDescriptionSaved={handleDescriptionSaved}
+                onBeforeOpenSheet={handleBeforeOpenSheet}
+                selectedSlotId={videoReminder?.row._id ?? null}
+                hideHeader
+                fillHeight
+              />
+            ) : null}
+            {calendarView === "day" ? (
+              <InterviewCalendarTimeline
+                mode="day"
+                columnDays={dayTimelineDays}
+                viewWeekStart={viewWeekStart}
+                onViewWeekStartChange={onSelectDay}
+                selectedDay={selectedDay}
+                onSelectDay={onSelectDay}
+                interviews={listFilteredInterviews}
+                profileMap={profileMap}
+                profileDetailLinks={profileDetailLinks}
+                profileColors={profileColors}
+                whoLabel={whoLabel}
+                onOpenInterview={openInterviewFromTimeline}
+                onDescriptionSaved={handleDescriptionSaved}
+                onBeforeOpenSheet={handleBeforeOpenSheet}
+                selectedSlotId={videoReminder?.row._id ?? null}
+                hideHeader
+                fillHeight
+              />
+            ) : null}
+          </div>
+        </section>
+      </div>
       <VideoInterviewRecordingReminderDialog
-        open={videoReminderRow != null}
+        open={videoReminder != null}
         onContinue={continueFromVideoReminder}
         onClose={closeVideoReminder}
       />
@@ -899,15 +759,19 @@ function InterviewsPageContent() {
   );
 }
 
+function InterviewsPageFallback() {
+  return (
+    <div className="box-border flex h-full min-h-0 flex-col overflow-hidden px-4 py-3">
+      <div className="flex min-h-0 flex-1 items-center justify-center">
+        <Loader2Icon className="size-8 animate-spin text-muted-foreground" />
+      </div>
+    </div>
+  );
+}
+
 export default function InterviewsPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="box-border flex h-full min-h-0 items-center px-4 py-3">
-          <p className="text-zinc-500">Loading...</p>
-        </div>
-      }
-    >
+    <Suspense fallback={<InterviewsPageFallback />}>
       <InterviewsPageContent />
     </Suspense>
   );

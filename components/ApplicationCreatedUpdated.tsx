@@ -1,6 +1,7 @@
 "use client";
 
 import { format } from "date-fns";
+import { cn } from "@/lib/utils";
 
 function formatApplicationDateShort(iso: string | undefined): string {
   if (!iso) return "—";
@@ -19,7 +20,7 @@ export function ApplicationCreatedUpdated({
   className = "",
 }: ApplicationCreatedUpdatedProps) {
   return (
-    <span className={["whitespace-nowrap text-zinc-600 dark:text-zinc-400", className].join(" ")}>
+    <span className={cn("block truncate text-muted-foreground", className)}>
       {formatApplicationDateShort(createdAt)} - {formatApplicationDateShort(updatedAt)}
     </span>
   );

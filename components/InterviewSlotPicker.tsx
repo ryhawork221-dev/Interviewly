@@ -1,11 +1,16 @@
 "use client";
 
 import { format, isValid, parseISO } from "date-fns";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import type { InterviewDetails } from "@/types";
 
 const DURATION_PRESETS = [15, 30, 45, 60, 90] as const;
 const MINUTE_CHOICES = [0, 15, 30, 45] as const;
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
+const EMPTY_HOUR = "__none__";
 const DEFAULT_HOUR_WHEN_MINUTE_FIRST = 9;
 
 function toDateInputValue(raw?: string | null): string {
@@ -76,7 +81,7 @@ export function InterviewSlotPicker({ date, time, durationMinutes, onChange }: I
   };
 
   const onHourChange = (value: string) => {
-    if (value === "") {
+    if (!value || value === EMPTY_HOUR) {
       setTimeFromParts(null, minutePart);
       return;
     }
@@ -91,51 +96,50 @@ export function InterviewSlotPicker({ date, time, durationMinutes, onChange }: I
   };
 
   return (
-    <fieldset className="rounded-lg border border-zinc-200 bg-zinc-50/80 p-2.5 dark:border-zinc-700 dark:bg-zinc-800/50">
-      <legend className="px-0.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100">When &amp; duration</legend>
+    <fieldset className="rounded-lg border border-border bg-muted/40 p-2.5">
+      <legend className="px-0.5 text-xs font-semibold text-foreground">When &amp; duration</legend>
       <div className="mt-1.5 space-y-2">
-        <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400">
+        <Label className="block text-[11px] font-medium text-muted-foreground">
           <span className="mb-0.5 block">Date</span>
-          <input
+          <Input
             type="date"
             value={dateVal}
             onChange={(e) => onChange({ date: e.target.value || undefined })}
-            className="w-full cursor-pointer rounded border border-zinc-300 bg-white px-2 py-1.5 text-sm text-zinc-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
+            className="cursor-pointer"
           />
-        </label>
+        </Label>
 
         <div>
-          <span className="mb-0.5 block text-[11px] font-medium text-zinc-600 dark:text-zinc-400">Time</span>
+          <span className="mb-0.5 block text-[11px] font-medium text-muted-foreground">Time</span>
           <div className="flex flex-wrap items-center gap-1">
-            <select
-              value={hourPart === null ? "" : String(hourPart)}
-              onChange={(e) => onHourChange(e.target.value)}
-              className="h-8 shrink-0 rounded border border-zinc-300 bg-white px-1.5 text-sm dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
+            <NativeSelect
+              size="sm"
+              className="h-8 w-18 shrink-0"
               aria-label="Hour"
+              value={hourPart === null ? EMPTY_HOUR : String(hourPart)}
+              onChange={(e) => onHourChange(e.target.value)}
             >
-              <option value="">—</option>
+              <NativeSelectOption value={EMPTY_HOUR}>—</NativeSelectOption>
               {HOURS.map((h) => (
-                <option key={h} value={h}>
+                <NativeSelectOption key={h} value={String(h)}>
                   {String(h).padStart(2, "0")}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
-            <div className="inline-flex h-8 items-stretch gap-0.5 rounded border border-zinc-300 bg-white px-0.5 dark:border-zinc-600 dark:bg-zinc-900">
+            </NativeSelect>
+            <div className="inline-flex h-8 items-stretch gap-0.5 rounded-lg border border-input bg-background px-0.5">
               {MINUTE_CHOICES.map((m) => {
                 const active = hourPart !== null && minutePart === m;
                 return (
-                  <button
+                  <Button
                     key={m}
                     type="button"
+                    size="xs"
+                    variant={active ? "default" : "ghost"}
                     onClick={() => onMinutePick(m)}
-                    className={`flex min-w-[2rem] flex-1 items-center justify-center rounded px-1 text-xs font-medium tabular-nums leading-none transition-colors ${
-                      active
-                        ? "bg-blue-600 text-white dark:bg-blue-500"
-                        : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
-                    }`}
+                    className="min-w-8 flex-1 px-1 tabular-nums"
                   >
                     {m}
-                  </button>
+                  </Button>
                 );
               })}
             </div>
@@ -143,25 +147,23 @@ export function InterviewSlotPicker({ date, time, durationMinutes, onChange }: I
         </div>
 
         <div>
-          <span className="mb-0.5 block text-[11px] font-medium text-zinc-600 dark:text-zinc-400">Duration</span>
+          <span className="mb-0.5 block text-[11px] font-medium text-muted-foreground">Duration</span>
           <div className="flex flex-wrap items-center gap-1">
             {DURATION_PRESETS.map((mins) => (
-              <button
+              <Button
                 key={mins}
                 type="button"
+                size="xs"
+                variant={durationMinutes === mins ? "default" : "outline"}
                 onClick={() => onChange({ durationMinutes: mins })}
-                className={`box-border h-8 min-w-[2.25rem] rounded border px-2 text-[11px] font-medium tabular-nums leading-none transition-colors ${
-                  durationMinutes === mins
-                    ? "border-blue-600 bg-blue-600 text-white dark:border-blue-500 dark:bg-blue-500"
-                    : "border-zinc-300 bg-white text-zinc-700 hover:border-zinc-400 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
-                }`}
+                className="min-w-9 tabular-nums"
               >
                 {mins}m
-              </button>
+              </Button>
             ))}
-            <label className="flex h-8 items-center gap-1.5 rounded border border-zinc-300 bg-white px-2 text-[11px] text-zinc-600 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-400">
+            <Label className="flex h-8 items-center gap-1.5 rounded-lg border border-input bg-background px-2 text-[11px] text-muted-foreground">
               <span className="shrink-0">Other</span>
-              <input
+              <Input
                 type="number"
                 min={1}
                 max={480}
@@ -176,9 +178,9 @@ export function InterviewSlotPicker({ date, time, durationMinutes, onChange }: I
                   const n = parseInt(v, 10);
                   if (Number.isFinite(n) && n >= 1) onChange({ durationMinutes: n });
                 }}
-                className="h-6 w-12 border-0 bg-transparent p-0 text-xs tabular-nums text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-0 dark:text-zinc-100"
+                className="h-6 w-12 border-0 bg-transparent p-0 text-xs shadow-none focus-visible:ring-0"
               />
-            </label>
+            </Label>
           </div>
         </div>
       </div>

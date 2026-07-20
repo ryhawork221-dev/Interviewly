@@ -1,7 +1,9 @@
 "use client";
 
-import { useMemo, useRef, useEffect } from "react";
+import { useMemo } from "react";
 import Handlebars from "handlebars";
+import { Card, CardContent } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
 import type { ResumeTemplateData } from "@/types";
 
 function buildResumeTemplateData(resume: ResumeTemplateData): ResumeTemplateData {
@@ -42,12 +44,16 @@ export function ResumePreview({ template, resume, iframeId = "resume-preview-ifr
   }, [template, data]);
 
   return (
-    <iframe
-      id={iframeId}
-      title="Resume preview"
-      className={`resume-preview w-full border-0 ${className ?? ""}`}
-      srcDoc={html}
-      sandbox="allow-same-origin"
-    />
+    <Card className="overflow-hidden py-0">
+      <CardContent className="p-0">
+        <iframe
+          id={iframeId}
+          title="Resume preview"
+          className={cn("resume-preview w-full border-0", className)}
+          srcDoc={html}
+          sandbox="allow-same-origin"
+        />
+      </CardContent>
+    </Card>
   );
 }

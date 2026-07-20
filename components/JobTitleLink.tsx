@@ -1,13 +1,16 @@
 "use client";
 
+import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
+
 /**
  * Renders job title as an external link when `link` is set; otherwise plain text.
  */
 export function JobTitleLink({
   title,
   link,
-  className = "text-zinc-900 dark:text-zinc-100",
-  linkClassName = "text-blue-600 hover:underline dark:text-blue-400",
+  className = "text-foreground",
+  linkClassName = "",
   onLinkClick,
 }: {
   title?: string | null;
@@ -20,16 +23,24 @@ export function JobTitleLink({
   const href = link?.trim();
   if (href) {
     return (
-      <a
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={linkClassName}
-        onClick={onLinkClick}
+      <Badge
+        variant="link"
+        className={cn(
+          "h-auto max-w-full truncate p-0 text-sm font-medium",
+          linkClassName
+        )}
+        title={label === "—" ? href : label}
+        render={
+          <a href={href} target="_blank" rel="noopener noreferrer" onClick={onLinkClick} />
+        }
       >
         {label === "—" ? "Open posting" : label}
-      </a>
+      </Badge>
     );
   }
-  return <span className={className}>{label}</span>;
+  return (
+    <span className={cn("block truncate", className)} title={label}>
+      {label}
+    </span>
+  );
 }

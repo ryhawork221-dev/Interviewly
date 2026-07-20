@@ -343,6 +343,7 @@ export const dashboardQueryResolvers = {
           profileId: id,
           name,
           detailLink,
+          color: (detailDoc as { color?: string } | undefined)?.color ?? null,
           counts,
           other,
           total,

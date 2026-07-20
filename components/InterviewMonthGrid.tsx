@@ -14,7 +14,10 @@ import {
 } from "@/lib/appTimezone";
 import { endOfMonth } from "date-fns";
 import { parseInterviewClock } from "@/lib/interviewTimeline";
-import { profileDotClassNames } from "@/lib/profileTimelineColor";
+import { profileDotStyle, resolveProfileColor } from "@/lib/profileTimelineColor";
+import { InterviewDescriptionSheet } from "@/components/InterviewDescriptionSheet";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 const WEEKDAY_HEADERS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"] as const;
 const MAX_VISIBLE_EVENTS = 3;
@@ -51,11 +54,11 @@ function eventSortKey(row: MonthGridInterviewRow): number {
 }
 
 const eventRowClassName = (inMonth: boolean, canceled?: boolean) =>
-  [
-    "flex w-full items-center gap-1 rounded px-0.5 py-px text-left text-[11px] leading-tight hover:bg-zinc-200/70 dark:hover:bg-zinc-800",
-    inMonth ? "text-zinc-800 dark:text-zinc-100" : "text-zinc-400 dark:text-zinc-500",
-    canceled ? "line-through opacity-70" : "",
-  ].join(" ");
+  cn(
+    "h-auto w-full justify-start gap-1 rounded px-0.5 py-px text-left text-[11px] leading-tight font-normal",
+    inMonth ? "text-foreground" : "text-muted-foreground",
+    canceled && "line-through opacity-70"
+  );
 
 export function monthGridDateRange(selectedDay: Date): { dateFrom: string; dateTo: string } {
   const monthStart = monthStartDayKey(toDayKey(selectedDay));
@@ -70,12 +73,24 @@ export function InterviewMonthGrid({
   selectedDay,
   onSelectDay,
   interviews,
-  onSelectInterview,
+  profileMap,
+  profileDetailLinks,
+  profileColors,
+  onOpenInterview,
+  onDescriptionSaved,
+  onBeforeOpenSheet,
+  selectedSlotId = null,
 }: {
   selectedDay: Date;
   onSelectDay: (day: Date) => void;
   interviews: MonthGridInterviewRow[];
-  onSelectInterview: (row: MonthGridInterviewRow) => void;
+  profileMap: Record<string, string>;
+  profileDetailLinks?: Record<string, string>;
+  profileColors?: Record<string, string>;
+  onOpenInterview: (row: MonthGridInterviewRow) => void;
+  onDescriptionSaved: (interviewId: string, description: string) => void;
+  onBeforeOpenSheet?: (row: MonthGridInterviewRow, open: () => void) => boolean;
+  selectedSlotId?: string | null;
 }) {
   const monthStart = monthStartDayKey(toDayKey(selectedDay));
   const monthPrefix = monthStart.slice(0, 7);
@@ -121,12 +136,12 @@ export function InterviewMonthGrid({
   const selectedKey = toDayKey(selectedDay);
 
   return (
-    <div className="flex h-full min-h-0 min-w-[48rem] flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-700 dark:bg-zinc-950">
-      <div className="grid shrink-0 grid-cols-7 border-b border-zinc-200 dark:border-zinc-800">
+    <div className="flex h-full min-h-0 min-w-3xl flex-col overflow-hidden rounded-xl border border-border bg-background">
+      <div className="grid shrink-0 grid-cols-7 border-b border-border">
         {WEEKDAY_HEADERS.map((d) => (
           <div
             key={d}
-            className="border-l border-zinc-100 px-2 py-2 text-center text-[11px] font-medium uppercase tracking-wide text-zinc-500 first:border-l-0 dark:border-zinc-800 dark:text-zinc-400"
+            className="border-l border-border px-2 py-2 text-center text-[11px] font-medium uppercase tracking-wide text-muted-foreground first:border-l-0"
           >
             {d}
           </div>
@@ -138,7 +153,7 @@ export function InterviewMonthGrid({
         style={{ gridTemplateRows: `repeat(${weekRows.length}, minmax(0, 1fr))` }}
       >
         {weekRows.map((week) => (
-          <div key={week[0]} className="grid min-h-0 grid-cols-7 border-b border-zinc-200 last:border-b-0 dark:border-zinc-800">
+          <div key={week[0]} className="grid min-h-0 grid-cols-7 border-b border-border last:border-b-0">
             {week.map((dayKey) => {
               const inMonth = dayKey.startsWith(monthPrefix);
               const isToday = dayKey === todayKey;
@@ -160,21 +175,21 @@ export function InterviewMonthGrid({
                       onSelectDay(dayKeyToReferenceDate(dayKey));
                     }
                   }}
-                  className={[
-                    "relative flex min-h-[6.5rem] cursor-pointer flex-col overflow-hidden border-l border-zinc-100 px-1 pb-1 pt-1 first:border-l-0 dark:border-zinc-800",
-                    isSelected ? "bg-blue-50/60 dark:bg-blue-950/25" : "hover:bg-zinc-50 dark:hover:bg-zinc-900/50",
-                  ].join(" ")}
+                  className={cn(
+                    "relative flex min-h-26 cursor-pointer flex-col overflow-hidden border-l border-border px-1 pb-1 pt-1 first:border-l-0",
+                    isSelected ? "bg-primary/10" : "hover:bg-muted/50"
+                  )}
                 >
                   <div className="mb-0.5 flex shrink-0 justify-end px-0.5">
                     <span
-                      className={[
+                      className={cn(
                         "flex h-7 w-7 items-center justify-center rounded-full text-sm tabular-nums",
                         isToday
-                          ? "bg-blue-600 font-semibold text-white dark:bg-blue-500"
+                          ? "bg-primary font-semibold text-primary-foreground"
                           : inMonth
-                            ? "font-medium text-zinc-800 dark:text-zinc-100"
-                            : "text-zinc-400 dark:text-zinc-600",
-                      ].join(" ")}
+                            ? "font-medium text-foreground"
+                            : "text-muted-foreground"
+                      )}
                     >
                       {formatDayKey(dayKey, { day: "numeric" })}
                     </span>
@@ -190,35 +205,60 @@ export function InterviewMonthGrid({
                       const timeLabel = formatMonthEventTime(row.interview?.time);
                       const title = eventTitle(row);
                       const canceled = row.status === "canceled";
+                      const selected = selectedSlotId === row._id;
+                      const color = resolveProfileColor(
+                        row.associatedProfile,
+                        profileColors?.[row.associatedProfile],
+                      );
                       return (
                         <li key={row._id}>
-                          <button
-                            type="button"
-                            title={`${timeLabel ? `${timeLabel} ` : ""}${title}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onSelectInterview(row);
-                            }}
-                            className={eventRowClassName(inMonth, canceled)}
+                          <InterviewDescriptionSheet
+                            row={row}
+                            profileMap={profileMap}
+                            profileDetailLinks={profileDetailLinks}
+                            profileColors={profileColors}
+                            onOpenInterview={() => onOpenInterview(row)}
+                            onSaved={(description) =>
+                              onDescriptionSaved(row._id, description)
+                            }
+                            onBeforeOpen={
+                              onBeforeOpenSheet
+                                ? (open) => onBeforeOpenSheet(row, open)
+                                : undefined
+                            }
                           >
-                            <span
-                              className={`h-1.5 w-1.5 shrink-0 rounded-full ${profileDotClassNames(row.associatedProfile)}`}
-                              aria-hidden
-                            />
-                            {timeLabel ? (
-                              <span className="shrink-0 tabular-nums text-zinc-500 dark:text-zinc-400">
-                                {timeLabel}
-                              </span>
-                            ) : null}
-                            <span className="min-w-0 truncate">{title}</span>
-                          </button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              title={`${timeLabel ? `${timeLabel} ` : ""}${title}`}
+                              onClick={(e) => e.stopPropagation()}
+                              className={cn(
+                                eventRowClassName(inMonth, canceled),
+                                selected &&
+                                  "ring-2 ring-blue-500 ring-offset-1 dark:ring-blue-400",
+                              )}
+                            >
+                              <span
+                                className="h-1.5 w-1.5 shrink-0 rounded-full"
+                                style={profileDotStyle(color)}
+                                aria-hidden
+                              />
+                              {timeLabel ? (
+                                <span className="shrink-0 tabular-nums text-muted-foreground">
+                                  {timeLabel}
+                                </span>
+                              ) : null}
+                              <span className="min-w-0 truncate">{title}</span>
+                            </Button>
+                          </InterviewDescriptionSheet>
                         </li>
                       );
                     })}
                     {!expanded && more > 0 ? (
                       <li>
-                        <button
+                        <Button
                           type="button"
+                          variant="ghost"
                           onClick={(e) => {
                             e.stopPropagation();
                             setExpandedDayKey(dayKey);
@@ -227,17 +267,18 @@ export function InterviewMonthGrid({
                           className={eventRowClassName(inMonth)}
                         >
                           <span
-                            className="h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-400 dark:bg-zinc-500"
+                            className="h-1.5 w-1.5 shrink-0 rounded-full bg-muted-foreground"
                             aria-hidden
                           />
                           <span className="min-w-0 truncate">{more} more</span>
-                        </button>
+                        </Button>
                       </li>
                     ) : null}
                     {expanded && dayEvents.length > MAX_VISIBLE_EVENTS ? (
                       <li>
-                        <button
+                        <Button
                           type="button"
+                          variant="ghost"
                           onClick={(e) => {
                             e.stopPropagation();
                             setExpandedDayKey(null);
@@ -245,11 +286,11 @@ export function InterviewMonthGrid({
                           className={eventRowClassName(inMonth)}
                         >
                           <span
-                            className="h-1.5 w-1.5 shrink-0 rounded-full bg-zinc-400 dark:bg-zinc-500"
+                            className="h-1.5 w-1.5 shrink-0 rounded-full bg-muted-foreground"
                             aria-hidden
                           />
                           <span className="min-w-0 truncate">Show less</span>
-                        </button>
+                        </Button>
                       </li>
                     ) : null}
                   </ul>

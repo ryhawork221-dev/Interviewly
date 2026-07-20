@@ -3,7 +3,12 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { JsonEditor } from "@/components/JsonEditor";
+import { CodeEditor } from "@/components/CodeEditor";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { createProfile } from "@/lib/graphql/api";
 
 const DEFAULT_PROFILE = {
@@ -38,7 +43,7 @@ export default function NewProfilePage() {
     let parsed: { profile?: unknown };
     try {
       parsed = JSON.parse(editedJson);
-    } catch (e) {
+    } catch {
       setError("Invalid JSON");
       return;
     }
@@ -63,39 +68,43 @@ export default function NewProfilePage() {
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
       <div className="mb-4 flex items-center gap-2">
-        <Link
-          href="/admin/profiles"
-          className="text-sm text-zinc-600 hover:underline dark:text-zinc-400"
+        <Button
+          variant="link"
+          className="h-auto p-0 text-muted-foreground"
+          render={<Link href="/admin/profiles" />}
         >
           ← Profiles
-        </Link>
+        </Button>
       </div>
       <div className="mb-4 flex items-center justify-end">
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving}
-          className="rounded bg-zinc-900 px-4 py-1.5 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
-        >
+        <Button type="button" onClick={handleSave} disabled={saving}>
           {saving ? "Creating..." : "Save"}
-        </button>
+        </Button>
       </div>
-      {error && <p className="mb-2 text-sm text-red-600 dark:text-red-400">{error}</p>}
-      <div className="mb-4 rounded-lg border border-zinc-200 bg-zinc-50/80 p-4 dark:border-zinc-700 dark:bg-zinc-800/50">
-        <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-          Detail link (optional)
-        </label>
-        <input
-          type="url"
-          value={detailLink}
-          onChange={(e) => setDetailLink(e.target.value)}
-          placeholder="https://…"
-          className="w-full max-w-xl rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
-        />
-      </div>
-      <JsonEditor
+      {error ? (
+        <Alert variant="destructive" className="mb-2">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
+      <Card className="mb-4">
+        <CardContent>
+          <div className="grid gap-2">
+            <Label htmlFor="detail-link">Detail link (optional)</Label>
+            <Input
+              id="detail-link"
+              type="url"
+              value={detailLink}
+              onChange={(e) => setDetailLink(e.target.value)}
+              placeholder="https://…"
+              className="max-w-xl"
+            />
+          </div>
+        </CardContent>
+      </Card>
+      <CodeEditor
         value={editedJson}
         onChange={setEditedJson}
+        language="json"
         readOnly={false}
         height="70vh"
       />

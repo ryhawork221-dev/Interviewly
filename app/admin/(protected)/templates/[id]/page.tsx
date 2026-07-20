@@ -5,6 +5,10 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { CodeEditor } from "@/components/CodeEditor";
 import { ResumePreview } from "@/components/ResumePreview";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { DUMMY_RESUME } from "@/lib/dummyResume";
 import type { ResumeTemplateData } from "@/types";
 import { loadTemplate, updateTemplate } from "@/lib/graphql/api";
@@ -59,7 +63,7 @@ export default function EditResumeTemplatePage() {
   if (loading || !doc) {
     return (
       <div className="mx-auto max-w-full px-4 py-8">
-        <p className="text-zinc-500">{loading ? "Loading..." : "Template not found."}</p>
+        <p className="text-muted-foreground">{loading ? "Loading..." : "Template not found."}</p>
       </div>
     );
   }
@@ -69,42 +73,36 @@ export default function EditResumeTemplatePage() {
   return (
     <div className="mx-auto w-full max-w-full px-4 py-8">
       <div className="mb-4 flex items-center gap-2">
-        <Link
-          href="/admin/templates"
-          className="text-sm text-zinc-600 hover:underline dark:text-zinc-400"
+        <Button
+          variant="link"
+          className="h-auto p-0 text-muted-foreground"
+          render={<Link href="/admin/templates" />}
         >
           ← Templates
-        </Link>
+        </Button>
       </div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
-          <div>
-            <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-              Name
-            </label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="rounded border border-zinc-300 px-3 py-2 text-zinc-900 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
-            />
-          </div>
+        <div className="grid gap-2">
+          <Label htmlFor="template-name">Name</Label>
+          <Input
+            id="template-name"
+            type="text"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
         </div>
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving}
-          className="rounded bg-zinc-900 px-4 py-1.5 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
-        >
+        <Button type="button" onClick={handleSave} disabled={saving}>
           {saving ? "Saving..." : "Save"}
-        </button>
+        </Button>
       </div>
-      {error && <p className="mb-2 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {error ? (
+        <Alert variant="destructive" className="mb-2">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div>
-          <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-            HTML template
-          </label>
+          <Label className="mb-2 block">HTML template</Label>
           <CodeEditor
             value={templateContent}
             onChange={setTemplateContent}
@@ -114,10 +112,8 @@ export default function EditResumeTemplatePage() {
           />
         </div>
         <div>
-          <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-            Preview (dummy data)
-          </label>
-          <div className="h-[70vh] min-h-[400px] overflow-auto rounded border border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800">
+          <Label className="mb-2 block">Preview (dummy data)</Label>
+          <div className="h-[70vh] min-h-100 overflow-auto rounded-lg border border-border bg-muted">
             <ResumePreview
               template={templateContent}
               resume={previewData}

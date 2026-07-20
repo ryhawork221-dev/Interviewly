@@ -4,7 +4,19 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { useCallback, useEffect, useState } from "react";
-import { ConfirmModal } from "@/components/ConfirmModal";
+import { BubbleReactions } from "@/components/ui/bubble";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { formatNavbarClockLabel } from "@/lib/appTimezone";
 import { loadInterviewsTodayCount } from "@/lib/graphql/api";
 
@@ -17,7 +29,6 @@ const userNavItems = [
 
 export function Navbar() {
   const pathname = usePathname();
-  const [signOutOpen, setSignOutOpen] = useState(false);
   const [todayInterviewCount, setTodayInterviewCount] = useState(0);
   const [clockNow, setClockNow] = useState<Date | null>(null);
 
@@ -48,27 +59,33 @@ export function Navbar() {
   }, [loadTodayInterviewCount, pathname]);
 
   return (
-    <nav className="fixed top-0 left-0 right-0 z-50 flex h-14 items-center border-b border-zinc-200 bg-white px-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+    <nav className="fixed top-0 left-0 right-0 z-50 flex h-14 items-center border-b border-border bg-background px-4 shadow-sm">
       <div className="mx-auto flex w-full max-w-7xl items-center justify-between">
-        <div className="flex min-w-0 items-center gap-8">
-          <Link href="/" className="shrink-0 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+        <div className="flex min-w-0 items-center gap-3">
+          <Link href="/" className="shrink-0 text-lg font-semibold text-foreground">
             Interviewly
           </Link>
           {clockNow ? (
-            <time
-              dateTime={clockNow.toISOString()}
-              className="min-w-0 max-w-[min(100%,14rem)] truncate text-[10px] font-medium tabular-nums text-emerald-600 dark:text-emerald-400 sm:max-w-none sm:text-xs"
-              aria-live="off"
+            <Badge
+              variant="outline"
+              render={
+                <time
+                  dateTime={clockNow.toISOString()}
+                  aria-live="off"
+                />
+              }
+              className="h-auto max-w-[min(100%,16rem)] truncate border-emerald-600/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold tabular-nums tracking-wide text-emerald-800 dark:border-emerald-400/40 dark:bg-emerald-400/15 dark:text-emerald-300 sm:max-w-none sm:text-xs"
             >
               {formatNavbarClockLabel(clockNow)}
-            </time>
+            </Badge>
           ) : (
-            <span
-              className="invisible min-w-0 max-w-[min(100%,14rem)] truncate text-[10px] font-medium tabular-nums sm:max-w-none sm:text-xs"
+            <Badge
+              variant="outline"
+              className="invisible h-auto max-w-[min(100%,16rem)] truncate px-2.5 py-1 text-[11px] font-semibold tabular-nums sm:max-w-none sm:text-xs"
               aria-hidden
             >
               EDT January 01, Monday, 00:00:00 AM
-            </span>
+            </Badge>
           )}
         </div>
         <div className="flex items-center gap-1">
@@ -76,48 +93,60 @@ export function Navbar() {
             const isActive = pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href + "/"));
             const showTodayBadge = item.href === "/interviews" && todayInterviewCount > 0;
             return (
-              <Link
+              <Button
                 key={item.href}
-                href={item.href}
-                className={`relative rounded-md px-3 py-2 text-sm font-medium transition-colors ${
-                  isActive
-                    ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
-                    : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-                }`}
+                variant={isActive ? "default" : "ghost"}
+                size="sm"
+                className="relative"
+                render={<Link href={item.href} />}
               >
                 {item.label}
                 {showTodayBadge ? (
-                  <span
-                    className="pointer-events-none absolute -bottom-2 left-1/2 flex h-5 min-w-5 -translate-x-1/2 items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-bold leading-none text-white ring-2 ring-white dark:ring-zinc-900"
+                  <BubbleReactions
+                    side="bottom"
+                    align="start"
+                    className="pointer-events-none left-1/2 right-auto h-5 min-w-5 -translate-x-1/2 justify-center bg-destructive px-1.5 text-[11px] font-bold text-highlight-foreground ring ring-background"
                     aria-label={`${todayInterviewCount} interviews today`}
                   >
                     {todayInterviewCount > 99 ? "99+" : todayInterviewCount}
-                  </span>
+                  </BubbleReactions>
                 ) : null}
-              </Link>
+              </Button>
             );
           })}
-          <button
-            type="button"
-            onClick={() => setSignOutOpen(true)}
-            className="ml-2 rounded-md px-3 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-          >
-            Sign out
-          </button>
+          <Dialog>
+            <DialogTrigger
+              render={
+                <Button type="button" variant="ghost" size="sm" className="ml-2" />
+              }
+            >
+              Sign out
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Sign out?</DialogTitle>
+                <DialogDescription>
+                  Are you sure you want to sign out?
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <DialogClose render={<Button variant="outline">Cancel</Button>} />
+                <DialogClose
+                  render={
+                    <Button
+                      onClick={() => {
+                        void signOut({ callbackUrl: "/" });
+                      }}
+                    >
+                      Sign out
+                    </Button>
+                  }
+                />
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </div>
       </div>
-      <ConfirmModal
-        open={signOutOpen}
-        title="Sign out?"
-        message="Are you sure you want to sign out?"
-        confirmLabel="Sign out"
-        cancelLabel="Cancel"
-        onClose={() => setSignOutOpen(false)}
-        onConfirm={() => {
-          setSignOutOpen(false);
-          void signOut({ callbackUrl: "/" });
-        }}
-      />
     </nav>
   );
 }

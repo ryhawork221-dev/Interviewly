@@ -3,8 +3,18 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
-import { useState } from "react";
-import { ConfirmModal } from "@/components/ConfirmModal";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
 
 const adminNavItems = [
   { href: "/admin/users", label: "Users" },
@@ -18,11 +28,10 @@ const adminNavItems = [
 
 export function AdminNavbar() {
   const pathname = usePathname();
-  const [signOutOpen, setSignOutOpen] = useState(false);
   return (
-    <nav className="fixed top-0 left-0 right-0 z-50 flex h-14 items-center border-b border-red-200 bg-red-50 px-4 shadow-sm dark:border-red-900/50 dark:bg-zinc-900">
+    <nav className="fixed top-0 left-0 right-0 z-50 flex h-14 items-center border-b border-destructive/20 bg-destructive/5 px-4 shadow-sm dark:bg-background">
       <div className="mx-auto flex w-full max-w-6xl items-center justify-between">
-        <Link href="/" className="shrink-0 text-lg font-semibold text-red-800 dark:text-red-200">
+        <Link href="/" className="shrink-0 text-lg font-semibold text-destructive dark:text-destructive">
           Interviewly
         </Link>
         <div className="flex items-center gap-1">
@@ -30,40 +39,50 @@ export function AdminNavbar() {
             const isActive =
               pathname === item.href || pathname.startsWith(item.href + "/");
             return (
-              <Link
+              <Button
                 key={item.href}
-                href={item.href}
-                className={`rounded-md px-3 py-2 text-sm font-medium transition-colors ${
-                  isActive
-                    ? "bg-red-700 text-white dark:bg-red-600"
-                    : "text-red-700 hover:bg-red-100 dark:text-red-300 dark:hover:bg-red-900/50"
-                }`}
+                variant={isActive ? "default" : "ghost"}
+                size="sm"
+                className={cn(!isActive && "text-destructive hover:text-destructive")}
+                render={<Link href={item.href} />}
               >
                 {item.label}
-              </Link>
+              </Button>
             );
           })}
-          <button
-            type="button"
-            onClick={() => setSignOutOpen(true)}
-            className="ml-2 rounded-md px-3 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-          >
-            Sign out
-          </button>
+          <Dialog>
+            <DialogTrigger
+              render={
+                <Button type="button" variant="ghost" size="sm" className="ml-2" />
+              }
+            >
+              Sign out
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Sign out?</DialogTitle>
+                <DialogDescription>
+                  Are you sure you want to sign out?
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <DialogClose render={<Button variant="outline">Cancel</Button>} />
+                <DialogClose
+                  render={
+                    <Button
+                      onClick={() => {
+                        void signOut({ callbackUrl: "/admin" });
+                      }}
+                    >
+                      Sign out
+                    </Button>
+                  }
+                />
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </div>
       </div>
-      <ConfirmModal
-        open={signOutOpen}
-        title="Sign out?"
-        message="Are you sure you want to sign out?"
-        confirmLabel="Sign out"
-        cancelLabel="Cancel"
-        onClose={() => setSignOutOpen(false)}
-        onConfirm={() => {
-          setSignOutOpen(false);
-          void signOut({ callbackUrl: "/admin" });
-        }}
-      />
     </nav>
   );
 }

@@ -1,3 +1,6 @@
+import type { CSSProperties } from "react";
+import { normalizeHexColor } from "@/lib/profileJson";
+
 /** Stable palette index from profile id (Mongo hex or any string). */
 export function profileColorIndex(profileId: string, modulo: number): number {
   let h = 2166136261;
@@ -8,7 +11,70 @@ export function profileColorIndex(profileId: string, modulo: number): number {
   return Math.abs(h) % modulo;
 }
 
-/** Full Tailwind class strings: saturated bg + white text (readable on calendar slots). */
+/** Fallback hex palette aligned with former Tailwind slot colors. */
+export const PROFILE_FALLBACK_HEX = [
+  "#0284C7", // sky-600
+  "#7C3AED", // violet-600
+  "#059669", // emerald-600
+  "#D97706", // amber-600
+  "#E11D48", // rose-600
+  "#0891B2", // cyan-600
+  "#C026D3", // fuchsia-600
+  "#65A30D", // lime-600
+  "#EA580C", // orange-600
+  "#4F46E5", // indigo-600
+] as const;
+
+export function resolveProfileColor(
+  profileId: string,
+  color?: string | null,
+): string {
+  return (
+    normalizeHexColor(color) ??
+    PROFILE_FALLBACK_HEX[
+      profileColorIndex(profileId, PROFILE_FALLBACK_HEX.length)
+    ] ??
+    PROFILE_FALLBACK_HEX[0]
+  );
+}
+
+export function profileSlotStyle(color: string): CSSProperties {
+  return {
+    backgroundColor: color,
+    borderColor: color,
+    color: "#fff",
+  };
+}
+
+export function profileRescheduledBorderStyle(color: string): CSSProperties {
+  return {
+    borderColor: color,
+  };
+}
+
+export function profileCheckboxStyle(color: string): CSSProperties {
+  return {
+    backgroundColor: color,
+    borderColor: color,
+  };
+}
+
+export function profileDotStyle(color: string): CSSProperties {
+  return {
+    backgroundColor: color,
+  };
+}
+
+/** Soft table badge: tinted fill + strong text/border in the profile color. */
+export function profileBadgeStyle(color: string): CSSProperties {
+  return {
+    backgroundColor: `${color}26`,
+    borderColor: `${color}99`,
+    color,
+  };
+}
+
+/** @deprecated Prefer resolveProfileColor + inline styles. */
 export const PROFILE_SLOT_PALETTES = [
   "border-sky-700/90 bg-sky-600 text-white hover:opacity-95 dark:border-sky-500 dark:bg-sky-700 dark:text-white dark:hover:opacity-95",
   "border-violet-700/90 bg-violet-600 text-white hover:opacity-95 dark:border-violet-500 dark:bg-violet-700 dark:text-white dark:hover:opacity-95",
@@ -27,7 +93,6 @@ export function profileSlotClassNames(profileId: string): string {
   return PROFILE_SLOT_PALETTES[i] ?? PROFILE_SLOT_PALETTES[0];
 }
 
-/** Dashed outline for rescheduled slots (no fill), keyed by profile like filled slots. */
 export const PROFILE_RESCHEDULED_BORDER_ONLY = [
   "border-sky-600 dark:border-sky-400",
   "border-violet-600 dark:border-violet-400",
@@ -46,7 +111,6 @@ export function profileRescheduledBorderClass(profileId: string): string {
   return PROFILE_RESCHEDULED_BORDER_ONLY[i] ?? PROFILE_RESCHEDULED_BORDER_ONLY[0];
 }
 
-/** Solid checkbox fill colors (calendar sidebar), same index as slot palettes. */
 export const PROFILE_CHECKBOX_COLORS = [
   "bg-sky-600 border-sky-600",
   "bg-violet-600 border-violet-600",
@@ -65,7 +129,6 @@ export function profileCheckboxClassNames(profileId: string): string {
   return PROFILE_CHECKBOX_COLORS[i] ?? PROFILE_CHECKBOX_COLORS[0];
 }
 
-/** Solid dot colors for month-grid event bullets. */
 export const PROFILE_DOT_COLORS = [
   "bg-sky-500",
   "bg-violet-500",
@@ -84,7 +147,6 @@ export function profileDotClassNames(profileId: string): string {
   return PROFILE_DOT_COLORS[i] ?? PROFILE_DOT_COLORS[0];
 }
 
-/** Interviewer checkbox colors (offset palette so they differ from profile hues). */
 export const INTERVIEWER_CHECKBOX_COLORS = [
   "bg-blue-600 border-blue-600",
   "bg-teal-600 border-teal-600",
