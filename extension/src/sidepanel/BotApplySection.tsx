@@ -17,6 +17,7 @@ import {
 } from "../graphql";
 import { parseBatchAnswers, fileFieldIdsFromQuestionsPayload } from "../bot/answers";
 import { resolveBotJobOpenUrl } from "../bot/jobOpenUrl";
+import { isLeverExternalSuccessUrl } from "../bot/scenarios/lever/leverUrls";
 import { detectScenarioId } from "../bot/scenarioId";
 import type { BotResumeBlob, BotStartConfig } from "../bot/types";
 import { coverLetterTextToBlob } from "../coverLetterPdf";
@@ -801,14 +802,47 @@ export default function BotApplySection() {
   }, []);
 
   // Re-inject bot.js after navigations/reloads; content script resumes via sessionStorage.
+  // Also detect Lever company-site thank-you redirects (?LeverAppId=) — sessionStorage
+  // does not survive the cross-origin navigation, so the content runner cannot resume.
   useEffect(() => {
     const onUpdated = (tabId: number, changeInfo: chrome.tabs.TabChangeInfo) => {
       if (!runningRef.current) return;
       if (tabId !== jobTabIdRef.current) return;
-      if (changeInfo.status !== "complete") return;
       if (!botStartedForTabRef.current) return;
-      void injectContentScript(tabId, "bot.js").catch(() => {
-        /* tab may be gone or not injectable */
+
+      const maybeUrl = changeInfo.url;
+      if (maybeUrl && isLeverExternalSuccessUrl(maybeUrl)) {
+        const log = currentLogRef.current;
+        if (log?.status === "running") {
+          void handleBotDoneRef.current({
+            action: "botDone",
+            applicationId: log.applicationId,
+            reason: "success",
+          });
+        }
+        return;
+      }
+
+      if (changeInfo.status !== "complete") return;
+
+      void chrome.tabs.get(tabId).then((tab) => {
+        const url = tab.url ?? "";
+        if (isLeverExternalSuccessUrl(url)) {
+          const log = currentLogRef.current;
+          if (log?.status === "running") {
+            void handleBotDoneRef.current({
+              action: "botDone",
+              applicationId: log.applicationId,
+              reason: "success",
+            });
+          }
+          return;
+        }
+        void injectContentScript(tabId, "bot.js").catch(() => {
+          /* tab may be gone or not injectable */
+        });
+      }).catch(() => {
+        /* tab may be gone */
       });
     };
     chrome.tabs.onUpdated.addListener(onUpdated);
