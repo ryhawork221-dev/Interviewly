@@ -50,6 +50,9 @@ yarn-error.log*
 .cursor
 .cache
 
+# vscode
+.vscode
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
