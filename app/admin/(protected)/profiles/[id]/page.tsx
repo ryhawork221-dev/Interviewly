@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { JsonEditor } from "@/components/JsonEditor";
+import { CodeEditor } from "@/components/CodeEditor";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { loadProfile, updateProfile } from "@/lib/graphql/api";
 
 interface ProfileDoc {
@@ -88,7 +90,7 @@ export default function EditProfilePage() {
   if (loading || !profile) {
     return (
       <div className="mx-auto max-w-4xl px-4 py-8">
-        <p className="text-zinc-500">{loading ? "Loading..." : "Profile not found."}</p>
+        <p className="text-muted-foreground">{loading ? "Loading..." : "Profile not found."}</p>
       </div>
     );
   }
@@ -96,35 +98,45 @@ export default function EditProfilePage() {
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
       <div className="mb-4 flex items-center gap-2">
-        <Link
-          href="/admin/profiles"
-          className="text-sm text-zinc-600 hover:underline dark:text-zinc-400"
+        <Button
+          variant="link"
+          className="h-auto p-0 text-muted-foreground"
+          render={<Link href="/admin/profiles" />}
         >
           ← Profiles
-        </Link>
+        </Button>
       </div>
       <div className="mb-4 flex items-center justify-end">
         <div className="flex items-center gap-2">
-          <button
+          <Button
             type="button"
+            variant="outline"
             onClick={() => setLocked(!locked)}
-            className="rounded border border-zinc-300 px-3 py-1.5 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-600 dark:hover:bg-zinc-800"
             title={locked ? "Unlock to edit" : "Lock"}
           >
             {locked ? "🔒 Locked" : "🔓 Unlocked"}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
             onClick={handleSave}
             disabled={locked || !hasChanges || saving}
-            className="rounded bg-zinc-900 px-4 py-1.5 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
           >
             {saving ? "Saving..." : "Save"}
-          </button>
+          </Button>
         </div>
       </div>
-      {error && <p className="mb-2 text-sm text-red-600 dark:text-red-400">{error}</p>}
-      <JsonEditor value={editedJson} onChange={setEditedJson} readOnly={locked} height="70vh" />
+      {error ? (
+        <Alert variant="destructive" className="mb-2">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
+      <CodeEditor
+        value={editedJson}
+        onChange={setEditedJson}
+        language="json"
+        readOnly={locked}
+        height="70vh"
+      />
     </div>
   );
 }

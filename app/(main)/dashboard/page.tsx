@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
 import {
   BarChart,
@@ -25,12 +25,24 @@ import {
   type InterviewTimingFilter,
 } from "@/types";
 import { ProfileNameLink } from "@/components/ProfileNameLink";
+import { DataTable } from "@/components/data-table/data-table";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { loadDashboardStats, loadInterviewerOptions } from "@/lib/graphql/api";
+import {
+  type ColumnDef,
+  getCoreRowModel,
+  useReactTable,
+} from "@tanstack/react-table";
 
 interface ProfileBreakdown {
   profileId: string;
   name: string;
   detailLink?: string;
+  color?: string | null;
   counts: Record<ApplicationStatus, number>;
   other: number;
   total: number;
@@ -91,9 +103,9 @@ function TimelineTooltip({
   if (!active || !payload?.length) return null;
   const count = Number(payload.find((p) => p.dataKey === "count")?.value ?? 0);
   return (
-    <div className="rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm shadow dark:border-zinc-600 dark:bg-zinc-900">
-      <p className="font-medium text-zinc-900 dark:text-zinc-100">{label}</p>
-      <p className="text-zinc-700 dark:text-zinc-300">New applications: {count}</p>
+    <div className="rounded-md border border-border bg-popover px-3 py-2 text-sm shadow">
+      <p className="font-medium text-popover-foreground">{label}</p>
+      <p className="text-muted-foreground">New applications: {count}</p>
     </div>
   );
 }
@@ -156,10 +168,198 @@ export default function DashboardPage() {
       .catch(() => setLoading(false));
   }, [period, from, to, interviewerFilter, timingFilter]);
 
+  const breakdown = stats?.profileStatusBreakdown ?? [];
+  const showOtherColumn = breakdown.some((r) => r.other > 0);
+  const interviewerRows = stats?.interviewerMetrics ?? [];
+  const showIvOtherWorkflow =
+    stats?.interviewerMetricsMeta?.showOtherWorkflowColumn ??
+    interviewerRows.some((r) => r.otherWorkflow > 0);
+  const maxIvRound = stats?.interviewerMetricsMeta?.maxInterviewRound ?? 0;
+  const showIvRoundOther =
+    stats?.interviewerMetricsMeta?.showRoundOtherColumn ??
+    interviewerRows.some((r) => r.roundOther > 0);
+  const ivRoundColCount = maxIvRound + (showIvRoundOther ? 1 : 0);
+
+  const interviewerColumns = useMemo<ColumnDef<InterviewerMetricRow>[]>(() => {
+    const workflowColumns: ColumnDef<InterviewerMetricRow>[] =
+      DASHBOARD_INTERVIEW_WORKFLOW_STATUSES.map((s) => ({
+        id: s,
+        accessorFn: (row) => row[s],
+        header: () => (
+          <span className="text-center text-xs">{INTERVIEW_WORKFLOW_LABELS[s]}</span>
+        ),
+        cell: ({ getValue }) => (
+          <span className="text-center tabular-nums text-muted-foreground">
+            {getValue() as number}
+          </span>
+        ),
+      }));
+
+    if (showIvOtherWorkflow) {
+      workflowColumns.push({
+        id: "otherWorkflow",
+        accessorKey: "otherWorkflow",
+        header: () => <span className="text-center text-xs">Other</span>,
+        cell: ({ getValue }) => (
+          <span className="text-center tabular-nums text-muted-foreground">
+            {getValue() as number}
+          </span>
+        ),
+      });
+    }
+
+    workflowColumns.push({
+      id: "total",
+      accessorKey: "total",
+      header: () => <span className="text-right text-xs">Total</span>,
+      cell: ({ getValue }) => (
+        <span className="text-right tabular-nums font-medium text-foreground">
+          {getValue() as number}
+        </span>
+      ),
+    });
+
+    const roundColumns: ColumnDef<InterviewerMetricRow>[] = Array.from(
+      { length: maxIvRound },
+      (_, i) => ({
+        id: `round-${i + 1}`,
+        accessorFn: (row) => row.roundCounts[i] ?? 0,
+        header: () => (
+          <span className="text-center text-xs">{interviewRoundColumnLabel(i + 1)}</span>
+        ),
+        cell: ({ getValue }) => (
+          <span className="border-l text-center tabular-nums text-muted-foreground">
+            {getValue() as number}
+          </span>
+        ),
+      })
+    );
+
+    if (showIvRoundOther) {
+      roundColumns.push({
+        id: "roundOther",
+        accessorKey: "roundOther",
+        header: () => (
+          <span className="border-l text-center text-xs">Other</span>
+        ),
+        cell: ({ getValue }) => (
+          <span className="border-l text-center tabular-nums text-muted-foreground">
+            {getValue() as number}
+          </span>
+        ),
+      });
+    }
+
+    const cols: ColumnDef<InterviewerMetricRow>[] = [
+      {
+        id: "interviewer",
+        accessorKey: "name",
+        header: "Interviewer",
+        cell: ({ row }) => (
+          <span className="font-medium text-foreground">{row.original.name}</span>
+        ),
+      },
+      {
+        id: "workflowGroup",
+        header: () => (
+          <span className="text-center text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Interview workflow
+          </span>
+        ),
+        columns: workflowColumns,
+      },
+    ];
+
+    if (ivRoundColCount > 0) {
+      cols.push({
+        id: "roundGroup",
+        header: () => (
+          <span className="border-l text-center text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Interview round
+          </span>
+        ),
+        columns: roundColumns,
+      });
+    }
+
+    return cols;
+  }, [showIvOtherWorkflow, maxIvRound, showIvRoundOther, ivRoundColCount]);
+
+  const profileColumns = useMemo<ColumnDef<ProfileBreakdown>[]>(() => {
+    const cols: ColumnDef<ProfileBreakdown>[] = [
+      {
+        id: "profile",
+        accessorKey: "name",
+        header: "Profile",
+        cell: ({ row }) => (
+          <ProfileNameLink
+            profileId={row.original.profileId}
+            label={row.original.name}
+            detailLink={row.original.detailLink}
+            color={row.original.color}
+            className="font-medium text-foreground"
+          />
+        ),
+      },
+      ...APPLICATION_STATUSES.map((s) => ({
+        id: s,
+        accessorFn: (row: ProfileBreakdown) => row.counts[s] ?? 0,
+        header: () => (
+          <span className="text-center">{APPLICATION_STATUS_LABELS[s]}</span>
+        ),
+        cell: ({ getValue }: { getValue: () => unknown }) => (
+          <span className="text-center tabular-nums text-muted-foreground">
+            {getValue() as number}
+          </span>
+        ),
+      })),
+    ];
+
+    if (showOtherColumn) {
+      cols.push({
+        id: "other",
+        accessorKey: "other",
+        header: () => <span className="text-center">Other</span>,
+        cell: ({ getValue }) => (
+          <span className="text-center tabular-nums text-muted-foreground">
+            {getValue() as number}
+          </span>
+        ),
+      });
+    }
+
+    cols.push({
+      id: "total",
+      accessorKey: "total",
+      header: () => <span className="text-right">Total</span>,
+      cell: ({ getValue }) => (
+        <span className="text-right tabular-nums font-medium text-foreground">
+          {getValue() as number}
+        </span>
+      ),
+    });
+
+    return cols;
+  }, [showOtherColumn]);
+
+  const interviewerTable = useReactTable({
+    data: interviewerRows,
+    columns: interviewerColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getRowId: (row) => row.interviewerId,
+  });
+
+  const profileTable = useReactTable({
+    data: breakdown,
+    columns: profileColumns,
+    getCoreRowModel: getCoreRowModel(),
+    getRowId: (row) => row.profileId,
+  });
+
   if (loading || !stats || sessionStatus === "loading") {
     return (
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <p className="text-zinc-500">Loading...</p>
+        <p className="text-muted-foreground">Loading...</p>
       </div>
     );
   }
@@ -169,17 +369,6 @@ export default function DashboardPage() {
     count: d.count,
   }));
 
-  const breakdown = stats.profileStatusBreakdown ?? [];
-  const showOtherColumn = breakdown.some((r) => r.other > 0);
-  const interviewerRows = stats.interviewerMetrics ?? [];
-  const showIvOtherWorkflow =
-    stats.interviewerMetricsMeta?.showOtherWorkflowColumn ??
-    interviewerRows.some((r) => r.otherWorkflow > 0);
-  const maxIvRound = stats.interviewerMetricsMeta?.maxInterviewRound ?? 0;
-  const showIvRoundOther =
-    stats.interviewerMetricsMeta?.showRoundOtherColumn ??
-    interviewerRows.some((r) => r.roundOther > 0);
-  const ivRoundColCount = maxIvRound + (showIvRoundOther ? 1 : 0);
   const globalPieData = (stats.statusTotalsForPie ?? [])
     .filter((d) => d.count > 0)
     .map((d) => ({
@@ -192,219 +381,97 @@ export default function DashboardPage() {
     <div className="mx-auto max-w-6xl px-4 py-8">
       {isAdmin ? (
         <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow dark:border-zinc-800 dark:bg-zinc-900">
-            <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">
-              Total applications
-            </p>
-            <p className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">
-              {stats.applicationsCount}
-            </p>
-          </div>
-          <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow dark:border-zinc-800 dark:bg-zinc-900">
-            <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">
-              Profiles
-            </p>
-            <p className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">
-              {stats.profilesCount}
-            </p>
-          </div>
-          <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow dark:border-zinc-800 dark:bg-zinc-900">
-            <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">
-              In selected range
-            </p>
-            <p className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">
-              {stats.applicationsInRange}
-            </p>
-          </div>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm font-medium text-muted-foreground">
+                Total applications
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-2xl font-bold text-foreground">{stats.applicationsCount}</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm font-medium text-muted-foreground">Profiles</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-2xl font-bold text-foreground">{stats.profilesCount}</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm font-medium text-muted-foreground">
+                In selected range
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-2xl font-bold text-foreground">{stats.applicationsInRange}</p>
+            </CardContent>
+          </Card>
         </div>
       ) : null}
 
       <section className={isAdmin ? "mb-10" : ""}>
-        <h2 className="mb-1 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
-          Interviews by interviewer
-        </h2>
+        <h2 className="mb-1 text-lg font-semibold text-foreground">Interviews by interviewer</h2>
         <div className="mb-4 flex flex-wrap items-end gap-3">
-          <div>
-            <label
-              htmlFor="dashboard-interviewer"
-              className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400"
-            >
-              Interviewer
-            </label>
-            <select
+          <div className="space-y-2">
+            <Label htmlFor="dashboard-interviewer">Interviewer</Label>
+            <NativeSelect
               id="dashboard-interviewer"
-              value={interviewerFilter}
-              onChange={(e) => setInterviewerFilter(e.target.value)}
-              className="min-w-[180px] rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
+              className="min-w-44"
+              value={interviewerFilter || "all"}
+              onChange={(e) => setInterviewerFilter(e.target.value === "all" ? "" : e.target.value)}
             >
-              <option value="">All interviewers</option>
+              <NativeSelectOption value="all">All interviewers</NativeSelectOption>
               {interviewers.map((p) => (
-                <option key={p._id} value={p._id}>
+                <NativeSelectOption key={p._id} value={p._id}>
                   {p.name || p._id}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
+            </NativeSelect>
           </div>
-          <div>
-            <label
-              htmlFor="dashboard-timing"
-              className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400"
-            >
-              When
-            </label>
-            <select
+          <div className="space-y-2">
+            <Label htmlFor="dashboard-timing">When</Label>
+            <NativeSelect
               id="dashboard-timing"
+              className="min-w-36"
               value={timingFilter}
               onChange={(e) => setTimingFilter(e.target.value as InterviewTimingFilter)}
-              className="min-w-[140px] rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
             >
-              {(Object.keys(INTERVIEW_TIMING_FILTER_LABELS) as InterviewTimingFilter[]).map(
-                (k) => (
-                  <option key={k} value={k}>
-                    {INTERVIEW_TIMING_FILTER_LABELS[k]}
-                  </option>
-                )
-              )}
-            </select>
+              {(Object.keys(INTERVIEW_TIMING_FILTER_LABELS) as InterviewTimingFilter[]).map((k) => (
+                <NativeSelectOption key={k} value={k}>
+                  {INTERVIEW_TIMING_FILTER_LABELS[k]}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
           </div>
         </div>
-        <p className="mb-4 text-sm text-zinc-500 dark:text-zinc-400">
+        <p className="mb-4 text-sm text-muted-foreground">
           Only interviews with an assigned interviewer are included (rows still in scheduling without one are omitted).
-          Workflow columns use each interview&apos;s status; round columns use <span className="font-medium text-zinc-600 dark:text-zinc-300">interview.round</span>, or{" "}
-          <span className="font-medium text-zinc-600 dark:text-zinc-300">1st round</span> when date and time are set
-          but round is missing (legacy). Assignment is read from <span className="font-medium text-zinc-600 dark:text-zinc-300">interviewerId</span> on the interview details (legacy{" "}
-          <span className="font-medium text-zinc-600 dark:text-zinc-300">who</span> if empty).{" "}
-          <span className="font-medium text-zinc-600 dark:text-zinc-300">Total</span> is pass + failed + waiting for feedback.
+          Workflow columns use each interview&apos;s status; round columns use <span className="font-medium text-foreground">interview.round</span>, or{" "}
+          <span className="font-medium text-foreground">1st round</span> when date and time are set
+          but round is missing (legacy). Assignment is read from <span className="font-medium text-foreground">interviewerId</span> on the interview details (legacy{" "}
+          <span className="font-medium text-foreground">who</span> if empty).{" "}
+          <span className="font-medium text-foreground">Total</span> is pass + failed + waiting for feedback.
           Round columns are a funnel: 1st round is conducted interviews at round 1 only; each later round is
           distinct applications that passed the previous round, plus upcoming or scheduling interviews at that
           round. Superseded rescheduled rows are excluded. Past/upcoming filters use interview date and time in US Eastern.
         </p>
-        <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
-          <table className="w-full min-w-[960px] text-left text-sm">
-            <thead className="border-b border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800">
-              <tr>
-                <th
-                  rowSpan={2}
-                  className="align-bottom px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100"
-                >
-                  Interviewer
-                </th>
-                <th
-                  colSpan={DASHBOARD_INTERVIEW_WORKFLOW_STATUSES.length + (showIvOtherWorkflow ? 1 : 0) + 1}
-                  className="border-b border-zinc-200 px-2 py-2 text-center text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:border-zinc-600 dark:text-zinc-400"
-                >
-                  Interview workflow
-                </th>
-                {ivRoundColCount > 0 ? (
-                  <th
-                    colSpan={ivRoundColCount}
-                    className="border-b border-l border-zinc-200 px-2 py-2 text-center text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:border-zinc-600 dark:text-zinc-400"
-                  >
-                    Interview round
-                  </th>
-                ) : null}
-              </tr>
-              <tr className="border-b border-zinc-200 dark:border-zinc-700">
-                {DASHBOARD_INTERVIEW_WORKFLOW_STATUSES.map((s) => (
-                  <th
-                    key={s}
-                    className="px-2 py-2 text-center text-xs font-medium text-zinc-900 dark:text-zinc-100"
-                  >
-                    {INTERVIEW_WORKFLOW_LABELS[s]}
-                  </th>
-                ))}
-                {showIvOtherWorkflow ? (
-                  <th className="px-2 py-2 text-center text-xs font-medium text-zinc-900 dark:text-zinc-100">
-                    Other
-                  </th>
-                ) : null}
-                <th className="px-3 py-2 text-right text-xs font-medium text-zinc-900 dark:text-zinc-100">
-                  Total
-                </th>
-                {Array.from({ length: maxIvRound }, (_, i) => (
-                  <th
-                    key={i + 1}
-                    className="border-l border-zinc-100 px-2 py-2 text-center text-xs font-medium text-zinc-900 dark:border-zinc-800 dark:text-zinc-100"
-                  >
-                    {interviewRoundColumnLabel(i + 1)}
-                  </th>
-                ))}
-                {showIvRoundOther ? (
-                  <th className="border-l border-zinc-100 px-2 py-2 text-center text-xs font-medium text-zinc-900 dark:border-zinc-800 dark:text-zinc-100">
-                    Other
-                  </th>
-                ) : null}
-              </tr>
-            </thead>
-            <tbody>
-              {interviewerRows.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={
-                      1 +
-                      DASHBOARD_INTERVIEW_WORKFLOW_STATUSES.length +
-                      (showIvOtherWorkflow ? 1 : 0) +
-                      1 +
-                      maxIvRound +
-                      (showIvRoundOther ? 1 : 0)
-                    }
-                    className="px-4 py-8 text-center text-zinc-500"
-                  >
-                    No interviews with an assigned interviewer in scope.
-                  </td>
-                </tr>
-              ) : (
-                interviewerRows.map((row) => (
-                  <tr
-                    key={row.interviewerId}
-                    className="border-b border-zinc-100 dark:border-zinc-800"
-                  >
-                    <td className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">
-                      {row.name}
-                    </td>
-                    {DASHBOARD_INTERVIEW_WORKFLOW_STATUSES.map((s) => (
-                      <td
-                        key={s}
-                        className="px-2 py-3 text-center tabular-nums text-zinc-700 dark:text-zinc-300"
-                      >
-                        {row[s]}
-                      </td>
-                    ))}
-                    {showIvOtherWorkflow ? (
-                      <td className="px-2 py-3 text-center tabular-nums text-zinc-700 dark:text-zinc-300">
-                        {row.otherWorkflow}
-                      </td>
-                    ) : null}
-                    <td className="px-3 py-3 text-right tabular-nums font-medium text-zinc-900 dark:text-zinc-100">
-                      {row.total}
-                    </td>
-                    {Array.from({ length: maxIvRound }, (_, i) => (
-                      <td
-                        key={i}
-                        className="border-l border-zinc-100 px-2 py-3 text-center tabular-nums text-zinc-700 dark:border-zinc-800 dark:text-zinc-300"
-                      >
-                        {row.roundCounts[i] ?? 0}
-                      </td>
-                    ))}
-                    {showIvRoundOther ? (
-                      <td className="border-l border-zinc-100 px-2 py-3 text-center tabular-nums text-zinc-700 dark:border-zinc-800 dark:text-zinc-300">
-                        {row.roundOther}
-                      </td>
-                    ) : null}
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          table={interviewerTable}
+          showPagination={false}
+          className="min-w-240"
+          emptyMessage="No interviews with an assigned interviewer in scope."
+        />
         {showIvOtherWorkflow ? (
-          <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
+          <p className="mt-2 text-xs text-muted-foreground">
             Workflow &quot;Other&quot; includes scheduling and any status outside pass, failed, waiting feedback,
             scheduled, rescheduled, and canceled.
           </p>
         ) : null}
         {showIvRoundOther ? (
-          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+          <p className="mt-1 text-xs text-muted-foreground">
             Round &quot;Other&quot; counts conducted or upcoming interviews with no round number (and no date+time fallback to round 1).
           </p>
         ) : null}
@@ -412,94 +479,30 @@ export default function DashboardPage() {
 
       {isAdmin ? (
       <section className="mb-10">
-        <h2 className="mb-1 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+        <h2 className="mb-1 text-lg font-semibold text-foreground">
           Applications by status and profile
         </h2>
-        <p className="mb-4 text-sm text-zinc-500 dark:text-zinc-400">
+        <p className="mb-4 text-sm text-muted-foreground">
           Counts each application by its current status, grouped by profile (within the selected date range).
         </p>
-        <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
-          <table className="w-full min-w-[640px] text-left text-sm">
-            <thead className="border-b border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800">
-              <tr>
-                <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">
-                  Profile
-                </th>
-                {APPLICATION_STATUSES.map((s) => (
-                  <th
-                    key={s}
-                    className="px-3 py-3 text-center font-medium text-zinc-900 dark:text-zinc-100"
-                  >
-                    {APPLICATION_STATUS_LABELS[s]}
-                  </th>
-                ))}
-                {showOtherColumn ? (
-                  <th className="px-3 py-3 text-center font-medium text-zinc-900 dark:text-zinc-100">
-                    Other
-                  </th>
-                ) : null}
-                <th className="px-4 py-3 text-right font-medium text-zinc-900 dark:text-zinc-100">
-                  Total
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {breakdown.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={APPLICATION_STATUSES.length + 2 + (showOtherColumn ? 1 : 0)}
-                    className="px-4 py-8 text-center text-zinc-500"
-                  >
-                    No profiles to show.
-                  </td>
-                </tr>
-              ) : (
-                breakdown.map((row) => (
-                  <tr
-                    key={row.profileId}
-                    className="border-b border-zinc-100 dark:border-zinc-800"
-                  >
-                    <td className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">
-                      <ProfileNameLink
-                        profileId={row.profileId}
-                        label={row.name}
-                        detailLink={row.detailLink}
-                        className="font-medium text-zinc-900 dark:text-zinc-100"
-                      />
-                    </td>
-                    {APPLICATION_STATUSES.map((s) => (
-                      <td
-                        key={s}
-                        className="px-3 py-3 text-center tabular-nums text-zinc-700 dark:text-zinc-300"
-                      >
-                        {row.counts[s] ?? 0}
-                      </td>
-                    ))}
-                    {showOtherColumn ? (
-                      <td className="px-3 py-3 text-center tabular-nums text-zinc-700 dark:text-zinc-300">
-                        {row.other}
-                      </td>
-                    ) : null}
-                    <td className="px-4 py-3 text-right tabular-nums font-medium text-zinc-900 dark:text-zinc-100">
-                      {row.total}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          table={profileTable}
+          showPagination={false}
+          className="min-w-160"
+          emptyMessage="No profiles to show."
+        />
       </section>
       ) : null}
 
       {isAdmin ? (
       <section className="mb-10">
-        <h2 className="mb-4 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+        <h2 className="mb-4 text-lg font-semibold text-foreground">
           Application status distribution (all profiles)
         </h2>
-        <div className="h-80 rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
+        <Card className="h-80">
+          <CardContent className="h-full pt-4">
           {globalPieData.length === 0 ? (
-            <p className="flex h-full items-center justify-center text-sm text-zinc-500">
+            <p className="flex h-full items-center justify-center text-sm text-muted-foreground">
               No applications yet.
             </p>
           ) : (
@@ -528,33 +531,35 @@ export default function DashboardPage() {
               </PieChart>
             </ResponsiveContainer>
           )}
-        </div>
+          </CardContent>
+        </Card>
       </section>
       ) : null}
 
       {isAdmin ? (
       <section className="mb-10">
-        <h2 className="mb-4 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+        <h2 className="mb-4 text-lg font-semibold text-foreground">
           Application status by profile
         </h2>
         <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
           {breakdown.map((row) => {
             const slices = pieSlicesFromProfile(row);
             return (
-              <div
-                key={row.profileId}
-                className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900"
-              >
-                <h3 className="mb-2 text-center text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                  <ProfileNameLink
-                    profileId={row.profileId}
-                    label={row.name}
-                    detailLink={row.detailLink}
-                    className="text-sm font-semibold text-zinc-900 dark:text-zinc-100"
-                  />
-                </h3>
+              <Card key={row.profileId}>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-center text-sm">
+                    <ProfileNameLink
+                      profileId={row.profileId}
+                      label={row.name}
+                      detailLink={row.detailLink}
+                      color={row.color}
+                      className="text-sm font-semibold text-foreground"
+                    />
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
                 {slices.length === 0 ? (
-                  <p className="py-12 text-center text-xs text-zinc-500">No applications</p>
+                  <p className="py-12 text-center text-xs text-muted-foreground">No applications</p>
                 ) : (
                   <div className="h-64">
                     <ResponsiveContainer width="100%" height="100%">
@@ -584,7 +589,8 @@ export default function DashboardPage() {
                     </ResponsiveContainer>
                   </div>
                 )}
-              </div>
+                </CardContent>
+              </Card>
             );
           })}
         </div>
@@ -594,48 +600,46 @@ export default function DashboardPage() {
       {isAdmin ? (
       <>
       <div className="mb-4 flex flex-wrap items-center gap-4">
-        <span className="text-sm text-zinc-600 dark:text-zinc-400">Period:</span>
+        <span className="text-sm text-muted-foreground">Period:</span>
         {(["day", "week", "month", "year"] as const).map((p) => (
-          <button
+          <Button
             key={p}
             type="button"
+            size="sm"
+            variant={period === p ? "default" : "secondary"}
             onClick={() => setPeriod(p)}
-            className={`rounded px-3 py-1 text-sm font-medium ${
-              period === p
-                ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
-                : "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
-            }`}
           >
             {p.charAt(0).toUpperCase() + p.slice(1)}
-          </button>
+          </Button>
         ))}
-        <span className="text-sm text-zinc-500">or</span>
+        <span className="text-sm text-muted-foreground">or</span>
         <div className="flex items-center gap-2">
-          <input
+          <Input
             type="date"
             value={from}
             onChange={(e) => setFrom(e.target.value)}
-            className="rounded border border-zinc-300 px-2 py-1 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
+            className="w-auto"
           />
-          <span className="text-zinc-500">to</span>
-          <input
+          <span className="text-muted-foreground">to</span>
+          <Input
             type="date"
             value={to}
             onChange={(e) => setTo(e.target.value)}
-            className="rounded border border-zinc-300 px-2 py-1 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
+            className="w-auto"
           />
         </div>
       </div>
-      <h2 className="mb-2 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+      <h2 className="mb-2 text-lg font-semibold text-foreground">
         New applications over time
       </h2>
-      <p className="mb-3 text-sm text-zinc-500 dark:text-zinc-400">
+      <p className="mb-3 text-sm text-muted-foreground">
         New applications created per day, using the selected period or custom date range.
       </p>
-      <div className="h-80 rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
+      <Card className="h-80">
+        <CardContent className="h-full pt-4">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" className="stroke-zinc-200 dark:stroke-zinc-700" />
+            <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
             <XAxis dataKey="date" className="text-xs" />
             <YAxis className="text-xs" allowDecimals={false} />
             <Tooltip content={<TimelineTooltip />} />
@@ -643,7 +647,8 @@ export default function DashboardPage() {
             <Bar dataKey="count" fill="#3b82f6" name="New applications" radius={[4, 4, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
-      </div>
+        </CardContent>
+      </Card>
       </>
       ) : null}
     </div>

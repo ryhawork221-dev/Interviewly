@@ -1,9 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import { JobTitleLink } from "@/components/JobTitleLink";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { ProfileNameLink } from "@/components/ProfileNameLink";
+import { Button } from "@/components/ui/button";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  Sheet,
+  SheetContent,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
+import { Textarea } from "@/components/ui/textarea";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
 import { updateInterview } from "@/lib/graphql/api";
 import {
@@ -22,21 +33,27 @@ export type InterviewDescriptionSheetRow = {
 
 export function InterviewDescriptionSheet({
   row,
+  children,
   profileMap,
   profileDetailLinks,
-  onClose,
+  profileColors,
   onOpenInterview,
   onSaved,
+  onBeforeOpen,
 }: {
   row: InterviewDescriptionSheetRow;
+  children: ReactElement;
   profileMap: Record<string, string>;
   profileDetailLinks?: Record<string, string>;
-  onClose: () => void;
+  profileColors?: Record<string, string>;
   onOpenInterview: () => void;
   onSaved: (description: string) => void;
+  /** Return false to defer opening (call `open` later). */
+  onBeforeOpen?: (open: () => void) => boolean;
 }) {
   const iv = row.interview;
   const storedDescription = iv?.description ?? "";
+  const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(storedDescription);
   const [saving, setSaving] = useState(false);
@@ -48,13 +65,12 @@ export function InterviewDescriptionSheet({
     setError("");
   }, [row._id, storedDescription]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const handleOpenChange = (next: boolean) => {
+    if (next && onBeforeOpen && !onBeforeOpen(() => setOpen(true))) {
+      return;
+    }
+    setOpen(next);
+  };
 
   const saveDescription = async () => {
     setSaving(true);
@@ -81,118 +97,89 @@ export function InterviewDescriptionSheet({
   const profileName = profileMap[row.associatedProfile] ?? row.associatedProfile;
 
   return (
-    <>
-      <button
-        type="button"
-        aria-label="Close panel"
-        className="fixed inset-0 z-[140] bg-black/50"
-        onClick={onClose}
-      />
-      <aside
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="interview-description-sheet-title"
-        className="fixed bottom-0 right-0 top-14 z-[150] flex w-full max-w-md min-w-0 flex-col overflow-hidden border-l border-zinc-200 bg-white shadow-xl dark:border-zinc-700 dark:bg-zinc-900"
-      >
-        <div className="flex items-start justify-between gap-3 border-b border-zinc-200 px-4 py-3 dark:border-zinc-700">
-          <div className="min-w-0 flex-1">
-            <h2
-              id="interview-description-sheet-title"
-              className="text-sm font-semibold text-zinc-900 dark:text-zinc-100"
-            >
-              <ProfileNameLink
-                profileId={row.associatedProfile}
-                label={profileName}
-                detailLink={profileDetailLinks?.[row.associatedProfile]}
-                className="text-sm font-semibold text-zinc-900 dark:text-zinc-100"
-              />
-            </h2>
-            <p className="mt-0.5 truncate text-xs text-zinc-600 dark:text-zinc-400">{company}</p>
-            {row.associatedJob?.title ? (
-              <JobTitleLink
-                title={row.associatedJob.title}
-                link={row.associatedJob.link}
-                linkClassName="text-xs text-blue-600 hover:underline dark:text-blue-400"
-              />
-            ) : null}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="shrink-0 rounded-md p-1 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-            aria-label="Close"
-          >
-            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
-            </svg>
-          </button>
-        </div>
+    <Sheet open={open} onOpenChange={handleOpenChange}>
+      <SheetTrigger render={children} />
+      <SheetContent side="right" className="sm:max-w-lg min-w-lg">
+        <SheetHeader className="border-b px-4 py-3 text-left">
+          <SheetTitle className="text-sm">
+            <ProfileNameLink
+              profileId={row.associatedProfile}
+              label={profileName}
+              detailLink={profileDetailLinks?.[row.associatedProfile]}
+              color={profileColors?.[row.associatedProfile]}
+              className="text-sm font-semibold"
+            />
+          </SheetTitle>
+          <p className="truncate text-xs text-muted-foreground">{company}</p>
+          {row.associatedJob?.title ? (
+            <JobTitleLink
+              title={row.associatedJob.title}
+              link={row.associatedJob.link}
+              linkClassName="text-xs text-primary hover:underline"
+            />
+          ) : null}
+        </SheetHeader>
 
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <div className="flex items-center justify-between gap-2 border-b border-zinc-100 px-4 py-2 dark:border-zinc-800">
-            <span className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div className="flex items-center justify-between gap-2 border-b px-4 py-2">
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Description
             </span>
             {!editing ? (
-              <button
-                type="button"
-                onClick={() => setEditing(true)}
-                className="rounded-md px-2 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/40"
-              >
+              <Button type="button" variant="ghost" size="xs" onClick={() => setEditing(true)}>
                 Edit
-              </button>
+              </Button>
             ) : (
               <div className="flex items-center gap-1">
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="xs"
                   disabled={saving}
                   onClick={() => {
                     setDraft(storedDescription);
                     setEditing(false);
                     setError("");
                   }}
-                  className="rounded-md px-2 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
                 >
                   Cancel
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
+                  size="xs"
                   disabled={saving}
                   onClick={() => void saveDescription()}
-                  className="rounded-md bg-blue-600 px-2 py-1 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-500 dark:hover:bg-blue-600"
                 >
                   {saving ? "Saving…" : "Save"}
-                </button>
+                </Button>
               </div>
             )}
           </div>
 
-          <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-3">
-            {error ? <p className="mb-2 text-sm text-red-600 dark:text-red-400">{error}</p> : null}
-            {editing ? (
-              <textarea
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                rows={16}
-                placeholder="Markdown supported…"
-                className="h-full min-h-[12rem] w-full resize-y rounded-md border border-zinc-300 bg-white px-3 py-2 font-mono text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
-              />
-            ) : (
-              <MarkdownContent markdown={storedDescription} />
-            )}
-          </div>
+          <ScrollArea className="min-h-0 flex-1">
+            <div className="px-4 py-3">
+              {error ? <p className="mb-2 text-sm text-destructive">{error}</p> : null}
+              {editing ? (
+                <Textarea
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  rows={16}
+                  placeholder="Markdown supported…"
+                  className="min-h-48 resize-y font-mono"
+                />
+              ) : (
+                <MarkdownContent markdown={storedDescription} />
+              )}
+            </div>
+          </ScrollArea>
         </div>
 
-        <div className="border-t border-zinc-200 p-4 dark:border-zinc-700">
-          <button
-            type="button"
-            onClick={onOpenInterview}
-            className="w-full rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
-          >
+        <SheetFooter className="border-t px-4 py-4">
+          <Button type="button" className="w-full" onClick={onOpenInterview}>
             Open interview
-          </button>
-        </div>
-      </aside>
-    </>
+          </Button>
+        </SheetFooter>
+      </SheetContent>
+    </Sheet>
   );
 }

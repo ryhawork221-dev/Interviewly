@@ -1,5 +1,9 @@
 import bcrypt from "bcryptjs";
-import { normalizeProfileBody, normalizeProfileDetail } from "@/lib/profileJson";
+import {
+  normalizeProfileBody,
+  normalizeProfileDetail,
+  randomProfileColor,
+} from "@/lib/profileJson";
 import { ObjectId, type Document, type WithId } from "mongodb";
 import { collections } from "@/lib/db";
 import type { GraphQLContext } from "../context";
@@ -89,6 +93,8 @@ export const entityMutationResolvers = {
   createProfile: requireAdmin(
     async (_p: unknown, args: { profile?: unknown; detail?: unknown }, ctx: GraphQLContext) => {
       const now = new Date();
+      const detail = normalizeProfileDetail(args.detail ?? {});
+      if (!detail.color) detail.color = randomProfileColor();
       const doc = {
         profile: args.profile ?? {
           info: { name: "", title: "", location: "", email: "", phone: "", linkedin: "" },
@@ -98,9 +104,7 @@ export const entityMutationResolvers = {
           experience: [],
           certifications: [],
         },
-        ...(args.detail && typeof args.detail === "object"
-          ? { detail: args.detail }
-          : {}),
+        detail,
         createdAt: now,
         updatedAt: now,
       };
@@ -120,7 +124,9 @@ export const entityMutationResolvers = {
       if (!hasProfile && !hasDetail) throw badRequest("Nothing to update");
       const $set: Record<string, unknown> = { updatedAt: new Date() };
       if (hasProfile) $set.profile = args.profile;
-      if (hasDetail) $set.detail = args.detail;
+      if (hasDetail) {
+        $set.detail = normalizeProfileDetail(args.detail);
+      }
       const result = await ctx.db
         .collection(collections.profiles)
         .updateOne({ _id: oid }, { $set });

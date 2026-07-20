@@ -69,6 +69,7 @@ export const typeDefs = /* GraphQL */ `
     email: String!
     link: String
     linkedin: String
+    color: String
   }
 
   type Job {
@@ -289,7 +290,20 @@ export const typeDefs = /* GraphQL */ `
     users(ids: [ID!]): [User!]!
     user(id: ID!): User
 
-    applications(page: Int, pageSize: Int, search: String, profileId: ID, status: ApplicationStatus, bot: Boolean, sortBy: String, sortOrder: String): ApplicationsPage!
+    applications(
+      page: Int
+      pageSize: Int
+      search: String
+      profileId: ID
+      profileIds: [ID!]
+      status: ApplicationStatus
+      statuses: [ApplicationStatus!]
+      bot: Boolean
+      createdFrom: String
+      createdTo: String
+      sortBy: String
+      sortOrder: String
+    ): ApplicationsPage!
     application(id: ID!): Application
 
     interviews(

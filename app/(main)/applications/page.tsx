@@ -4,8 +4,29 @@ import { Suspense, useCallback, useEffect, useMemo, useState, useRef } from "rea
 import Link from "next/link";
 import { JobTitleLink } from "@/components/JobTitleLink";
 import { ProfileNameLink } from "@/components/ProfileNameLink";
-import { ApplicationBotToggle } from "@/components/ApplicationBotToggle";
 import { ApplicationCreatedUpdated } from "@/components/ApplicationCreatedUpdated";
+import { ApplicationsTableActionBar } from "@/components/ApplicationsTableActionBar";
+import { DataTable } from "@/components/data-table/data-table";
+import { DataTableColumnHeader } from "@/components/data-table/data-table-column-header";
+import { DataTableToolbar } from "@/components/data-table/data-table-toolbar";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
@@ -17,6 +38,17 @@ import {
   loadProfileOptions,
   updateApplicationStatus,
 } from "@/lib/graphql/api";
+import {
+  type ColumnDef,
+  type ColumnFiltersState,
+  getCoreRowModel,
+  type PaginationState,
+  type RowSelectionState,
+  type Updater,
+  type VisibilityState,
+  useReactTable,
+} from "@tanstack/react-table";
+import { MoreVertical, Pencil, Trash2, CalendarPlus, ListOrdered } from "lucide-react";
 
 const PAGE_SIZES = [10, 25, 50, 100];
 
@@ -31,7 +63,7 @@ function applicationStatusBadgeClass(status: string): string {
     case "declined":
       return "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200";
     case "cancelled":
-      return "bg-zinc-200 text-zinc-600 dark:bg-zinc-700 dark:text-zinc-300";
+      return "bg-muted text-muted-foreground";
     case "applying":
     default:
       return "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200";
@@ -50,10 +82,112 @@ interface Application {
   profileName?: string;
 }
 
-function parseBotParam(value: string | null): boolean | undefined {
-  if (value === "true") return true;
-  if (value === "false") return false;
+function parseCsvParam(value: string | null): string[] {
+  return value?.split(",").map((s) => s.trim()).filter(Boolean) ?? [];
+}
+
+function parseBotFilter(values: string[]): boolean | undefined {
+  const hasTrue = values.includes("true");
+  const hasFalse = values.includes("false");
+  if (hasTrue && !hasFalse) return true;
+  if (hasFalse && !hasTrue) return false;
   return undefined;
+}
+
+function columnFiltersFromSearchParams(
+  searchParams: URLSearchParams,
+  isAdmin: boolean
+): ColumnFiltersState {
+  const filters: ColumnFiltersState = [];
+
+  const profileValues = [
+    ...parseCsvParam(searchParams.get("profile")),
+    ...parseCsvParam(searchParams.get("p")),
+  ].filter((id, index, all) => all.indexOf(id) === index);
+  if (profileValues.length) {
+    filters.push({ id: "profile", value: profileValues });
+  }
+
+  const statusValues = parseCsvParam(searchParams.get("status"));
+  if (statusValues.length) {
+    filters.push({ id: "status", value: statusValues });
+  }
+
+  if (isAdmin) {
+    const botValues = parseCsvParam(searchParams.get("bot"));
+    if (botValues.length) {
+      filters.push({ id: "bot", value: botValues });
+    }
+  }
+
+  const createdFrom = searchParams.get("createdFrom");
+  const createdTo = searchParams.get("createdTo");
+  if (createdFrom || createdTo) {
+    const from = createdFrom ? Number(createdFrom) : undefined;
+    const to = createdTo ? Number(createdTo) : undefined;
+    if (
+      (from !== undefined && !Number.isNaN(from)) ||
+      (to !== undefined && !Number.isNaN(to))
+    ) {
+      filters.push({ id: "createdAt", value: [from, to] });
+    }
+  }
+
+  return filters;
+}
+
+function filtersEqual(a: ColumnFiltersState, b: ColumnFiltersState): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((filter) => {
+    const other = b.find((f) => f.id === filter.id);
+    if (!other) return false;
+    const av = filter.value;
+    const bv = other.value;
+    if (Array.isArray(av) && Array.isArray(bv)) {
+      return (
+        av.length === bv.length &&
+        av.every((value, index) => String(value ?? "") === String(bv[index] ?? ""))
+      );
+    }
+    return String(av ?? "") === String(bv ?? "");
+  });
+}
+
+function getArrayFilterValue(
+  columnFilters: ColumnFiltersState,
+  id: string
+): string[] {
+  const filter = columnFilters.find((f) => f.id === id);
+  if (!filter?.value) return [];
+  return Array.isArray(filter.value)
+    ? filter.value.map(String)
+    : [String(filter.value)];
+}
+
+function getDateRangeFilter(
+  columnFilters: ColumnFiltersState
+): { createdFrom?: string; createdTo?: string } {
+  const filter = columnFilters.find((f) => f.id === "createdAt");
+  if (!filter?.value || !Array.isArray(filter.value)) return {};
+
+  const [fromRaw, toRaw] = filter.value;
+  const from =
+    fromRaw !== undefined && fromRaw !== null && fromRaw !== ""
+      ? Number(fromRaw)
+      : undefined;
+  const to =
+    toRaw !== undefined && toRaw !== null && toRaw !== ""
+      ? Number(toRaw)
+      : undefined;
+
+  return {
+    ...(from !== undefined && !Number.isNaN(from)
+      ? { createdFrom: new Date(from).toISOString() }
+      : {}),
+    ...(to !== undefined && !Number.isNaN(to)
+      ? { createdTo: new Date(to).toISOString() }
+      : {}),
+  };
 }
 
 function ApplicationsPageContent() {
@@ -64,29 +198,25 @@ function ApplicationsPageContent() {
     sessionStatus === "authenticated" &&
     Boolean((session?.user as { isAdmin?: boolean } | undefined)?.isAdmin);
   const searchParam = searchParams.get("q") ?? "";
-  const profileFilter = searchParams.get("p") ?? "";
-  const statusRaw = searchParams.get("status") ?? "";
-  const statusFilter = APPLICATION_STATUSES.includes(statusRaw as (typeof APPLICATION_STATUSES)[number])
-    ? statusRaw
-    : "";
-  const botParam = searchParams.get("bot");
-  const botFilter = parseBotParam(botParam);
 
   const [applications, setApplications] = useState<Application[]>([]);
   const [total, setTotal] = useState(0);
   const [profiles, setProfiles] = useState<
-    { _id: string; detailLink?: string; profileName: string }[]
+    { _id: string; detailLink?: string; profileName: string; color?: string }[]
   >([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [batchMode, setBatchMode] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
+  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>(() =>
+    columnFiltersFromSearchParams(searchParams, isAdmin)
+  );
   const [batchDeleting, setBatchDeleting] = useState(false);
   const [searchQuery, setSearchQuery] = useState(searchParam);
   const [initialFetchDone, setInitialFetchDone] = useState(false);
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const selectAllRef = useRef<HTMLInputElement>(null);
+  const userFilterChangeRef = useRef(false);
 
   const updateUrl = useCallback(
     (patch: Record<string, string | null | undefined>) => {
@@ -96,14 +226,61 @@ function ApplicationsPageContent() {
         else params.set(key, value);
       }
       const qs = params.toString();
-      router.replace(qs ? `/applications?${qs}` : "/applications", { scroll: false });
+      const next = qs ? `/applications?${qs}` : "/applications";
+      const currentQs = searchParams.toString();
+      const current = currentQs ? `/applications?${currentQs}` : "/applications";
+      if (next === current) return;
+      router.replace(next, { scroll: false });
     },
     [router, searchParams]
+  );
+
+  const syncFiltersToUrl = useCallback(
+    (filters: ColumnFiltersState) => {
+      const profileValues = getArrayFilterValue(filters, "profile");
+      const statusValues = getArrayFilterValue(filters, "status").filter((s) =>
+        APPLICATION_STATUSES.includes(s as (typeof APPLICATION_STATUSES)[number])
+      );
+      const botValues = getArrayFilterValue(filters, "bot").filter(
+        (v) => v === "true" || v === "false"
+      );
+      const createdFilter = filters.find((f) => f.id === "createdAt");
+      const createdValue = createdFilter?.value;
+      const createdFromTs =
+        Array.isArray(createdValue) && createdValue[0] != null && createdValue[0] !== ""
+          ? String(createdValue[0])
+          : null;
+      const createdToTs =
+        Array.isArray(createdValue) && createdValue[1] != null && createdValue[1] !== ""
+          ? String(createdValue[1])
+          : null;
+
+      updateUrl({
+        p: null,
+        profile: profileValues.length ? profileValues.join(",") : null,
+        status: statusValues.length ? statusValues.join(",") : null,
+        bot: isAdmin && botValues.length ? botValues.join(",") : null,
+        createdFrom: createdFromTs,
+        createdTo: createdToTs,
+      });
+    },
+    [isAdmin, updateUrl]
   );
 
   useEffect(() => {
     setSearchQuery(searchParam);
   }, [searchParam]);
+
+  useEffect(() => {
+    const next = columnFiltersFromSearchParams(searchParams, isAdmin);
+    setColumnFilters((prev) => (filtersEqual(prev, next) ? prev : next));
+  }, [searchParams, isAdmin]);
+
+  useEffect(() => {
+    if (!userFilterChangeRef.current) return;
+    userFilterChangeRef.current = false;
+    syncFiltersToUrl(columnFilters);
+  }, [columnFilters, syncFiltersToUrl]);
 
   useEffect(() => {
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
@@ -120,28 +297,60 @@ function ApplicationsPageContent() {
   }, [searchQuery, searchParam, updateUrl]);
 
   useEffect(() => {
-    loadProfileOptions().then(setProfiles).catch(() => {});
+    loadProfileOptions().then(setProfiles).catch(() => { });
   }, []);
 
   useEffect(() => {
-    if (sessionStatus !== "authenticated" || isAdmin || !botParam) return;
-    updateUrl({ bot: null });
-  }, [sessionStatus, isAdmin, botParam, updateUrl]);
+    if (sessionStatus !== "authenticated" || isAdmin) return;
+    if (searchParams.get("bot")) {
+      updateUrl({ bot: null });
+    }
+  }, [sessionStatus, isAdmin, searchParams, updateUrl]);
 
   useEffect(() => {
     setPage(1);
-  }, [searchParam, profileFilter, statusFilter, botParam]);
+  }, [searchParam, columnFilters]);
+
+  const profileFilterValues = useMemo(
+    () => getArrayFilterValue(columnFilters, "profile"),
+    [columnFilters]
+  );
+  const statusFilterValues = useMemo(
+    () =>
+      getArrayFilterValue(columnFilters, "status").filter((s) =>
+        APPLICATION_STATUSES.includes(s as (typeof APPLICATION_STATUSES)[number])
+      ),
+    [columnFilters]
+  );
+  const botFilterValues = useMemo(
+    () => getArrayFilterValue(columnFilters, "bot"),
+    [columnFilters]
+  );
+  const botFilter = isAdmin ? parseBotFilter(botFilterValues) : undefined;
+  const dateRangeFilter = useMemo(
+    () => getDateRangeFilter(columnFilters),
+    [columnFilters]
+  );
 
   const listQuery = useMemo(
     () => ({
       page,
       pageSize,
       ...(searchParam.trim() && { search: searchParam.trim() }),
-      ...(profileFilter.trim() && { profileId: profileFilter.trim() }),
-      ...(statusFilter.trim() && { status: statusFilter.trim() }),
-      ...(isAdmin && botFilter !== undefined && { bot: botFilter }),
+      ...(profileFilterValues.length && { profileIds: profileFilterValues }),
+      ...(statusFilterValues.length && { statuses: statusFilterValues }),
+      ...(botFilter !== undefined && { bot: botFilter }),
+      ...dateRangeFilter,
     }),
-    [page, pageSize, searchParam, profileFilter, statusFilter, botFilter, isAdmin]
+    [
+      page,
+      pageSize,
+      searchParam,
+      profileFilterValues,
+      statusFilterValues,
+      botFilter,
+      dateRangeFilter,
+    ]
   );
 
   useEffect(() => {
@@ -166,42 +375,36 @@ function ApplicationsPageContent() {
     () => Object.fromEntries(profiles.map((p) => [p._id, p.detailLink ?? ""])),
     [profiles]
   );
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const profileColors = useMemo(
+    () => Object.fromEntries(profiles.map((p) => [p._id, p.color ?? ""])),
+    [profiles]
+  );
 
-  const toggleSelect = (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
+  const profileOptions = useMemo(
+    () =>
+      profiles.map((p) => ({
+        label: p.profileName || p._id,
+        value: p._id,
+      })),
+    [profiles]
+  );
 
-  const toggleSelectAllOnPage = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.checked) {
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
-        applications.forEach((app) => next.add(app._id));
-        return next;
-      });
-    } else {
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
-        applications.forEach((app) => next.delete(app._id));
-        return next;
-      });
-    }
-  };
+  const statusOptions = useMemo(
+    () =>
+      APPLICATION_STATUSES.map((s) => ({
+        label: APPLICATION_STATUS_LABELS[s],
+        value: s,
+      })),
+    []
+  );
 
-  const allOnPageSelected =
-    applications.length > 0 && applications.every((app) => selectedIds.has(app._id));
-  const someOnPageSelected = applications.some((app) => selectedIds.has(app._id));
-
-  useEffect(() => {
-    const el = selectAllRef.current;
-    if (el) el.indeterminate = someOnPageSelected && !allOnPageSelected;
-  }, [someOnPageSelected, allOnPageSelected]);
+  const botOptions = useMemo(
+    () => [
+      { label: "Bot only", value: "true" },
+      { label: "Non-bot only", value: "false" },
+    ],
+    []
+  );
 
   const refetch = () => {
     loadApplications(listQuery)
@@ -209,12 +412,10 @@ function ApplicationsPageContent() {
         setApplications((data.applications ?? []) as unknown as Application[]);
         setTotal(data.total ?? 0);
       })
-      .catch(() => {});
+      .catch(() => { });
   };
 
-  const handleScheduleInterview = async (appId: string, e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
+  const handleScheduleInterview = async (appId: string) => {
     try {
       const data = await createInterview(appId);
       if (data?.slug) {
@@ -246,15 +447,13 @@ function ApplicationsPageContent() {
     }
   };
 
-  const handleDelete = async (id: string, e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
+  const handleDelete = async (id: string) => {
     if (!confirm("Delete this application?")) return;
     try {
       await deleteApplication(id);
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
-        next.delete(id);
+      setRowSelection((prev) => {
+        const next = { ...prev };
+        delete next[id];
         return next;
       });
       refetch();
@@ -263,347 +462,359 @@ function ApplicationsPageContent() {
     }
   };
 
-  const handleBatchDelete = async () => {
-    if (selectedIds.size === 0) return;
-    if (!confirm(`Delete ${selectedIds.size} selected application(s)?`)) return;
+  const handleBatchDelete = async (selectedIds: string[]) => {
+    if (selectedIds.length === 0) return;
+    if (!confirm(`Delete ${selectedIds.length} selected application(s)?`)) return;
     setBatchDeleting(true);
-    const ids = Array.from(selectedIds);
-    for (const id of ids) {
-      await deleteApplication(id).catch(() => {});
+    for (const id of selectedIds) {
+      await deleteApplication(id).catch(() => { });
     }
-    setSelectedIds(new Set());
-    setBatchMode(false);
+    setRowSelection({});
     setBatchDeleting(false);
     refetch();
   };
 
-  const clearSelection = () => {
-    setSelectedIds(new Set());
-    setBatchMode(false);
-  };
+  const onColumnFiltersChange = useCallback(
+    (updater: Updater<ColumnFiltersState>) => {
+      userFilterChangeRef.current = true;
+      setColumnFilters((prev) =>
+        typeof updater === "function" ? updater(prev) : updater
+      );
+    },
+    []
+  );
 
   const hasListFilters =
     Boolean(searchParam.trim()) ||
-    Boolean(profileFilter.trim()) ||
-    Boolean(statusFilter.trim()) ||
-    (isAdmin && botFilter !== undefined);
+    profileFilterValues.length > 0 ||
+    statusFilterValues.length > 0 ||
+    botFilter !== undefined ||
+    Boolean(dateRangeFilter.createdFrom || dateRangeFilter.createdTo);
 
-  if (!initialFetchDone) {
-    return (
-      <div className="mx-auto max-w-6xl px-4 py-8">
-        <p className="text-zinc-500">Loading...</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="mx-auto max-w-6xl px-4 py-8">
-      <div className="mb-6 flex flex-wrap items-center justify-end gap-3">
-          <button
-            type="button"
-            onClick={() => {
-              setBatchMode((b) => !b);
-              if (batchMode) setSelectedIds(new Set());
-            }}
-            className={`rounded-md px-4 py-2 text-sm font-medium border transition-colors ${
-              batchMode
-                ? "bg-zinc-200 text-zinc-900 border-zinc-300 dark:bg-zinc-700 dark:text-zinc-100 dark:border-zinc-600"
-                : "bg-white text-zinc-700 border-zinc-300 hover:bg-zinc-50 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-600 dark:hover:bg-zinc-700"
-            }`}
-          >
-            {batchMode ? "Cancel batch" : "Select batch"}
-          </button>
-          <Link
-            href="/applications/new"
-            className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
-          >
-            Create application manually
-          </Link>
-      </div>
-
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <div className="min-w-[200px] flex-1 max-w-md">
-          <label className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400">
-            Search
-          </label>
-          <input
-            type="search"
-            placeholder="Company, title, or link…"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm placeholder:text-zinc-400 focus:border-zinc-500 focus:outline-none focus:ring-1 focus:ring-zinc-500 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+  const columns = useMemo<ColumnDef<Application>[]>(() => {
+    const cols: ColumnDef<Application>[] = [
+      {
+        id: "select",
+        size: 36,
+        minSize: 36,
+        maxSize: 36,
+        enableResizing: false,
+        meta: { className: "px-2" },
+        header: ({ table }) => (
+          <Checkbox
+            checked={table.getIsAllPageRowsSelected()}
+            onCheckedChange={(checked) =>
+              table.toggleAllPageRowsSelected(checked === true)
+            }
+            aria-label="Select all on page"
+            onClick={(e) => e.stopPropagation()}
           />
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400">
-            Profile
-          </label>
-          <select
-            value={profileFilter}
-            onChange={(e) => updateUrl({ p: e.target.value || null })}
-            className="min-w-[180px] rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
-          >
-            <option value="">All profiles</option>
-            {profiles.map((p) => (
-              <option key={p._id} value={p._id}>
-                {p.profileName || p._id}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400">
-            Status
-          </label>
-          <select
-            value={statusFilter}
-            onChange={(e) => updateUrl({ status: e.target.value || null })}
-            className="min-w-[150px] rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
-          >
-            <option value="">All statuses</option>
-            {APPLICATION_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {APPLICATION_STATUS_LABELS[s]}
-              </option>
-            ))}
-          </select>
-        </div>
-        {isAdmin ? (
-          <div>
-            <label className="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400">
-              Bot
-            </label>
-            <select
-              value={botParam === "true" ? "true" : botParam === "false" ? "false" : ""}
-              onChange={(e) => {
-                const value = e.target.value;
-                updateUrl({ bot: value === "true" || value === "false" ? value : null });
-              }}
-              className="min-w-[150px] rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
-            >
-              <option value="">All applications</option>
-              <option value="true">Bot only</option>
-              <option value="false">Non-bot only</option>
-            </select>
-          </div>
-        ) : null}
-      </div>
+        ),
+        cell: ({ row }) => (
+          <Checkbox
+            checked={row.getIsSelected()}
+            onCheckedChange={(checked) => row.toggleSelected(checked === true)}
+            aria-label={`Select ${row.original.associatedJob?.company ?? "application"}`}
+            onClick={(e) => e.stopPropagation()}
+          />
+        ),
+        enableSorting: false,
+        enableHiding: false,
+        enableColumnFilter: false,
+      },
+      {
+        id: "company",
+        accessorFn: (row) => row.associatedJob?.company ?? "—",
+        meta: { label: "Company", widthRatio: 1 },
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} label="Company" />
+        ),
+        cell: ({ row }) => {
+          const company = row.original.associatedJob?.company ?? "—";
+          return (
+            <span className="block truncate text-foreground" title={company}>
+              {company}
+            </span>
+          );
+        },
+      },
+      {
+        id: "jobTitle",
+        meta: { label: "Job title", widthRatio: 2 },
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} label="Job title" />
+        ),
+        cell: ({ row }) => (
+          <JobTitleLink
+            title={row.original.associatedJob?.title}
+            link={row.original.associatedJob?.link}
+            onLinkClick={(e) => e.stopPropagation()}
+          />
+        ),
+      },
+      {
+        id: "profile",
+        accessorFn: (row) =>
+          profileMap[row.associatedProfile] ?? row.associatedProfile,
+        meta: {
+          label: "Profile",
+          widthRatio: 1,
+          variant: "multiSelect",
+          options: profileOptions,
+        },
+        enableColumnFilter: true,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} label="Profile" />
+        ),
+        cell: ({ row }) => (
+          <ProfileNameLink
+            profileId={row.original.associatedProfile}
+            label={
+              profileMap[row.original.associatedProfile] ??
+              row.original.associatedProfile
+            }
+            detailLink={profileDetailLinks[row.original.associatedProfile]}
+            color={profileColors[row.original.associatedProfile]}
+            className="text-muted-foreground truncate"
+            onLinkClick={(e) => e.stopPropagation()}
+          />
+        ),
+      },
+      {
+        id: "status",
+        accessorKey: "status",
+        meta: {
+          label: "Status",
+          widthRatio: 1,
+          variant: "multiSelect",
+          options: statusOptions,
+        },
+        enableColumnFilter: true,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} label="Status" />
+        ),
+        cell: ({ row }) => (
+          <Badge className={applicationStatusBadgeClass(row.original.status)}>
+            {APPLICATION_STATUS_LABELS[
+              row.original.status as keyof typeof APPLICATION_STATUS_LABELS
+            ] ?? row.original.status}
+          </Badge>
+        ),
+      },
+    ];
 
-      {batchMode && selectedIds.size > 0 && (
-        <div className="mb-4 flex items-center justify-between rounded-lg border border-zinc-200 bg-zinc-50 px-4 py-3 dark:border-zinc-700 dark:bg-zinc-800/50">
-          <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
-            {selectedIds.size} selected
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={clearSelection}
-              className="rounded px-3 py-1.5 text-sm text-zinc-600 hover:bg-zinc-200 dark:text-zinc-400 dark:hover:bg-zinc-700"
-            >
-              Clear
-            </button>
-            <button
-              type="button"
-              onClick={handleBatchDelete}
-              disabled={batchDeleting}
-              className="rounded bg-red-100 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-200 disabled:opacity-50 dark:bg-red-900/30 dark:text-red-400 dark:hover:bg-red-900/50"
-            >
-              {batchDeleting ? "Deleting…" : "Delete selected"}
-            </button>
-          </div>
-        </div>
-      )}
+    if (isAdmin) {
+      cols.push({
+        id: "bot",
+        accessorKey: "bot",
+        meta: {
+          label: "Bot",
+          widthRatio: 0.5,
+          variant: "multiSelect",
+          options: botOptions,
+        },
+        enableColumnFilter: true,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} label="Bot" />
+        ),
+        cell: ({ row }) =>
+          row.original.bot ? <Badge variant="secondary">bot</Badge> : null,
+      });
+    }
 
-      <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800">
-            <tr>
-              {batchMode && (
-                <th className="w-10 px-2 py-3" onClick={(e) => e.stopPropagation()}>
-                  <input
-                    type="checkbox"
-                    ref={selectAllRef}
-                    checked={allOnPageSelected}
-                    onChange={toggleSelectAllOnPage}
-                    className="h-4 w-4 rounded border-zinc-300 text-zinc-900 focus:ring-zinc-500 dark:border-zinc-600 dark:bg-zinc-700 dark:checked:bg-zinc-600"
-                  />
-                </th>
-              )}
-              <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Company</th>
-              <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Job title</th>
-              <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Profile</th>
-              <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Status</th>
-              {isAdmin ? (
-                <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Bot</th>
-              ) : null}
-              <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Created/Updated</th>
-              <th className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {applications.map((app) => (
-              <tr
-                key={app._id}
-                className="cursor-pointer border-b border-zinc-100 transition-colors hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800/50"
-                onClick={() => !batchMode && router.push(`/applications/${app._id}`)}
+    cols.push(
+      {
+        id: "createdAt",
+        accessorKey: "createdAt",
+        meta: {
+          label: "Created",
+          widthRatio: 1,
+          variant: "dateRange",
+        },
+        enableColumnFilter: true,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} label="Created/Updated" />
+        ),
+        cell: ({ row }) => (
+          <ApplicationCreatedUpdated
+            createdAt={row.original.createdAt}
+            updatedAt={row.original.updatedAt}
+          />
+        ),
+      },
+      {
+        id: "actions",
+        size: 44,
+        minSize: 44,
+        maxSize: 44,
+        enableResizing: false,
+        meta: { label: "Actions", className: "px-1" },
+        enableHiding: false,
+        enableColumnFilter: false,
+        header: () => <span className="sr-only">Actions</span>,
+        cell: ({ row }) => (
+          <div onClick={(e) => e.stopPropagation()}>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                className="flex size-8 items-center justify-center rounded-md hover:bg-accent focus:outline-none focus:ring-1 focus:ring-ring"
+                aria-label="Open actions menu"
               >
-                {batchMode && (
-                  <td className="w-10 px-2 py-3" onClick={(e) => e.stopPropagation()}>
-                    <input
-                      type="checkbox"
-                      checked={selectedIds.has(app._id)}
-                      onChange={() => {}}
-                      onClick={(e) => toggleSelect(app._id, e as unknown as React.MouseEvent)}
-                      className="h-4 w-4 rounded border-zinc-300 text-zinc-900 focus:ring-zinc-500 dark:border-zinc-600 dark:bg-zinc-700 dark:checked:bg-zinc-600"
-                    />
-                  </td>
-                )}
-                <td className="px-4 py-3 text-zinc-900 dark:text-zinc-100">
-                  {app.associatedJob?.company ?? "—"}
-                </td>
-                <td className="px-4 py-3">
-                  <JobTitleLink
-                    title={app.associatedJob?.title}
-                    link={app.associatedJob?.link}
-                    onLinkClick={(e) => e.stopPropagation()}
-                  />
-                </td>
-                <td className="px-4 py-3 text-zinc-700 dark:text-zinc-300">
-                  <ProfileNameLink
-                    profileId={app.associatedProfile}
-                    label={profileMap[app.associatedProfile] ?? app.associatedProfile}
-                    detailLink={profileDetailLinks[app.associatedProfile]}
-                    className="text-zinc-700 dark:text-zinc-300"
-                    onLinkClick={(e) => e.stopPropagation()}
-                  />
-                </td>
-                <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                  {isAdmin ? (
-                    <select
-                      value={app.status}
-                      onChange={(e) => handleChangeStatus(app._id, e.target.value)}
-                      className="min-w-[120px] rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
+                <MoreVertical className="size-4 text-muted-foreground" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-44">
+                <DropdownMenuItem
+                  onClick={() => router.push(`/applications/${row.original._id}`)}
+                >
+                  <Pencil />
+                  Edit
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={Boolean(row.original.schedulingInterviewId)}
+                  onClick={() => handleScheduleInterview(row.original._id)}
+                >
+                  <CalendarPlus />
+                  Schedule
+                </DropdownMenuItem>
+                {row.original.schedulingInterviewId ? (
+                  <DropdownMenuItem
+                    onClick={() =>
+                      router.push(
+                        `/interviews/${interviewDetailSlug(row.original._id, row.original.schedulingInterviewId!)}`
+                      )
+                    }
+                  >
+                    <ListOrdered />
+                    Queue
+                  </DropdownMenuItem>
+                ) : null}
+
+                <DropdownMenuSeparator />
+
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>Status</DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className="w-44">
+                    <DropdownMenuRadioGroup
+                      value={row.original.status}
+                      onValueChange={(status) =>
+                        void handleChangeStatus(row.original._id, status)
+                      }
                     >
                       {APPLICATION_STATUSES.map((s) => (
-                        <option key={s} value={s}>
+                        <DropdownMenuRadioItem key={s} value={s}>
                           {APPLICATION_STATUS_LABELS[s]}
-                        </option>
+                        </DropdownMenuRadioItem>
                       ))}
-                    </select>
-                  ) : (
-                    <span
-                      className={[
-                        "rounded px-2 py-0.5 text-xs font-medium",
-                        applicationStatusBadgeClass(app.status),
-                      ].join(" ")}
-                    >
-                      {APPLICATION_STATUS_LABELS[
-                        app.status as keyof typeof APPLICATION_STATUS_LABELS
-                      ] ?? app.status}
-                    </span>
-                  )}
-                </td>
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+
                 {isAdmin ? (
-                  <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                    <ApplicationBotToggle
-                      bot={app.bot}
-                      onToggle={(bot) => handleToggleBot(app._id, bot)}
-                      size="sm"
-                    />
-                  </td>
+                  <DropdownMenuCheckboxItem
+                    checked={row.original.bot}
+                    closeOnClick={false}
+                    onCheckedChange={(checked) =>
+                      void handleToggleBot(row.original._id, checked === true)
+                    }
+                  >
+                    Bot
+                  </DropdownMenuCheckboxItem>
                 ) : null}
-                <td className="px-4 py-3">
-                  <ApplicationCreatedUpdated
-                    createdAt={app.createdAt}
-                    updatedAt={app.updatedAt}
-                  />
-                </td>
-                <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                  <div className="flex flex-wrap gap-1">
-                    <button
-                      type="button"
-                      onClick={(e) => handleScheduleInterview(app._id, e)}
-                      disabled={Boolean(app.schedulingInterviewId)}
-                      className="rounded bg-amber-100 px-2 py-1 text-sm text-amber-900 hover:bg-amber-200 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-amber-900/30 dark:text-amber-200 dark:hover:bg-amber-900/50"
-                    >
-                      Schedule
-                    </button>
-                    {app.schedulingInterviewId ? (
-                      <Link
-                        href={`/interviews/${interviewDetailSlug(app._id, app.schedulingInterviewId)}`}
-                        className="rounded border border-zinc-300 px-2 py-1 text-sm text-zinc-700 hover:bg-zinc-50 dark:border-zinc-600 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        Queue
-                      </Link>
-                    ) : null}
-                    <button
-                      type="button"
-                      onClick={(e) => handleDelete(app._id, e)}
-                      className="rounded bg-red-100 px-2 py-1 text-sm text-red-700 hover:bg-red-200 dark:bg-red-900/30 dark:text-red-400 dark:hover:bg-red-900/50"
-                    >
-                      Delete
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {!loading && total === 0 && !hasListFilters && (
-          <p className="p-8 text-center text-zinc-500">No applications yet.</p>
-        )}
-        {!loading && total === 0 && hasListFilters && (
-          <p className="p-8 text-center text-zinc-500">No applications match your filters.</p>
-        )}
+
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  variant="destructive"
+                  onClick={() => handleDelete(row.original._id)}
+                >
+                  <Trash2 />
+                  Delete
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        ),
+      }
+    );
+
+    return cols;
+  }, [isAdmin, profileMap, profileDetailLinks, profileColors, profileOptions, statusOptions, botOptions, router]);
+
+  const onPaginationChange = useCallback(
+    (updater: Updater<PaginationState>) => {
+      const current = { pageIndex: page - 1, pageSize };
+      const next = typeof updater === "function" ? updater(current) : updater;
+      if (next.pageSize !== pageSize) {
+        setPageSize(next.pageSize);
+        setPage(1);
+      } else if (next.pageIndex !== page - 1) {
+        setPage(next.pageIndex + 1);
+      }
+    },
+    [page, pageSize]
+  );
+
+  const table = useReactTable({
+    data: applications,
+    columns,
+    pageCount: Math.ceil(total / pageSize) || 1,
+    state: {
+      pagination: { pageIndex: page - 1, pageSize },
+      rowSelection,
+      columnFilters,
+      columnVisibility,
+    },
+    onPaginationChange,
+    onRowSelectionChange: setRowSelection,
+    onColumnFiltersChange,
+    onColumnVisibilityChange: setColumnVisibility,
+    getCoreRowModel: getCoreRowModel(),
+    getRowId: (row) => row._id,
+    manualPagination: true,
+    manualFiltering: true,
+    enableRowSelection: true,
+  });
+
+  const showTable = !initialFetchDone || total > 0 || hasListFilters || loading;
+
+  return (
+    <div className="mx-auto flex max-h-[calc(100dvh-3.5rem)] max-w-7xl flex-col overflow-hidden px-4 py-4">
+      <div className="mb-4 flex shrink-0 flex-wrap items-center justify-end gap-3">
+        <Button render={<Link href="/applications/new" />}>Create application manually</Button>
       </div>
 
-      {total > 0 && (
-        <div className="mt-4 flex items-center justify-between gap-4 flex-wrap">
-          <div className="flex items-center gap-3">
-            <span className="text-sm text-zinc-600 dark:text-zinc-400">
-              Rows per page
-            </span>
-            <select
-              value={pageSize}
-              onChange={(e) => {
-                setPageSize(Number(e.target.value));
-                setPage(1);
-              }}
-              className="rounded border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
-            >
-              {PAGE_SIZES.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
-            <span className="text-sm text-zinc-600 dark:text-zinc-400">
-              {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)} of {total}
-            </span>
+      {showTable ? (
+        <DataTable
+          table={table}
+          fillHeight
+          loading={loading && applications.length === 0}
+          pageSizeOptions={PAGE_SIZES}
+          emptyMessage={
+            hasListFilters
+              ? "No applications match your filters."
+              : "No applications yet."
+          }
+          actionBar={
+            <ApplicationsTableActionBar
+              table={table}
+              onDelete={handleBatchDelete}
+              deleting={batchDeleting}
+            />
+          }
+        >
+          <div className="flex flex-col gap-2 p-1 pb-0 sm:flex-row sm:items-center">
+            <Input
+              type="search"
+              placeholder="Company, title, or link…"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="h-8 max-w-sm"
+            />
+            <DataTableToolbar table={table} className="flex-1 p-0" />
           </div>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={page <= 1}
-              className="rounded border border-zinc-300 bg-white px-3 py-1.5 text-sm disabled:opacity-50 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100 disabled:dark:opacity-50"
-            >
-              Previous
-            </button>
-            <span className="px-3 py-1.5 text-sm text-zinc-600 dark:text-zinc-400">
-              Page {page} of {totalPages}
-            </span>
-            <button
-              type="button"
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              disabled={page >= totalPages}
-              className="rounded border border-zinc-300 bg-white px-3 py-1.5 text-sm disabled:opacity-50 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100 disabled:dark:opacity-50"
-            >
-              Next
-            </button>
-          </div>
-        </div>
+        </DataTable>
+      ) : (
+        <Card className="overflow-hidden py-0">
+          <p className="p-8 text-center text-muted-foreground">No applications yet.</p>
+        </Card>
       )}
     </div>
   );
@@ -614,7 +825,7 @@ export default function ApplicationsPage() {
     <Suspense
       fallback={
         <div className="mx-auto max-w-6xl px-4 py-8">
-          <p className="text-zinc-500">Loading...</p>
+          <p className="text-muted-foreground">Loading...</p>
         </div>
       }
     >

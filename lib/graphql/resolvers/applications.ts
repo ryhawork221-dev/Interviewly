@@ -57,8 +57,12 @@ export const applicationQueryResolvers = {
         pageSize?: number;
         search?: string;
         profileId?: string;
+        profileIds?: string[];
         status?: string;
+        statuses?: string[];
         bot?: boolean;
+        createdFrom?: string;
+        createdTo?: string;
         sortBy?: string;
         sortOrder?: string;
       },
@@ -68,7 +72,19 @@ export const applicationQueryResolvers = {
       const pageSize = Math.min(100, Math.max(1, args.pageSize ?? 10));
       const searchQuery = (args.search ?? "").trim();
       const profileIdParam = (args.profileId ?? "").trim();
-      const statusParam = normalizeStatus((args.status ?? "").trim());
+      const profileIdList = [
+        ...(args.profileIds ?? []).map((id) => id.trim()).filter(Boolean),
+        ...(profileIdParam ? [profileIdParam] : []),
+      ].filter((id, index, all) => ObjectId.isValid(id) && all.indexOf(id) === index);
+      const statusList = [
+        ...(args.statuses ?? [])
+          .map((s) => normalizeStatus(s.trim()))
+          .filter((s): s is ApplicationStatus => s !== null),
+        ...((() => {
+          const single = normalizeStatus((args.status ?? "").trim());
+          return single ? [single] : [];
+        })()),
+      ].filter((s, index, all) => all.indexOf(s) === index);
       const sortBy = (args.sortBy ?? "updatedAt").trim() === "createdAt" ? "createdAt" : "updatedAt";
       const sortOrder = (args.sortOrder ?? "desc").trim().toLowerCase() === "asc" ? 1 : -1;
 
@@ -77,15 +93,19 @@ export const applicationQueryResolvers = {
 
       if (!ctx.isAdmin) {
         if (!profileIds.length) return { applications: [], total: 0 };
-        if (profileIdParam && ObjectId.isValid(profileIdParam)) {
-          const pid = new ObjectId(profileIdParam);
-          if (!profileIds.some((id) => id.equals(pid))) return { applications: [], total: 0 };
-          parts.push({ associatedProfile: pid });
+        if (profileIdList.length > 0) {
+          const allowed = profileIdList
+            .map((id) => new ObjectId(id))
+            .filter((pid) => profileIds.some((id) => id.equals(pid)));
+          if (!allowed.length) return { applications: [], total: 0 };
+          parts.push({ associatedProfile: { $in: allowed } });
         } else {
           parts.push({ associatedProfile: { $in: profileIds } });
         }
-      } else if (profileIdParam && ObjectId.isValid(profileIdParam)) {
-        parts.push({ associatedProfile: new ObjectId(profileIdParam) });
+      } else if (profileIdList.length > 0) {
+        parts.push({
+          associatedProfile: { $in: profileIdList.map((id) => new ObjectId(id)) },
+        });
       }
 
       if (searchQuery) {
@@ -99,8 +119,10 @@ export const applicationQueryResolvers = {
         });
       }
 
-      if (statusParam) {
-        parts.push({ status: statusParam });
+      if (statusList.length === 1) {
+        parts.push({ status: statusList[0] });
+      } else if (statusList.length > 1) {
+        parts.push({ status: { $in: statusList } });
       }
 
       if (ctx.isAdmin) {
@@ -109,6 +131,21 @@ export const applicationQueryResolvers = {
         } else if (args.bot === false) {
           parts.push({ bot: { $ne: true } });
         }
+      }
+
+      const createdFrom = args.createdFrom ? new Date(args.createdFrom) : null;
+      const createdTo = args.createdTo ? new Date(args.createdTo) : null;
+      const createdAtFilter: Record<string, Date> = {};
+      if (createdFrom && !Number.isNaN(createdFrom.getTime())) {
+        createdAtFilter.$gte = createdFrom;
+      }
+      if (createdTo && !Number.isNaN(createdTo.getTime())) {
+        const end = new Date(createdTo);
+        end.setHours(23, 59, 59, 999);
+        createdAtFilter.$lte = end;
+      }
+      if (Object.keys(createdAtFilter).length > 0) {
+        parts.push({ createdAt: createdAtFilter });
       }
 
       const filter: Record<string, unknown> =

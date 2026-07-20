@@ -5,6 +5,12 @@ import { format } from "date-fns";
 import { ApplicationBotToggle } from "@/components/ApplicationBotToggle";
 import { JobTitleLink } from "@/components/JobTitleLink";
 import { ProfileNameLink } from "@/components/ProfileNameLink";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Separator } from "@/components/ui/separator";
+import { cn } from "@/lib/utils";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
 import { interviewScheduledAtMs } from "@/lib/interviewScheduledAt";
 import {
@@ -20,6 +26,8 @@ interface ApplicationDetailsSidebarProps {
   profileMap: Record<string, string>;
   /** Profile id → detail URL for linked profile name */
   profileDetailLinks?: Record<string, string>;
+  /** Profile id → `#RRGGBB` accent color */
+  profileColors?: Record<string, string>;
   interviews: ApplicationInterviewListRow[];
   onStartNewInterview: () => void;
   onDeleteApplication: () => void;
@@ -38,6 +46,7 @@ export function ApplicationDetailsSidebar({
   applicationId,
   profileMap,
   profileDetailLinks,
+  profileColors,
   interviews,
   onStartNewInterview,
   onDeleteApplication,
@@ -61,154 +70,148 @@ export function ApplicationDetailsSidebar({
   });
 
   return (
-    <div className="rounded-lg border border-zinc-200 bg-white p-4 shadow dark:border-zinc-800 dark:bg-zinc-900">
-      <h2 className="mb-3 text-lg font-semibold text-zinc-900 dark:text-zinc-100">Application details</h2>
-      <dl className="space-y-2 text-sm">
-        <div>
-          <dt className="text-zinc-500 dark:text-zinc-400">Company</dt>
-          <dd className="font-medium text-zinc-900 dark:text-zinc-100">
-            {application.associatedJob?.company ?? "—"}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-zinc-500 dark:text-zinc-400">Job title</dt>
-          <dd className="font-medium">
-            <JobTitleLink
-              title={application.associatedJob?.title}
-              link={application.associatedJob?.link}
-              className="text-zinc-900 dark:text-zinc-100"
-              linkClassName="text-blue-600 hover:underline dark:text-blue-400"
-            />
-          </dd>
-        </div>
-        <div>
-          <dt className="text-zinc-500 dark:text-zinc-400">Profile</dt>
-          <dd className="font-medium text-zinc-900 dark:text-zinc-100">
-            <ProfileNameLink
-              profileId={application.associatedProfile}
-              label={profileMap[application.associatedProfile] ?? application.associatedProfile}
-              detailLink={profileDetailLinks?.[application.associatedProfile]}
-              className="font-medium text-zinc-900 dark:text-zinc-100"
-            />
-          </dd>
-        </div>
-        <div>
-          <dt className="text-zinc-500 dark:text-zinc-400">Status</dt>
-          <dd className="mt-1">
-            {onChangeStatus ? (
-              <select
-                value={application.status}
-                onChange={(e) => onChangeStatus(e.target.value)}
-                className="w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
-              >
-                {APPLICATION_STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {APPLICATION_STATUS_LABELS[s]}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <span className="font-medium text-zinc-900 dark:text-zinc-100">
-                {APPLICATION_STATUS_LABELS[
-                  application.status as keyof typeof APPLICATION_STATUS_LABELS
-                ] ?? application.status}
-              </span>
-            )}
-          </dd>
-        </div>
-        {isAdmin ? (
+    <Card>
+      <CardHeader>
+        <CardTitle>Application details</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <dl className="space-y-2 text-sm">
           <div>
-            <dt className="text-zinc-500 dark:text-zinc-400">Bot</dt>
-            <dd className="mt-1">
-              <ApplicationBotToggle
-                bot={application.bot}
-                onToggle={onToggleBot}
+            <dt className="text-muted-foreground">Company</dt>
+            <dd className="font-medium text-foreground">
+              {application.associatedJob?.company ?? "—"}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">Job title</dt>
+            <dd className="font-medium">
+              <JobTitleLink
+                title={application.associatedJob?.title}
+                link={application.associatedJob?.link}
+                className="text-foreground"
               />
             </dd>
           </div>
-        ) : null}
-        <div>
-          <dt className="text-zinc-500 dark:text-zinc-400">Created</dt>
-          <dd className="text-zinc-700 dark:text-zinc-300">
-            {application.createdAt
-              ? format(new Date(application.createdAt), "MM/dd/yyyy HH:mm:ss")
-              : "—"}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-zinc-500 dark:text-zinc-400">Updated</dt>
-          <dd className="text-zinc-700 dark:text-zinc-300">
-            {application.updatedAt
-              ? format(new Date(application.updatedAt), "MM/dd/yyyy HH:mm:ss")
-              : "—"}
-          </dd>
-        </div>
-      </dl>
-      <div className="mt-4 border-t border-zinc-200 pt-4 text-sm dark:border-zinc-700">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <h3 className="font-medium text-zinc-900 dark:text-zinc-100">Interviews</h3>
-          <button
-            type="button"
-            onClick={() => onStartNewInterview()}
-            className="rounded bg-amber-100 px-2 py-1 text-xs font-medium text-amber-900 hover:bg-amber-200 dark:bg-amber-900/30 dark:text-amber-200 dark:hover:bg-amber-900/50"
-          >
-            New / schedule
-          </button>
-        </div>
-        <p className="mb-2 text-xs text-zinc-500 dark:text-zinc-400">
-          Each interview has its own workflow and round. Open one to set date, time, and interviewer.
-        </p>
-        {interviews.length === 0 ? (
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">No interview rows yet.</p>
-        ) : (
-          <ul className="space-y-2">
-            {interviewsSorted.map((iv) => {
-              const href = `/interviews/${interviewDetailSlug(application._id, iv._id)}`;
-              const active = highlightInterviewId && iv._id === highlightInterviewId;
-              return (
-                <li key={iv._id}>
-                  <Link
-                    href={href}
-                    className={[
-                      "block rounded-md border px-2 py-2 text-xs transition-colors",
-                      active
-                        ? "border-blue-400 bg-blue-50 font-medium text-blue-900 dark:border-blue-600 dark:bg-blue-950/50 dark:text-blue-100"
-                        : iv.status === "rescheduled" || iv.status === "canceled"
-                          ? "border-zinc-200 bg-zinc-100/80 text-zinc-500 dark:border-zinc-700 dark:bg-zinc-900/50 dark:text-zinc-400"
-                          : "border-zinc-200 bg-zinc-50 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800/80 dark:hover:bg-zinc-800",
-                    ].join(" ")}
-                  >
-                    <span className="font-medium text-zinc-800 dark:text-zinc-200">
-                      {INTERVIEW_WORKFLOW_LABELS[iv.status] ?? iv.status}
-                    </span>
-                    {iv.interview?.date ? (
-                      <span className="ml-2 text-zinc-600 dark:text-zinc-400">
-                        {iv.interview.date}
-                        {iv.interview.time ? ` · ${iv.interview.time}` : ""}
+          <div>
+            <dt className="text-muted-foreground">Profile</dt>
+            <dd className="font-medium text-foreground">
+              <ProfileNameLink
+                profileId={application.associatedProfile}
+                label={profileMap[application.associatedProfile] ?? application.associatedProfile}
+                detailLink={profileDetailLinks?.[application.associatedProfile]}
+                color={profileColors?.[application.associatedProfile]}
+                className="font-medium text-foreground"
+              />
+            </dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">Status</dt>
+            <dd className="mt-1">
+              {onChangeStatus ? (
+                <NativeSelect
+                  className="w-full"
+                  value={application.status}
+                  onChange={(e) => onChangeStatus(e.target.value)}
+                >
+                  {APPLICATION_STATUSES.map((s) => (
+                    <NativeSelectOption key={s} value={s}>
+                      {APPLICATION_STATUS_LABELS[s]}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              ) : (
+                <span className="font-medium text-foreground">
+                  {APPLICATION_STATUS_LABELS[
+                    application.status as keyof typeof APPLICATION_STATUS_LABELS
+                  ] ?? application.status}
+                </span>
+              )}
+            </dd>
+          </div>
+          {isAdmin ? (
+            <div>
+              <dt className="text-muted-foreground">Bot</dt>
+              <dd className="mt-1">
+                <ApplicationBotToggle bot={application.bot} onToggle={onToggleBot} />
+              </dd>
+            </div>
+          ) : null}
+          <div>
+            <dt className="text-muted-foreground">Created</dt>
+            <dd className="text-muted-foreground">
+              {application.createdAt
+                ? format(new Date(application.createdAt), "MM/dd/yyyy HH:mm:ss")
+                : "—"}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">Updated</dt>
+            <dd className="text-muted-foreground">
+              {application.updatedAt
+                ? format(new Date(application.updatedAt), "MM/dd/yyyy HH:mm:ss")
+                : "—"}
+            </dd>
+          </div>
+        </dl>
+
+        <Separator />
+
+        <div className="text-sm">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <Label className="text-base font-medium text-foreground">Interviews</Label>
+            <Button type="button" size="xs" variant="secondary" onClick={() => onStartNewInterview()}>
+              New / schedule
+            </Button>
+          </div>
+          <p className="mb-2 text-xs text-muted-foreground">
+            Each interview has its own workflow and round. Open one to set date, time, and interviewer.
+          </p>
+          {interviews.length === 0 ? (
+            <p className="text-xs text-muted-foreground">No interview rows yet.</p>
+          ) : (
+            <ul className="space-y-2">
+              {interviewsSorted.map((iv) => {
+                const href = `/interviews/${interviewDetailSlug(application._id, iv._id)}`;
+                const active = highlightInterviewId && iv._id === highlightInterviewId;
+                return (
+                  <li key={iv._id}>
+                    <Link
+                      href={href}
+                      className={cn(
+                        "block rounded-md border px-2 py-2 text-xs transition-colors",
+                        active
+                          ? "border-primary/50 bg-primary/10 font-medium text-primary"
+                          : iv.status === "rescheduled" || iv.status === "canceled"
+                            ? "border-border bg-muted/50 text-muted-foreground"
+                            : "border-border bg-muted/30 hover:bg-muted/60"
+                      )}
+                    >
+                      <span className="font-medium text-foreground">
+                        {INTERVIEW_WORKFLOW_LABELS[iv.status] ?? iv.status}
                       </span>
-                    ) : null}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
-      <div className="mt-4 flex gap-2">
-        <Link
-          href={`/applications/${applicationId}/edit`}
-          className="flex-1 rounded bg-zinc-200 py-2 text-center text-sm font-medium text-zinc-800 hover:bg-zinc-300 dark:bg-zinc-700 dark:text-zinc-100 dark:hover:bg-zinc-600"
-        >
-          Edit
-        </Link>
-        <button
-          type="button"
-          onClick={onDeleteApplication}
-          className="flex-1 rounded bg-red-100 py-2 text-sm font-medium text-red-700 hover:bg-red-200 dark:bg-red-900/30 dark:text-red-400 dark:hover:bg-red-900/50"
-        >
-          Delete application
-        </button>
-      </div>
-    </div>
+                      {iv.interview?.date ? (
+                        <span className="ml-2 text-muted-foreground">
+                          {iv.interview.date}
+                          {iv.interview.time ? ` · ${iv.interview.time}` : ""}
+                        </span>
+                      ) : null}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+
+        <div className="flex gap-2">
+          <Button variant="secondary" className="flex-1" render={<Link href={`/applications/${applicationId}/edit`} />}>
+            Edit
+          </Button>
+          <Button type="button" variant="destructive" className="flex-1" onClick={onDeleteApplication}>
+            Delete application
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
   );
 }

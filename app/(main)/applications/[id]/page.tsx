@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
+import { Button } from "@/components/ui/button";
 import { ApplicationDetailsSidebar } from "@/components/ApplicationDetailsSidebar";
 import {
   ApplicationTabbedPanels,
@@ -28,6 +29,7 @@ interface Profile {
   _id: string;
   detailLink?: string;
   profileName: string;
+  color?: string;
 }
 
 export default function ApplicationDetailPage() {
@@ -89,6 +91,9 @@ export default function ApplicationDetailPage() {
   const profileDetailLinks = Object.fromEntries(
     profiles.map((p) => [p._id, p.detailLink ?? ""])
   );
+  const profileColors = Object.fromEntries(
+    profiles.map((p) => [p._id, p.color ?? ""])
+  );
 
   const handleChangeStatus = async (status: string) => {
     const prev = application;
@@ -123,7 +128,7 @@ export default function ApplicationDetailPage() {
   if (loading || !application) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-8">
-        <p className="text-zinc-500">{loading ? "Loading..." : "Application not found."}</p>
+        <p className="text-muted-foreground">{loading ? "Loading..." : "Application not found."}</p>
       </div>
     );
   }
@@ -131,9 +136,9 @@ export default function ApplicationDetailPage() {
   return (
     <div className="mx-auto max-w-7xl px-4 py-8">
       <div className="mb-4 flex items-center gap-2">
-        <Link href="/applications" className="text-sm text-zinc-600 hover:underline dark:text-zinc-400">
+        <Button variant="link" size="sm" className="h-auto p-0" render={<Link href="/applications" />}>
           ← Applications
-        </Link>
+        </Button>
       </div>
       <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
         <ApplicationDetailsSidebar
@@ -141,6 +146,7 @@ export default function ApplicationDetailPage() {
           applicationId={id}
           profileMap={profileMap}
           profileDetailLinks={profileDetailLinks}
+          profileColors={profileColors}
           interviews={interviews}
           onStartNewInterview={startNewInterview}
           onDeleteApplication={handleDelete}

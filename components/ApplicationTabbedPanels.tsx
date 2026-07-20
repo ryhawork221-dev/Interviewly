@@ -2,6 +2,14 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ResumePreview } from "@/components/ResumePreview";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { downloadResumeAsDocx } from "@/lib/docx";
 import { resumeDataToPlainText } from "@/lib/resumePlainText";
 import { downloadTextFile, sanitizeFilenamePart } from "@/lib/downloadTextFile";
@@ -162,134 +170,117 @@ export function ApplicationTabbedPanels({
   };
 
   return (
-    <div className="rounded-lg border border-zinc-200 bg-white shadow dark:border-zinc-800 dark:bg-zinc-900">
-      <div className="flex flex-wrap border-b border-zinc-200 dark:border-zinc-700">
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => onActiveTabChange(tab.id)}
-            className={`px-4 py-3 text-sm font-medium ${
-              activeTab === tab.id
-                ? "border-b-2 border-zinc-900 text-zinc-900 dark:border-zinc-100 dark:text-zinc-100"
-                : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-      <div className="p-4">
-        {downloadError && <p className="mb-2 text-sm text-red-600 dark:text-red-400">{downloadError}</p>}
-        {activeTab === "resume" && (
-          <>
+    <Card className="py-0">
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => onActiveTabChange(value as ApplicationContentTab)}
+        className="gap-0"
+      >
+        <div className="border-b border-border px-2 pt-2">
+          <TabsList variant="line" className="h-auto w-full justify-start rounded-none bg-transparent p-0">
+            {tabs.map((tab) => (
+              <TabsTrigger key={tab.id} value={tab.id} className="px-4 py-3">
+                {tab.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </div>
+        <CardContent className="p-4">
+          {downloadError ? (
+            <Alert variant="destructive" className="mb-2">
+              <AlertDescription>{downloadError}</AlertDescription>
+            </Alert>
+          ) : null}
+          <TabsContent value="resume" className="mt-0">
             <div className="mb-4 flex flex-wrap items-center gap-2">
-              <label className="text-sm font-medium text-zinc-700 dark:text-zinc-300">Template:</label>
-              <select
+              <Label className="text-sm">Template:</Label>
+              <NativeSelect
+                size="sm"
+                className="min-w-40"
                 value={selectedTemplateId}
                 onChange={(e) => onTemplateIdChange(e.target.value)}
-                className="rounded border border-zinc-300 px-2 py-1.5 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
               >
                 {templates.map((t) => (
-                  <option key={t._id} value={t._id}>
+                  <NativeSelectOption key={t._id} value={t._id}>
                     {t.name}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
-              <button
-                type="button"
-                onClick={handleDownloadResumePdf}
-                className="rounded bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
-              >
+              </NativeSelect>
+              <Button type="button" size="sm" onClick={handleDownloadResumePdf}>
                 Download PDF
-              </button>
-              <button
-                type="button"
-                onClick={handleDownloadResumeDocx}
-                className="rounded border border-zinc-300 px-3 py-1.5 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-600 dark:hover:bg-zinc-800"
-              >
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={handleDownloadResumeDocx}>
                 Download DOCX
-              </button>
-              <button
-                type="button"
-                onClick={handleDownloadResumeTxt}
-                className="rounded border border-zinc-300 px-3 py-1.5 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-600 dark:hover:bg-zinc-800"
-              >
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={handleDownloadResumeTxt}>
                 Download TXT
-              </button>
+              </Button>
             </div>
-            <div className="h-[600px] min-h-[400px] overflow-auto rounded border border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800">
+            <ScrollArea className="h-150 min-h-100 rounded-lg border border-border bg-muted/40">
               {selectedTemplate ? (
                 <ResumePreview
                   template={selectedTemplate.template}
                   resume={resumeData}
                   iframeId={`resume-preview-iframe-${applicationId}`}
-                  className="min-h-[600px] w-full"
+                  className="min-h-150 w-full"
                 />
               ) : (
-                <p className="p-4 text-zinc-500">No template selected.</p>
+                <p className="p-4 text-muted-foreground">No template selected.</p>
               )}
-            </div>
-          </>
-        )}
-        {activeTab === "jd" && (
-          <>
+            </ScrollArea>
+          </TabsContent>
+          <TabsContent value="jd" className="mt-0">
             <div className="mb-2">
-              <button
-                type="button"
-                onClick={handleDownloadJdTxt}
-                className="rounded bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
-              >
+              <Button type="button" size="sm" onClick={handleDownloadJdTxt}>
                 Download JD as TXT
-              </button>
+              </Button>
             </div>
-            <div className="max-h-[70vh] overflow-auto whitespace-pre-wrap rounded border border-zinc-200 bg-zinc-50 p-4 font-sans text-sm dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100">
-              {jobDescriptionPlainText || "No job description saved."}
-            </div>
-          </>
-        )}
-        {activeTab === "questions" && hasQuestions && (
-          <div className="max-h-[70vh] space-y-4 overflow-auto">
-            {(application.questions ?? []).map((item, index) => (
-              <div
-                key={`${item.question}-${index}`}
-                className="rounded border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-800"
-              >
-                <div className="mb-2 flex flex-wrap items-center gap-2">
-                  <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">{item.question}</p>
-                  <span className="rounded bg-zinc-200 px-2 py-0.5 text-xs text-zinc-700 dark:bg-zinc-700 dark:text-zinc-300">
-                    {item.type}
-                  </span>
-                  {item.required && (
-                    <span className="rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
-                      Required
-                    </span>
-                  )}
+            <ScrollArea className="max-h-[70vh] rounded-lg border border-border bg-muted/40 p-4">
+              <p className="whitespace-pre-wrap font-sans text-sm text-foreground">
+                {jobDescriptionPlainText || "No job description saved."}
+              </p>
+            </ScrollArea>
+          </TabsContent>
+          <TabsContent value="questions" className="mt-0">
+            {hasQuestions ? (
+              <ScrollArea className="max-h-[70vh]">
+                <div className="space-y-4">
+                  {(application.questions ?? []).map((item, index) => (
+                    <Card key={`${item.question}-${index}`} size="sm" className="bg-muted/40">
+                      <CardContent className="space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-medium text-foreground">{item.question}</p>
+                          <Badge variant="secondary">{item.type}</Badge>
+                          {item.required ? <Badge variant="outline">Required</Badge> : null}
+                        </div>
+                        <p className="whitespace-pre-wrap text-sm text-muted-foreground">
+                          {formatAnswer(item.answer) || "—"}
+                        </p>
+                      </CardContent>
+                    </Card>
+                  ))}
                 </div>
-                <p className="whitespace-pre-wrap text-sm text-zinc-700 dark:text-zinc-300">
-                  {formatAnswer(item.answer) || "—"}
-                </p>
-              </div>
-            ))}
-          </div>
-        )}
-        {activeTab === "coverLetter" && hasCoverLetter && (
-          <>
-            <div className="mb-2">
-              <button
-                type="button"
-                onClick={handleDownloadCoverLetterTxt}
-                className="rounded bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
-              >
-                Download as TXT
-              </button>
-            </div>
-            <div className="max-h-[70vh] overflow-auto whitespace-pre-wrap rounded border border-zinc-200 bg-zinc-50 p-4 font-sans text-sm dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100">
-              {application.coverLetter}
-            </div>
-          </>
-        )}
-      </div>
-    </div>
+              </ScrollArea>
+            ) : null}
+          </TabsContent>
+          <TabsContent value="coverLetter" className="mt-0">
+            {hasCoverLetter ? (
+              <>
+                <div className="mb-2">
+                  <Button type="button" size="sm" onClick={handleDownloadCoverLetterTxt}>
+                    Download as TXT
+                  </Button>
+                </div>
+                <ScrollArea className="max-h-[70vh] rounded-lg border border-border bg-muted/40 p-4">
+                  <p className="whitespace-pre-wrap font-sans text-sm text-foreground">
+                    {application.coverLetter}
+                  </p>
+                </ScrollArea>
+              </>
+            ) : null}
+          </TabsContent>
+        </CardContent>
+      </Tabs>
+    </Card>
   );
 }

@@ -1,6 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { loadBannedCompanies, setBannedCompanies } from "@/lib/graphql/api";
 
 export default function AdminBannedCompaniesPage() {
@@ -42,44 +46,38 @@ export default function AdminBannedCompaniesPage() {
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
-      <p className="text-sm text-zinc-600 dark:text-zinc-400">
+      <p className="text-sm text-muted-foreground">
         Stored in MongoDB. Duplicate checks in the extension skip these names (case-insensitive). Job link checks are
         unchanged.
       </p>
       {loading ? (
-        <p className="mt-6 text-sm text-zinc-500">Loading…</p>
+        <p className="mt-6 text-sm text-muted-foreground">Loading…</p>
       ) : (
         <>
-          <label htmlFor="banned-list" className="mt-6 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-            One company per line (or comma-separated)
-          </label>
-          <textarea
-            id="banned-list"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            rows={16}
-            className="mt-2 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 font-mono text-sm text-zinc-900 shadow-sm focus:border-red-400 focus:outline-none focus:ring-1 focus:ring-red-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-            placeholder={"Acme Corp\nContoso"}
-            spellCheck={false}
-          />
+          <div className="mt-6 grid gap-2">
+            <Label htmlFor="banned-list">One company per line (or comma-separated)</Label>
+            <Textarea
+              id="banned-list"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              rows={16}
+              className="font-mono"
+              placeholder={"Acme Corp\nContoso"}
+              spellCheck={false}
+            />
+          </div>
           <div className="mt-4 flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={saving}
-              className="rounded-md bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-50 dark:bg-red-600 dark:hover:bg-red-500"
-            >
+            <Button type="button" onClick={handleSave} disabled={saving}>
               {saving ? "Saving…" : "Save"}
-            </button>
-            {message && (
-              <span
-                className={
-                  message.type === "ok" ? "text-sm text-emerald-600 dark:text-emerald-400" : "text-sm text-red-600"
-                }
+            </Button>
+            {message ? (
+              <Alert
+                variant={message.type === "err" ? "destructive" : "default"}
+                className="inline-flex w-auto py-1.5"
               >
-                {message.text}
-              </span>
-            )}
+                <AlertDescription>{message.text}</AlertDescription>
+              </Alert>
+            ) : null}
           </div>
         </>
       )}

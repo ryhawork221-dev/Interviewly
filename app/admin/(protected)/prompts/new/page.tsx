@@ -4,6 +4,10 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { CodeEditor } from "@/components/CodeEditor";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { createPrompt } from "@/lib/graphql/api";
 
 export default function NewPromptPage() {
@@ -27,41 +31,37 @@ export default function NewPromptPage() {
   };
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8">
+    <div className="mx-auto max-w-6xl px-4 py-8">
       <div className="mb-4 flex items-center gap-2">
-        <Link
-          href="/admin/prompts"
-          className="text-sm text-zinc-600 hover:underline dark:text-zinc-400"
+        <Button
+          variant="link"
+          className="h-auto p-0 text-muted-foreground"
+          render={<Link href="/admin/prompts" />}
         >
           ← Prompts
-        </Link>
+        </Button>
       </div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-            Name
-          </label>
-          <input
+        <div className="grid gap-2">
+          <Label htmlFor="prompt-name">Name</Label>
+          <Input
+            id="prompt-name"
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="rounded border border-zinc-300 px-3 py-2 text-zinc-900 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
           />
         </div>
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving}
-          className="rounded bg-zinc-900 px-4 py-1.5 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
-        >
+        <Button type="button" onClick={handleSave} disabled={saving}>
           {saving ? "Creating..." : "Save"}
-        </button>
+        </Button>
       </div>
-      {error && <p className="mb-2 text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {error ? (
+        <Alert variant="destructive" className="mb-2">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
       <div className="mb-2">
-        <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-          Prompt content
-        </label>
+        <Label>Prompt content</Label>
       </div>
       <CodeEditor
         value={promptContent}

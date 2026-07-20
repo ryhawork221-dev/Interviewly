@@ -134,6 +134,7 @@ const PROFILE_DETAIL_FIELDS = `
   email
   link
   linkedin
+  color
 `;
 
 const PROFILE_FIELDS = `
@@ -152,6 +153,7 @@ export interface ProfileOption {
   _id: string;
   detailLink?: string;
   profileName: string;
+  color?: string;
 }
 
 const PROFILE_OPTIONS = gql`
@@ -162,6 +164,7 @@ const PROFILE_OPTIONS = gql`
         firstName
         lastName
         link
+        color
       }
     }
   }
@@ -172,13 +175,19 @@ export async function loadProfileOptions(): Promise<ProfileOption[]> {
   const data = await runQuery<{
     profiles: {
       _id: string;
-      detail?: { firstName?: string; lastName?: string; link?: string | null } | null;
+      detail?: {
+        firstName?: string;
+        lastName?: string;
+        link?: string | null;
+        color?: string | null;
+      } | null;
     }[];
   }>(PROFILE_OPTIONS, undefined, "cache-first");
   return data.profiles.map((p) => ({
     _id: p._id,
     detailLink: p.detail?.link?.trim() ?? "",
     profileName: [p.detail?.firstName, p.detail?.lastName].filter(Boolean).join(" ").trim(),
+    color: p.detail?.color?.trim() || undefined,
   }));
 }
 
@@ -777,9 +786,11 @@ export async function loadApplications(vars: {
   page?: number;
   pageSize?: number;
   search?: string;
-  profileId?: string;
-  status?: string;
+  profileIds?: string[];
+  statuses?: string[];
   bot?: boolean;
+  createdFrom?: string;
+  createdTo?: string;
   sortBy?: string;
   sortOrder?: string;
 }) {
@@ -791,9 +802,11 @@ export async function loadApplications(vars: {
         $page: Int
         $pageSize: Int
         $search: String
-        $profileId: ID
-        $status: ApplicationStatus
+        $profileIds: [ID!]
+        $statuses: [ApplicationStatus!]
         $bot: Boolean
+        $createdFrom: String
+        $createdTo: String
         $sortBy: String
         $sortOrder: String
       ) {
@@ -801,9 +814,11 @@ export async function loadApplications(vars: {
           page: $page
           pageSize: $pageSize
           search: $search
-          profileId: $profileId
-          status: $status
+          profileIds: $profileIds
+          statuses: $statuses
           bot: $bot
+          createdFrom: $createdFrom
+          createdTo: $createdTo
           sortBy: $sortBy
           sortOrder: $sortOrder
         ) {

@@ -4,6 +4,11 @@ import { useState, Suspense } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 function AuthForm() {
   const router = useRouter();
@@ -54,69 +59,73 @@ function AuthForm() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 px-4 dark:bg-zinc-950">
-      <div className="w-full max-w-sm rounded-xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-        <h1 className="mb-4 text-xl font-semibold text-zinc-900 dark:text-zinc-100">
-          {isLogin ? "Sign in" : "Create account"}
-        </h1>
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-          <div>
-            <label htmlFor="email" className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-              Email
-            </label>
-            <input
-              id="email"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              className="w-full rounded-md border border-zinc-300 px-3 py-2 text-zinc-900 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
-            />
-          </div>
-          <div>
-            <label htmlFor="password" className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-              Password
-            </label>
-            <input
-              id="password"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              className="w-full rounded-md border border-zinc-300 px-3 py-2 text-zinc-900 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
-            />
-          </div>
-          {error && (
-            <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
-          )}
-          <button
-            type="submit"
-            disabled={loading}
-            className="rounded-md bg-zinc-900 py-2 font-medium text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+    <div className="flex min-h-screen items-center justify-center bg-background px-4">
+      <Card className="w-full max-w-sm">
+        <CardHeader>
+          <CardTitle>{isLogin ? "Sign in" : "Create account"}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="email">Email</Label>
+              <Input
+                id="email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="password">Password</Label>
+              <Input
+                id="password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+            </div>
+            {error ? (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            ) : null}
+            <Button type="submit" disabled={loading} className="w-full">
+              {loading ? "..." : isLogin ? "Sign in" : "Register"}
+            </Button>
+          </form>
+          <Button
+            type="button"
+            variant="link"
+            className="mt-4 w-full"
+            onClick={() => {
+              setIsLogin(!isLogin);
+              setError("");
+            }}
           >
-            {loading ? "..." : isLogin ? "Sign in" : "Register"}
-          </button>
-        </form>
-        <button
-          type="button"
-          onClick={() => { setIsLogin(!isLogin); setError(""); }}
-          className="mt-4 w-full text-sm text-zinc-600 hover:underline dark:text-zinc-400"
-        >
-          {isLogin ? "Create an account" : "Already have an account? Sign in"}
-        </button>
-        <p className="mt-4 text-center">
-          <Link href="/" className="text-sm text-zinc-500 hover:underline dark:text-zinc-400">
-            Back to home
-          </Link>
-        </p>
-      </div>
+            {isLogin ? "Create an account" : "Already have an account? Sign in"}
+          </Button>
+          <p className="mt-4 text-center">
+            <Button variant="link" size="sm" render={<Link href="/" />}>
+              Back to home
+            </Button>
+          </p>
+        </CardContent>
+      </Card>
     </div>
   );
 }
 
 export default function AuthPage() {
   return (
-    <Suspense fallback={<div className="flex min-h-screen items-center justify-center">Loading...</div>}>
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center text-muted-foreground">
+          Loading...
+        </div>
+      }
+    >
       <AuthForm />
     </Suspense>
   );

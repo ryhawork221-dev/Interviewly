@@ -4,7 +4,13 @@ import { useEffect, useState, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ResumePreview } from "@/components/ResumePreview";
-import { JsonEditor } from "@/components/JsonEditor";
+import { CodeEditor } from "@/components/CodeEditor";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
 import { downloadResumeAsDocx } from "@/lib/docx";
 import type { ResumeTemplateData } from "@/types";
 import { createApplication, loadProfileOptions, loadTemplatesWithContent } from "@/lib/graphql/api";
@@ -190,171 +196,145 @@ export default function NewApplicationPage() {
   return (
     <div className="flex h-[calc(100vh-3.5rem)] w-full max-w-full overflow-hidden">
       {/* Left section: form and fields */}
-      <section className="flex min-w-0 flex-1 flex-col overflow-y-auto border-r border-zinc-200 bg-zinc-50/50 px-4 py-6 dark:border-zinc-700 dark:bg-zinc-900/50">
+      <section className="flex min-w-0 flex-1 flex-col overflow-y-auto border-r border-border bg-muted/30 px-4 py-6">
         <div className="mb-4">
-          <Link
-            href="/applications"
-            className="text-sm text-zinc-600 hover:underline dark:text-zinc-400"
-          >
+          <Button variant="link" size="sm" className="h-auto p-0" render={<Link href="/applications" />}>
             ← Applications
-          </Link>
+          </Button>
         </div>
 
         <form onSubmit={handleCreateSubmit} className="flex flex-col gap-4">
           <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-                Company *
-              </label>
-              <input
+            <div className="space-y-2">
+              <Label htmlFor="company">Company *</Label>
+              <Input
+                id="company"
                 type="text"
                 value={company}
                 onChange={(e) => setCompany(e.target.value)}
-                className="w-full rounded-md border border-zinc-300 px-3 py-2 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
               />
             </div>
-            <div>
-              <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-                Title *
-              </label>
-              <input
+            <div className="space-y-2">
+              <Label htmlFor="title">Title *</Label>
+              <Input
+                id="title"
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                className="w-full rounded-md border border-zinc-300 px-3 py-2 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
               />
             </div>
           </div>
-          <div>
-            <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-              Job Description (JD)
-            </label>
-            <textarea
+          <div className="space-y-2">
+            <Label htmlFor="jd">Job Description (JD)</Label>
+            <Textarea
+              id="jd"
               value={jd}
               onChange={(e) => setJd(e.target.value)}
               rows={2}
-              className="w-full rounded-md border border-zinc-300 px-3 py-2 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
             />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-                Link
-              </label>
-              <input
+            <div className="space-y-2">
+              <Label htmlFor="link">Link</Label>
+              <Input
+                id="link"
                 type="url"
                 value={link}
                 onChange={(e) => setLink(e.target.value)}
-                className="w-full rounded-md border border-zinc-300 px-3 py-2 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
               />
             </div>
-            <div>
-              <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-                Profile *
-              </label>
-              <select
-                value={profileId}
+            <div className="space-y-2">
+              <Label htmlFor="profile">Profile *</Label>
+              <NativeSelect
+                id="profile"
+                className="w-full"
+                value={profileId || ""}
                 onChange={(e) => setProfileId(e.target.value)}
-                className="w-full rounded-md border border-zinc-300 px-3 py-2 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
               >
-                <option value="">Select profile</option>
+                <NativeSelectOption value="" disabled={profileId !== ""}>
+                  Select profile
+                </NativeSelectOption>
                 {profiles.map((p) => (
-                  <option key={p._id} value={p._id}>
+                  <NativeSelectOption key={p._id} value={p._id}>
                     {p.profileName || p._id}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
             </div>
           </div>
-          <div>
-            <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-              About company
-            </label>
-            <textarea
+          <div className="space-y-2">
+            <Label htmlFor="aboutCompany">About company</Label>
+            <Textarea
+              id="aboutCompany"
               value={aboutCompany}
               onChange={(e) => setAboutCompany(e.target.value)}
               rows={2}
-              className="w-full rounded-md border border-zinc-300 px-3 py-2 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
             />
           </div>
-          <div>
-            <label className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-              Resume (JSON) *
-            </label>
-            <JsonEditor
+          <div className="space-y-2">
+            <Label>Resume (JSON) *</Label>
+            <CodeEditor
               value={resumeJson}
               onChange={setResumeJson}
+              language="json"
               height="320px"
             />
-            {resumeJson.trim() && !parsedResume && (
-              <p className="mt-1 text-sm text-red-600 dark:text-red-400">Invalid JSON</p>
-            )}
+            {resumeJson.trim() && !parsedResume ? (
+              <p className="text-sm text-destructive">Invalid JSON</p>
+            ) : null}
           </div>
-          {createError && (
-            <p className="text-sm text-red-600 dark:text-red-400">{createError}</p>
-          )}
-          <div className="flex gap-3 justify-end">
-            <Link
-              href="/applications"
-              className="rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-600 dark:hover:bg-zinc-800"
-            >
+          {createError ? (
+            <Alert variant="destructive">
+              <AlertDescription>{createError}</AlertDescription>
+            </Alert>
+          ) : null}
+          <div className="flex justify-end gap-3">
+            <Button variant="outline" render={<Link href="/applications" />}>
               Cancel
-            </Link>
-            <button
-              type="submit"
-              disabled={createLoading || !parsedResume}
-              className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
-            >
+            </Button>
+            <Button type="submit" disabled={createLoading || !parsedResume}>
               {createLoading ? "Creating…" : "Create"}
-            </button>
+            </Button>
           </div>
         </form>
       </section>
 
-      {/* Right section: resume preview only */}
-      <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-zinc-900">
-        <div className="flex flex-wrap items-center gap-3 border-b border-zinc-200 px-4 py-2 dark:border-zinc-700">
-          <h2 className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
-            Resume preview
-          </h2>
-          {templates.length > 0 && (
-            <select
+      <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-card">
+        <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-2">
+          <h2 className="text-sm font-medium text-foreground">Resume preview</h2>
+          {templates.length > 0 ? (
+            <NativeSelect
+              size="sm"
+              className="min-w-36"
               value={selectedTemplateId}
               onChange={(e) => setSelectedTemplateId(e.target.value)}
-              className="rounded-md border border-zinc-300 px-2 py-1.5 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100"
             >
               {templates.map((t) => (
-                <option key={t._id} value={t._id}>
+                <NativeSelectOption key={t._id} value={t._id}>
                   {t.name}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
-          )}
-          {resumeDataForExport && (
+            </NativeSelect>
+          ) : null}
+          {resumeDataForExport ? (
             <>
-              <button
+              <Button
                 type="button"
+                size="sm"
                 onClick={handleDownloadPdf}
                 disabled={!selectedTemplateId}
-                className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
               >
                 Download PDF
-              </button>
-              <button
-                type="button"
-                onClick={handleDownloadDocx}
-                className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-600 dark:hover:bg-zinc-800"
-              >
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={handleDownloadDocx}>
                 Download DOCX
-              </button>
+              </Button>
             </>
-          )}
+          ) : null}
         </div>
-        {downloadError && (
-          <p className="border-b border-zinc-200 px-4 py-1.5 text-sm text-red-600 dark:border-zinc-700 dark:text-red-400">
-            {downloadError}
-          </p>
-        )}
+        {downloadError ? (
+          <p className="border-b border-border px-4 py-1.5 text-sm text-destructive">{downloadError}</p>
+        ) : null}
         <div className="flex-1 overflow-hidden">
           {parsedResume && selectedTemplate ? (
             <ResumePreview
@@ -364,11 +344,11 @@ export default function NewApplicationPage() {
               className="h-full min-h-0 w-full"
             />
           ) : parsedResume ? (
-            <div className="flex h-full min-h-[200px] items-center justify-center p-4 text-zinc-500">
+            <div className="flex h-full min-h-50 items-center justify-center p-4 text-muted-foreground">
               No template available for preview. Add a resume template in admin.
             </div>
           ) : (
-            <div className="flex h-full min-h-[200px] items-center justify-center p-4 text-zinc-500">
+            <div className="flex h-full min-h-50 items-center justify-center p-4 text-muted-foreground">
               Enter valid resume JSON to see preview.
             </div>
           )}

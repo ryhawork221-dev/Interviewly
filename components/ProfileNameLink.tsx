@@ -1,5 +1,12 @@
 "use client";
 
+import { Badge } from "@/components/ui/badge";
+import {
+  profileBadgeStyle,
+  resolveProfileColor,
+} from "@/lib/profileTimelineColor";
+import { cn } from "@/lib/utils";
+
 function normalizeExternalHref(raw: string): string {
   const t = raw.trim();
   if (!t) return "#";
@@ -7,19 +14,15 @@ function normalizeExternalHref(raw: string): string {
   return `https://${t}`;
 }
 
-/** Default look when `detailLink` is set: blue tag / pill. */
-const PROFILE_LINK_TAG_CLASS =
-  "inline-flex max-w-full items-center truncate rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-800 no-underline shadow-sm transition-colors hover:border-blue-400 hover:bg-blue-100 hover:text-blue-900 dark:border-blue-700/90 dark:bg-blue-950/55 dark:text-blue-100 dark:hover:border-blue-500 dark:hover:bg-blue-900/70 dark:hover:text-blue-50";
-
 /**
- * Renders profile name as a blue tag link when `detailLink` is set; otherwise plain text.
- * `className` applies only when there is no link (plain span).
- * `linkClassName` is merged onto the tag link (optional extra classes).
+ * Profile name as a colored badge. Links when `detailLink` is set.
+ * `color` is `#RRGGBB`; falls back to a stable palette from `profileId`.
  */
 export function ProfileNameLink({
   profileId,
   label,
   detailLink,
+  color,
   className = "",
   linkClassName = "",
   onLinkClick,
@@ -27,25 +30,45 @@ export function ProfileNameLink({
   profileId: string;
   label: string;
   detailLink?: string | null;
+  color?: string | null;
   className?: string;
   linkClassName?: string;
   onLinkClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const text = (label?.trim() || profileId).trim() || "—";
+  const hex = resolveProfileColor(profileId, color);
+  const style = profileBadgeStyle(hex);
   const raw = detailLink?.trim();
+
   if (!raw) {
-    return <span className={className}>{text}</span>;
+    return (
+      <Badge
+        variant="outline"
+        style={style}
+        className={cn("max-w-full truncate border font-medium no-underline", className)}
+        title={text}
+      >
+        {text}
+      </Badge>
+    );
   }
+
   const href = normalizeExternalHref(raw);
   return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className={[PROFILE_LINK_TAG_CLASS, linkClassName].filter(Boolean).join(" ")}
-      onClick={onLinkClick}
+    <Badge
+      variant="outline"
+      style={style}
+      className={cn(
+        "max-w-full truncate border font-medium no-underline hover:opacity-90",
+        linkClassName,
+        className,
+      )}
+      render={
+        <a href={href} target="_blank" rel="noopener noreferrer" onClick={onLinkClick} />
+      }
+      title={text}
     >
       {text}
-    </a>
+    </Badge>
   );
 }

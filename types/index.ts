@@ -51,6 +51,8 @@ export interface ProfileDetailData {
   email: string;
   link?: string;
   linkedin?: string;
+  /** Calendar / UI accent as `#RRGGBB`. */
+  color?: string;
 }
 
 export interface ProfileData {

@@ -1,5 +1,8 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+
 function HumanIcon({ className }: { className?: string }) {
   return (
     <svg
@@ -44,43 +47,38 @@ interface ApplicationBotToggleProps {
 
 export function ApplicationBotToggle({ bot, onToggle, size = "md" }: ApplicationBotToggleProps) {
   const iconClass = size === "sm" ? "h-3.5 w-3.5" : "h-4 w-4";
-  const padClass = size === "sm" ? "p-1" : "p-1.5";
-
-  const baseBtn =
-    "rounded transition-colors disabled:cursor-default " +
-    padClass;
-
-  const activeClass =
-    "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900";
-  const inactiveClass =
-    "text-zinc-500 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800";
+  const buttonSize = size === "sm" ? "icon-xs" : "icon-sm";
 
   return (
     <div
-      className="inline-flex rounded-md border border-zinc-300 bg-white p-0.5 dark:border-zinc-600 dark:bg-zinc-800"
+      className="inline-flex rounded-md border border-border bg-background p-0.5"
       role={onToggle ? "group" : undefined}
       aria-label={bot ? "Bot application" : "Manual application"}
     >
-      <button
+      <Button
         type="button"
+        variant={!bot ? "default" : "ghost"}
+        size={buttonSize}
         disabled={!onToggle}
         onClick={() => onToggle?.(false)}
-        className={[baseBtn, !bot ? activeClass : inactiveClass].join(" ")}
         title="Manual"
         aria-pressed={!bot}
+        className={cn(!bot ? "" : "text-muted-foreground")}
       >
         <HumanIcon className={iconClass} />
-      </button>
-      <button
+      </Button>
+      <Button
         type="button"
+        variant={bot ? "default" : "ghost"}
+        size={buttonSize}
         disabled={!onToggle}
         onClick={() => onToggle?.(true)}
-        className={[baseBtn, bot ? activeClass : inactiveClass].join(" ")}
         title="Bot"
         aria-pressed={bot}
+        className={cn(bot ? "" : "text-muted-foreground")}
       >
         <RobotIcon className={iconClass} />
-      </button>
+      </Button>
     </div>
   );
 }
