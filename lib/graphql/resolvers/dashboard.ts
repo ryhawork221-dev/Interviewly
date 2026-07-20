@@ -1,13 +1,10 @@
 import { ObjectId, type Document } from "mongodb";
 import {
+  endOfDay,
+  parseISO,
   startOfDay,
   startOfMonth,
-  startOfWeek,
-  startOfYear,
-  subDays,
   subMonths,
-  subWeeks,
-  subYears,
 } from "date-fns";
 import { collections } from "@/lib/db";
 import {
@@ -56,7 +53,6 @@ export const dashboardQueryResolvers = {
     const appFilter: { associatedProfile?: { $in: ObjectId[] } } = {};
     if (!isAdmin) appFilter.associatedProfile = { $in: profileIds };
 
-    const period = args.period ?? "month";
     const interviewerParam = (args.interviewer ?? "").trim();
     const interviewTimingRaw = args.interviewTiming ?? "both";
     const interviewTiming: InterviewTimingFilter = (
@@ -66,27 +62,15 @@ export const dashboardQueryResolvers = {
       : "both";
 
     const now = new Date();
-    let rangeStart: Date;
-    switch (period) {
-      case "day":
-        rangeStart = startOfDay(subDays(now, 1));
-        break;
-      case "week":
-        rangeStart = startOfWeek(subWeeks(now, 1));
-        break;
-      case "year":
-        rangeStart = startOfYear(subYears(now, 1));
-        break;
-      case "month":
-      default:
-        rangeStart = startOfMonth(subMonths(now, 1));
-    }
-
+    const defaultRangeStart = startOfMonth(subMonths(now, 1));
     const dateFilter: { createdAt?: { $gte?: Date; $lte?: Date } } = {};
     if (args.from && args.to) {
-      dateFilter.createdAt = { $gte: new Date(args.from), $lte: new Date(args.to) };
+      dateFilter.createdAt = {
+        $gte: startOfDay(parseISO(args.from)),
+        $lte: endOfDay(parseISO(args.to)),
+      };
     } else {
-      dateFilter.createdAt = { $gte: rangeStart, $lte: now };
+      dateFilter.createdAt = { $gte: defaultRangeStart, $lte: now };
     }
     const appFilterWithDate = { ...appFilter, ...dateFilter };
     const profileQuery = isAdmin ? {} : { _id: { $in: profileIds } };
@@ -95,11 +79,14 @@ export const dashboardQueryResolvers = {
       { $match: appFilterWithDate },
       {
         $group: {
-          _id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
+          _id: {
+            day: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
+            status: { $ifNull: ["$status", DEFAULT_APPLICATION_STATUS] },
+          },
           count: { $sum: 1 },
         },
       },
-      { $sort: { _id: 1 } },
+      { $sort: { "_id.day": 1 } },
     ];
 
     const interviewJoinStages: Document[] = [
@@ -439,11 +426,52 @@ export const dashboardQueryResolvers = {
       })
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 
+    const chartByDay = new Map<
+      string,
+      {
+        date: string;
+        applying: number;
+        applied: number;
+        withheld: number;
+        accepted: number;
+        declinedCancelled: number;
+      }
+    >();
+    for (const row of applicationsByDay) {
+      const id = row._id as { day?: string; status?: string };
+      const day = String(id?.day ?? "");
+      if (!day) continue;
+      const status = String(id?.status ?? DEFAULT_APPLICATION_STATUS);
+      const count = Number(row.count ?? 0);
+      let bucket = chartByDay.get(day);
+      if (!bucket) {
+        bucket = {
+          date: day,
+          applying: 0,
+          applied: 0,
+          withheld: 0,
+          accepted: 0,
+          declinedCancelled: 0,
+        };
+        chartByDay.set(day, bucket);
+      }
+      if (status === "applying") bucket.applying += count;
+      else if (status === "applied") bucket.applied += count;
+      else if (status === "withheld") bucket.withheld += count;
+      else if (status === "accepted") bucket.accepted += count;
+      else if (status === "declined" || status === "cancelled") {
+        bucket.declinedCancelled += count;
+      }
+    }
+    const chart = [...chartByDay.values()].sort((a, b) =>
+      a.date.localeCompare(b.date),
+    );
+
     return {
       applicationsCount,
       profilesCount,
       applicationsInRange,
-      chart: applicationsByDay,
+      chart,
       profileStatusBreakdown,
       statusTotalsForPie,
       interviewerMetrics,
