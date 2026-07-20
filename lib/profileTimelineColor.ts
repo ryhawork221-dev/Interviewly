@@ -45,3 +45,60 @@ export function profileRescheduledBorderClass(profileId: string): string {
   const i = profileColorIndex(profileId, PROFILE_RESCHEDULED_BORDER_ONLY.length);
   return PROFILE_RESCHEDULED_BORDER_ONLY[i] ?? PROFILE_RESCHEDULED_BORDER_ONLY[0];
 }
+
+/** Solid checkbox fill colors (calendar sidebar), same index as slot palettes. */
+export const PROFILE_CHECKBOX_COLORS = [
+  "bg-sky-600 border-sky-600",
+  "bg-violet-600 border-violet-600",
+  "bg-emerald-600 border-emerald-600",
+  "bg-amber-600 border-amber-600",
+  "bg-rose-600 border-rose-600",
+  "bg-cyan-600 border-cyan-600",
+  "bg-fuchsia-600 border-fuchsia-600",
+  "bg-lime-600 border-lime-600",
+  "bg-orange-600 border-orange-600",
+  "bg-indigo-600 border-indigo-600",
+] as const;
+
+export function profileCheckboxClassNames(profileId: string): string {
+  const i = profileColorIndex(profileId, PROFILE_CHECKBOX_COLORS.length);
+  return PROFILE_CHECKBOX_COLORS[i] ?? PROFILE_CHECKBOX_COLORS[0];
+}
+
+/** Solid dot colors for month-grid event bullets. */
+export const PROFILE_DOT_COLORS = [
+  "bg-sky-500",
+  "bg-violet-500",
+  "bg-emerald-500",
+  "bg-amber-500",
+  "bg-rose-500",
+  "bg-cyan-500",
+  "bg-fuchsia-500",
+  "bg-lime-500",
+  "bg-orange-500",
+  "bg-indigo-500",
+] as const;
+
+export function profileDotClassNames(profileId: string): string {
+  const i = profileColorIndex(profileId, PROFILE_DOT_COLORS.length);
+  return PROFILE_DOT_COLORS[i] ?? PROFILE_DOT_COLORS[0];
+}
+
+/** Interviewer checkbox colors (offset palette so they differ from profile hues). */
+export const INTERVIEWER_CHECKBOX_COLORS = [
+  "bg-blue-600 border-blue-600",
+  "bg-teal-600 border-teal-600",
+  "bg-purple-600 border-purple-600",
+  "bg-pink-600 border-pink-600",
+  "bg-green-600 border-green-600",
+  "bg-yellow-600 border-yellow-600",
+  "bg-red-600 border-red-600",
+  "bg-slate-600 border-slate-600",
+  "bg-orange-500 border-orange-500",
+  "bg-cyan-700 border-cyan-700",
+] as const;
+
+export function interviewerCheckboxClassNames(interviewerId: string): string {
+  const i = profileColorIndex(interviewerId, INTERVIEWER_CHECKBOX_COLORS.length);
+  return INTERVIEWER_CHECKBOX_COLORS[i] ?? INTERVIEWER_CHECKBOX_COLORS[0];
+}

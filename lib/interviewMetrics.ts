@@ -1,5 +1,5 @@
 import type { Document } from "mongodb";
-import { interviewScheduledAtMs } from "@/lib/interviewScheduledAt";
+import { interviewScheduledAtMs, isInterviewPast } from "@/lib/interviewScheduledAt";
 import {
   CONDUCTED_INTERVIEW_STATUSES,
   type InterviewTimingFilter,
@@ -160,8 +160,8 @@ export function matchesInterviewTimingFilter(
   if (filter === "both") return true;
   const at = interviewScheduledAtMs(interview);
   if (at === null) return false;
-  if (filter === "past") return at < nowMs;
-  return at >= nowMs;
+  if (filter === "past") return isInterviewPast(interview, nowMs);
+  return !isInterviewPast(interview, nowMs);
 }
 
 export type InterviewerWorkflowCounts = {

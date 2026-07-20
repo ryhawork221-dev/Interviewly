@@ -1,8 +1,9 @@
-import { ObjectId, type Document, type WithId } from "mongodb";
+import { ObjectId, type Collection, type Document, type WithId } from "mongodb";
 import { collections } from "@/lib/db";
 import { todayDayKey } from "@/lib/appTimezone";
 import { nextInterviewRoundForNewRow } from "@/lib/interviewHistory";
 import { interviewDetailSlug, parseInterviewDetailSlug } from "@/lib/interviewSlug";
+import { isInterviewPast } from "@/lib/interviewScheduledAt";
 import { normalizeInterviewForStorage } from "@/lib/interviewNormalize";
 import { serializeInterviewForClient } from "@/lib/interviewSerialize";
 import {
@@ -64,6 +65,38 @@ function canAccessInterview(
   );
 }
 
+/**
+ * Past scheduled slots should move to waiting_feedback once their Eastern wall-clock
+ * time has passed. Runs when the Interviews tab loads so the list stays current.
+ */
+async function promotePastScheduledToWaitingFeedback(
+  ivColl: Collection<Document>,
+  nowMs: number = Date.now()
+): Promise<void> {
+  const scheduled = await ivColl
+    .find({ status: "scheduled" as InterviewWorkflowStatus })
+    .project({ _id: 1, interview: 1 })
+    .toArray();
+  const ids = scheduled
+    .filter((doc) =>
+      isInterviewPast(
+        doc.interview as { date?: string; time?: string } | null | undefined,
+        nowMs
+      )
+    )
+    .map((doc) => doc._id as ObjectId);
+  if (!ids.length) return;
+  await ivColl.updateMany(
+    { _id: { $in: ids }, status: "scheduled" as InterviewWorkflowStatus },
+    {
+      $set: {
+        status: "waiting_feedback" as InterviewWorkflowStatus,
+        updatedAt: new Date(),
+      },
+    }
+  );
+}
+
 export const interviewQueryResolvers = {
   interviews: requireAuth(
     async (
@@ -74,6 +107,8 @@ export const interviewQueryResolvers = {
         applicationId?: string;
         scheduleOnly?: boolean;
         interviewsTab?: boolean;
+        dateFrom?: string;
+        dateTo?: string;
       },
       ctx: GraphQLContext
     ) => {
@@ -81,6 +116,8 @@ export const interviewQueryResolvers = {
       const applicationIdParam = (args.applicationId ?? "").trim();
       const scheduleOnly = Boolean(args.scheduleOnly);
       const interviewsTab = Boolean(args.interviewsTab);
+      const dateFrom = (args.dateFrom ?? "").trim();
+      const dateTo = (args.dateTo ?? "").trim();
       const pageSizeMax = interviewsTab ? 5000 : 100;
       const pageSize = Math.min(pageSizeMax, Math.max(1, args.pageSize ?? 20));
 
@@ -88,6 +125,11 @@ export const interviewQueryResolvers = {
       if (!auth) throw notFound("User not found");
       const { isAdmin, profileIds, interviewerAccess } = auth;
       if (!isAdmin && !profileIds.length) return { interviews: [], total: 0 };
+
+      const ivColl = ctx.db.collection(collections.interviews);
+      if (interviewsTab) {
+        await promotePastScheduledToWaitingFeedback(ivColl);
+      }
 
       const interviewerMatch = interviewsTab
         ? interviewInterviewerAccessMatch(interviewerAccess)
@@ -103,7 +145,6 @@ export const interviewQueryResolvers = {
         match.status = { $in: [...INTERVIEW_TAB_STATUSES] };
       }
 
-      const ivColl = ctx.db.collection(collections.interviews);
       const skip = (page - 1) * pageSize;
 
       const profileMatch =
@@ -113,6 +154,32 @@ export const interviewQueryResolvers = {
 
       const interviewerFilterStages: Document[] =
         interviewsTab && interviewerMatch ? [interviewerMatch] : [];
+
+      const dateRangeStages: Document[] =
+        /^\d{4}-\d{2}-\d{2}$/.test(dateFrom) && /^\d{4}-\d{2}-\d{2}$/.test(dateTo)
+          ? [
+              {
+                $addFields: {
+                  _dayKey: {
+                    $substrCP: [
+                      {
+                        $trim: {
+                          input: { $toString: { $ifNull: ["$interview.date", ""] } },
+                        },
+                      },
+                      0,
+                      10,
+                    ],
+                  },
+                },
+              },
+              {
+                $match: {
+                  _dayKey: { $gte: dateFrom, $lte: dateTo },
+                },
+              },
+            ]
+          : [];
 
       const sortStages: Document[] = interviewsTab
         ? [
@@ -151,6 +218,7 @@ export const interviewQueryResolvers = {
 
       const basePipeline: Document[] = [
         { $match: match },
+        ...dateRangeStages,
         {
           $lookup: {
             from: collections.applications,
@@ -170,6 +238,7 @@ export const interviewQueryResolvers = {
 
       const countPipeline: Document[] = [
         { $match: match },
+        ...dateRangeStages,
         {
           $lookup: {
             from: collections.applications,

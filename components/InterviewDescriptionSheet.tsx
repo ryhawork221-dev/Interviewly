@@ -7,7 +7,6 @@ import { ProfileNameLink } from "@/components/ProfileNameLink";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
 import { updateInterview } from "@/lib/graphql/api";
 import {
-  INTERVIEW_WORKFLOW_LABELS,
   type InterviewDetails,
   type InterviewWorkflowStatus,
 } from "@/types";
@@ -25,7 +24,6 @@ export function InterviewDescriptionSheet({
   row,
   profileMap,
   profileDetailLinks,
-  whoLabel,
   onClose,
   onOpenInterview,
   onSaved,
@@ -33,7 +31,6 @@ export function InterviewDescriptionSheet({
   row: InterviewDescriptionSheetRow;
   profileMap: Record<string, string>;
   profileDetailLinks?: Record<string, string>;
-  whoLabel: (iv: InterviewDetails | null | undefined) => string;
   onClose: () => void;
   onOpenInterview: () => void;
   onSaved: (description: string) => void;
@@ -88,7 +85,7 @@ export function InterviewDescriptionSheet({
       <button
         type="button"
         aria-label="Close panel"
-        className="fixed inset-0 z-[140] bg-black/20"
+        className="fixed inset-0 z-[140] bg-black/50"
         onClick={onClose}
       />
       <aside
@@ -130,27 +127,6 @@ export function InterviewDescriptionSheet({
             </svg>
           </button>
         </div>
-
-        <dl className="grid grid-cols-2 gap-x-3 gap-y-1 border-b border-zinc-100 px-4 py-3 text-xs dark:border-zinc-800">
-          <div>
-            <dt className="text-zinc-500 dark:text-zinc-400">Date</dt>
-            <dd className="font-medium text-zinc-800 dark:text-zinc-200">{iv?.date ?? "—"}</dd>
-          </div>
-          <div>
-            <dt className="text-zinc-500 dark:text-zinc-400">Time</dt>
-            <dd className="font-medium text-zinc-800 dark:text-zinc-200">{iv?.time ?? "—"}</dd>
-          </div>
-          <div>
-            <dt className="text-zinc-500 dark:text-zinc-400">Who</dt>
-            <dd className="font-medium text-zinc-800 dark:text-zinc-200">{whoLabel(iv)}</dd>
-          </div>
-          <div>
-            <dt className="text-zinc-500 dark:text-zinc-400">Status</dt>
-            <dd className="font-medium text-zinc-800 dark:text-zinc-200">
-              {row.status ? INTERVIEW_WORKFLOW_LABELS[row.status] : "—"}
-            </dd>
-          </div>
-        </dl>
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <div className="flex items-center justify-between gap-2 border-b border-zinc-100 px-4 py-2 dark:border-zinc-800">

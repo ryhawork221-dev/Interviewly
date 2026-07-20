@@ -19,10 +19,10 @@ export function Navbar() {
   const pathname = usePathname();
   const [signOutOpen, setSignOutOpen] = useState(false);
   const [todayInterviewCount, setTodayInterviewCount] = useState(0);
-  const [clockLabel, setClockLabel] = useState(() => formatNavbarClockLabel());
+  const [clockNow, setClockNow] = useState<Date | null>(null);
 
   useEffect(() => {
-    const tick = () => setClockLabel(formatNavbarClockLabel());
+    const tick = () => setClockNow(new Date());
     tick();
     const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
@@ -54,13 +54,22 @@ export function Navbar() {
           <Link href="/" className="shrink-0 text-lg font-semibold text-zinc-900 dark:text-zinc-100">
             Interviewly
           </Link>
-          <time
-            dateTime={new Date().toISOString()}
-            className="min-w-0 max-w-[min(100%,14rem)] truncate text-[10px] font-medium tabular-nums text-emerald-600 dark:text-emerald-400 sm:max-w-none sm:text-xs"
-            aria-live="off"
-          >
-            {clockLabel}
-          </time>
+          {clockNow ? (
+            <time
+              dateTime={clockNow.toISOString()}
+              className="min-w-0 max-w-[min(100%,14rem)] truncate text-[10px] font-medium tabular-nums text-emerald-600 dark:text-emerald-400 sm:max-w-none sm:text-xs"
+              aria-live="off"
+            >
+              {formatNavbarClockLabel(clockNow)}
+            </time>
+          ) : (
+            <span
+              className="invisible min-w-0 max-w-[min(100%,14rem)] truncate text-[10px] font-medium tabular-nums sm:max-w-none sm:text-xs"
+              aria-hidden
+            >
+              EDT January 01, Monday, 00:00:00 AM
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-1">
           {userNavItems.map((item) => {
