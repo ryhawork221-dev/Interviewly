@@ -7,6 +7,7 @@ import { loadPageCoverLetter, loadPageResume } from "../../pageSession";
 import {
   attachCoverLetterFile,
   attachResumeFile,
+  attachResumeFileField,
   controlType,
   coverLetterUploaded,
   extractSelectOptions,
@@ -19,6 +20,7 @@ import {
   isProfileGroup,
   normalizedLabel,
   resumeUploaded,
+  sectionContextLabel,
 } from "./dom";
 import { buildProfileValuesById, FRESHTEAM_COVER_LETTER_FIELD } from "./profileMap";
 
@@ -32,6 +34,7 @@ function fieldType(group: Element): BotFormField["type"] {
       return "select";
     case "file":
     case "cover-letter":
+    case "resume-file":
       return "file";
     default:
       return "text";
@@ -41,7 +44,19 @@ function fieldType(group: Element): BotFormField["type"] {
 function groupToField(group: Element): BotFormField {
   const type = controlType(group);
   const label = normalizedLabel(group);
-  const id = type === "cover-letter" ? FRESHTEAM_COVER_LETTER_FIELD : label;
+  const controlId = groupControlId(group);
+  const id =
+    type === "cover-letter"
+      ? FRESHTEAM_COVER_LETTER_FIELD
+      : controlId || label;
+
+  const section = sectionContextLabel(group);
+  let description: string | undefined;
+  if (type === "cover-letter") {
+    description = COVER_LETTER_FILE_DESCRIPTION;
+  } else if (section) {
+    description = `Section: ${section}`;
+  }
 
   return {
     id,
@@ -49,7 +64,7 @@ function groupToField(group: Element): BotFormField {
     type: fieldType(group),
     required: true,
     source: isProfileGroup(group) ? "profile" : "question",
-    description: type === "cover-letter" ? COVER_LETTER_FILE_DESCRIPTION : undefined,
+    description,
   };
 }
 
@@ -105,10 +120,13 @@ function findGroup(field: BotFormField): Element | null {
   if (!form) return null;
 
   for (const group of fieldGroups(form)) {
-    if (groupControlId(group) === field.id || normalizedLabel(group) === field.label) {
-      return group;
-    }
+    if (groupControlId(group) === field.id) return group;
   }
+
+  for (const group of fieldGroups(form)) {
+    if (normalizedLabel(group) === field.label) return group;
+  }
+
   return null;
 }
 
@@ -148,11 +166,29 @@ export async function fillForm(
       }
 
       if (field.type === "file") {
+        const uploadType = controlType(group);
+        const resume = loadPageResume();
+
+        if (uploadType === "resume-file") {
+          if (form && coverLetterUploaded(form)) {
+            filled.push(field.id);
+            continue;
+          }
+          if (
+            resume?.dataBase64 &&
+            attachResumeFileField(resume.dataBase64, resume.filename ?? "resume.pdf")
+          ) {
+            filled.push(field.id);
+          } else if (field.required) {
+            missingRequired.push(field.id);
+          }
+          continue;
+        }
+
         if (form && resumeUploaded(form)) {
           filled.push(field.id);
           continue;
         }
-        const resume = loadPageResume();
         if (resume?.dataBase64 && attachResumeFile(resume.dataBase64, resume.filename ?? "resume.pdf")) {
           filled.push(field.id);
         } else if (field.required) missingRequired.push(field.id);

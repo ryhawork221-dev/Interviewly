@@ -6,10 +6,12 @@ const PROFILE_FIELD_IDS: Record<string, keyof BotProfileDetail> = {
   "applicant_lead_attributes[last_name]": "lastName",
   "applicant_lead_attributes[email]": "email",
   "applicant_lead_attributes[phone]": "phone",
+  "applicant_lead_attributes[mobile]": "phone",
   "applicant_lead_attributes[profile_links][][url]": "linkedin",
 };
 
 export const FRESHTEAM_PHONE_FIELD_ID = "applicant_lead_attributes[phone]";
+export const FRESHTEAM_MOBILE_FIELD_ID = "applicant_lead_attributes[mobile]";
 
 /** Required cover letter file upload (`#uploadCoverLetter`). */
 export const FRESHTEAM_COVER_LETTER_FIELD = "cover_letter";
@@ -22,7 +24,7 @@ export function normalizePhoneNumber(phone: string): string {
 }
 
 export function isPhoneFieldId(id: string): boolean {
-  return id === FRESHTEAM_PHONE_FIELD_ID;
+  return id === FRESHTEAM_PHONE_FIELD_ID || id === FRESHTEAM_MOBILE_FIELD_ID;
 }
 
 export function isProfileFieldId(id: string): boolean {

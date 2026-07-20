@@ -135,13 +135,31 @@ export type FieldControl =
   | "select"
   | "select2"
   | "select2-multi"
-  | "checkbox";
+  | "radio"
+  | "checkbox"
+  | "checkbox-multi";
+
+function questionRadioInputs(group: Element): HTMLInputElement[] {
+  return Array.from(group.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
+}
+
+function questionCheckboxInputs(group: Element): HTMLInputElement[] {
+  return Array.from(group.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')).filter(
+    (input) => input.name !== "terms_and_condition"
+  );
+}
+
+export function isRadioGroup(group: Element): boolean {
+  return questionRadioInputs(group).length > 0;
+}
+
+export function isCheckboxGroup(group: Element): boolean {
+  return questionCheckboxInputs(group).length > 1;
+}
 
 /** Single question checkbox (not terms/privacy). Checked = Yes, unchecked = No. */
 export function questionCheckbox(group: Element): HTMLInputElement | null {
-  const inputs = Array.from(group.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')).filter(
-    (input) => input.name !== "terms_and_condition"
-  );
+  const inputs = questionCheckboxInputs(group);
   if (inputs.length !== 1) return null;
   return inputs[0] ?? null;
 }
@@ -178,6 +196,8 @@ function plainSelects(group: Element): HTMLSelectElement[] {
 
 export function controlType(group: Element): FieldControl | null {
   if (group.querySelector('input[type="file"]')) return "file";
+  if (isRadioGroup(group)) return "radio";
+  if (isCheckboxGroup(group)) return "checkbox-multi";
   if (questionCheckbox(group)) return "checkbox";
 
   const select2 = select2NativeSelect(group);
@@ -202,11 +222,20 @@ export function fieldGroups(form: HTMLFormElement): Element[] {
     if (
       group.querySelector('input[name="terms_and_condition"]') &&
       !primaryTextInput(group) &&
-      !questionCheckbox(group)
+      !questionCheckbox(group) &&
+      !isRadioGroup(group) &&
+      !isCheckboxGroup(group)
     ) {
       return false;
     }
-    return isRequiredGroup(group) && normalizedLabel(group).length > 0;
+
+    const label = normalizedLabel(group);
+    if (label.length === 0) return false;
+
+    // Resume is always required even when the label has no asterisk.
+    if (controlType(group) === "file") return true;
+
+    return isRequiredGroup(group);
   });
 }
 
@@ -233,6 +262,10 @@ function selectableOptions(select: HTMLSelectElement): HTMLOptionElement[] {
 }
 
 export function extractSelectOptions(group: Element): string[] {
+  const type = controlType(group);
+  if (type === "radio") return extractRadioOptions(group);
+  if (type === "checkbox-multi") return extractCheckboxGroupOptions(group);
+
   const select2 = select2NativeSelect(group);
   if (select2) {
     return selectableOptions(select2)
@@ -389,6 +422,78 @@ function isNoAnswer(value: string): boolean {
   return /^(no|n|false|0)$/i.test(value.trim());
 }
 
+export function extractRadioOptions(group: Element): string[] {
+  return questionRadioInputs(group)
+    .map((input) => input.value.trim())
+    .filter(Boolean);
+}
+
+export function extractCheckboxGroupOptions(group: Element): string[] {
+  return questionCheckboxInputs(group)
+    .map((input) => input.value.trim())
+    .filter(Boolean);
+}
+
+export function radioHasValue(group: Element): boolean {
+  return questionRadioInputs(group).some((input) => input.checked);
+}
+
+export function fillRadio(group: Element, value: string): boolean {
+  if (radioHasValue(group)) return true;
+
+  const inputs = questionRadioInputs(group);
+  if (inputs.length === 0) return false;
+
+  const wanted = normalizeChoice(value);
+  const match =
+    inputs.find((input) => normalizeChoice(input.value) === wanted) ??
+    inputs.find((input) => normalizeChoice(input.value).includes(wanted)) ??
+    inputs.find((input) => wanted.includes(normalizeChoice(input.value))) ??
+    inputs[0];
+
+  if (!match) return false;
+  if (!match.checked) match.click();
+  return match.checked;
+}
+
+export function checkboxGroupHasValue(group: Element): boolean {
+  return questionCheckboxInputs(group).some((input) => input.checked);
+}
+
+export function fillCheckboxGroup(group: Element, value: string | string[]): boolean {
+  const inputs = questionCheckboxInputs(group);
+  if (inputs.length === 0) return false;
+
+  const wanted = (Array.isArray(value) ? value : [value])
+    .flatMap((entry) => String(entry).split(","))
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (wanted.length === 0) return false;
+
+  if (wanted.every((choice) => inputs.some((input) => checkboxChoiceMatches(input, choice) && input.checked))) {
+    return true;
+  }
+
+  for (const choice of wanted) {
+    const match =
+      inputs.find((input) => normalizeChoice(input.value) === normalizeChoice(choice)) ??
+      inputs.find((input) => {
+        const val = normalizeChoice(input.value);
+        const c = normalizeChoice(choice);
+        return val.includes(c) || c.includes(val);
+      });
+    if (match && !match.checked) match.click();
+  }
+
+  return checkboxGroupHasValue(group);
+}
+
+function checkboxChoiceMatches(input: HTMLInputElement, choice: string): boolean {
+  const val = normalizeChoice(input.value);
+  const c = normalizeChoice(choice);
+  return val === c || val.includes(c) || c.includes(val);
+}
+
 /** Yes → check, No → uncheck. Marks the group answered so "No" validates as filled. */
 export function fillYesNoCheckbox(group: Element, value: string): boolean {
   const checkbox = questionCheckbox(group);
@@ -477,6 +582,10 @@ export function groupIsFilled(group: Element): boolean {
     case "select2":
     case "select2-multi":
       return select2HasValue(group);
+    case "radio":
+      return radioHasValue(group);
+    case "checkbox-multi":
+      return checkboxGroupHasValue(group);
     case "file":
       return resumeUploaded(group);
     case "checkbox":

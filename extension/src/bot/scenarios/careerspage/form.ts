@@ -11,6 +11,8 @@ import {
   extractSelect2Options,
   extractSelectOptions,
   fieldGroups,
+  fillCheckboxGroup,
+  fillRadio,
   fillSelect,
   fillSelect2,
   fillTextInput,
@@ -33,10 +35,14 @@ function fieldType(group: Element): BotFormField["type"] {
       return "number";
     case "file":
       return "file";
+    case "radio":
+      return "radio";
     case "select":
     case "select2":
       return "select";
     case "select2-multi":
+      return "multiselect";
+    case "checkbox-multi":
       return "multiselect";
     case "checkbox":
       return "checkbox";
@@ -93,9 +99,11 @@ export async function extractForm(options: {
     const field = groupToField(group);
     const type = controlType(group);
 
-    if (loadSelectOptions && (type === "select" || type === "select2" || type === "select2-multi")) {
+    if (loadSelectOptions && (type === "select" || type === "select2" || type === "select2-multi" || type === "radio" || type === "checkbox-multi")) {
       const optionsList =
-        type === "select" ? extractSelectOptions(group) : await extractSelect2Options(group);
+        type === "select2" || type === "select2-multi"
+          ? await extractSelect2Options(group)
+          : extractSelectOptions(group);
       field.options = optionsList.length > 0 ? optionsList : undefined;
     }
 
@@ -147,6 +155,16 @@ async function fillOneGroup(
   if (type === "checkbox") {
     const value = fieldValueString(field, group, profileDetail, answers);
     return Boolean(value && fillYesNoCheckbox(group, value));
+  }
+
+  if (type === "radio") {
+    const value = fieldValueString(field, group, profileDetail, answers);
+    return Boolean(value && fillRadio(group, value));
+  }
+
+  if (type === "checkbox-multi") {
+    const value = fieldValue(field, group, profileDetail, answers);
+    return Boolean(value && fillCheckboxGroup(group, value));
   }
 
   if (type === "select2" || type === "select2-multi") {
