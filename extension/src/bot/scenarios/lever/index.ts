@@ -6,6 +6,7 @@ import { leverFormScene } from "./scenes/formScene";
 
 /**
  * Lever ATS scenario (jobs.lever.co/[org]/[jobId]/apply).
+ * External company thank-you redirects (?LeverAppId=) are handled by the side panel.
  */
 export class LeverScenario extends BotScenario {
   readonly id = "lever";

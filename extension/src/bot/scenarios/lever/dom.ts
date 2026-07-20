@@ -1,6 +1,7 @@
 // Lever ATS (jobs.lever.co) DOM helpers.
 
 import type { BotProfileDetail } from "../../types";
+import { isLeverExternalSuccessUrl } from "./leverUrls";
 import {
   buildProfileValuesByName,
   isEeoInputName,
@@ -9,6 +10,8 @@ import {
   LEVER_PROFILE_FIELDS,
   profileUrlValueFor,
 } from "./profileMap";
+
+export { isLeverExternalSuccessUrl } from "./leverUrls";
 
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -32,8 +35,10 @@ export function hasApplyForm(): boolean {
   return form.querySelector("#btn-submit, #resume-upload-input") != null;
 }
 
-/** Post-submit confirmation — /[org]/[jobId]/thanks or /already-received. */
+/** Post-submit confirmation — /[org]/[jobId]/thanks, /already-received, or external LeverAppId redirect. */
 export function isSuccessUrl(url = location.href): boolean {
+  if (isLeverExternalSuccessUrl(url)) return true;
+
   try {
     return /^\/[^/]+\/[^/]+\/(thanks|already-received)\/?$/i.test(new URL(url).pathname);
   } catch {
@@ -48,8 +53,10 @@ export function hasApplySuccess(): boolean {
   return (
     /your application was already submitted/i.test(text) ||
     /thank you for applying/i.test(text) ||
+    /thank you for submitting your application/i.test(text) ||
     /application (has been )?(submitted|received)/i.test(text) ||
-    /successfully applied/i.test(text)
+    /successfully applied/i.test(text) ||
+    /application submitted/i.test(text)
   );
 }
 
