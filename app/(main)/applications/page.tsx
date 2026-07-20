@@ -38,6 +38,7 @@ import {
   loadProfileOptions,
   updateApplicationStatus,
 } from "@/lib/graphql/api";
+import { toastPromise } from "@/lib/toast";
 import {
   type ColumnDef,
   type ColumnFiltersState,
@@ -213,6 +214,7 @@ function ApplicationsPageContent() {
     columnFiltersFromSearchParams(searchParams, isAdmin)
   );
   const [batchDeleting, setBatchDeleting] = useState(false);
+  const [batchUpdating, setBatchUpdating] = useState(false);
   const [searchQuery, setSearchQuery] = useState(searchParam);
   const [initialFetchDone, setInitialFetchDone] = useState(false);
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -417,7 +419,11 @@ function ApplicationsPageContent() {
 
   const handleScheduleInterview = async (appId: string) => {
     try {
-      const data = await createInterview(appId);
+      const data = await toastPromise(createInterview(appId), {
+        loading: "Creating interview…",
+        success: "Interview created",
+        error: "Failed to create interview",
+      });
       if (data?.slug) {
         router.push(`/interviews/${data.slug}`);
         refetch();
@@ -431,7 +437,11 @@ function ApplicationsPageContent() {
     const prev = applications;
     setApplications((rows) => rows.map((a) => (a._id === id ? { ...a, status } : a)));
     try {
-      await updateApplicationStatus(id, { status });
+      await toastPromise(updateApplicationStatus(id, { status }), {
+        loading: "Updating…",
+        success: "Status updated",
+        error: "Failed to update status",
+      });
     } catch {
       setApplications(prev);
     }
@@ -441,7 +451,11 @@ function ApplicationsPageContent() {
     const prev = applications;
     setApplications((rows) => rows.map((a) => (a._id === id ? { ...a, bot } : a)));
     try {
-      await updateApplicationStatus(id, { bot });
+      await toastPromise(updateApplicationStatus(id, { bot }), {
+        loading: "Updating…",
+        success: bot ? "Marked as bot" : "Marked as non-bot",
+        error: "Failed to update bot",
+      });
     } catch {
       setApplications(prev);
     }
@@ -450,7 +464,11 @@ function ApplicationsPageContent() {
   const handleDelete = async (id: string) => {
     if (!confirm("Delete this application?")) return;
     try {
-      await deleteApplication(id);
+      await toastPromise(deleteApplication(id), {
+        loading: "Deleting…",
+        success: "Application deleted",
+        error: "Failed to delete application",
+      });
       setRowSelection((prev) => {
         const next = { ...prev };
         delete next[id];
@@ -466,12 +484,77 @@ function ApplicationsPageContent() {
     if (selectedIds.length === 0) return;
     if (!confirm(`Delete ${selectedIds.length} selected application(s)?`)) return;
     setBatchDeleting(true);
-    for (const id of selectedIds) {
-      await deleteApplication(id).catch(() => { });
+    try {
+      await toastPromise(
+        Promise.all(selectedIds.map((id) => deleteApplication(id))),
+        {
+          loading: "Deleting…",
+          success: `${selectedIds.length} application(s) deleted`,
+          error: "Failed to delete applications",
+        },
+      );
+      setRowSelection({});
+      refetch();
+    } catch {
+      // ignore
+    } finally {
+      setBatchDeleting(false);
     }
-    setRowSelection({});
-    setBatchDeleting(false);
-    refetch();
+  };
+
+  const handleBatchChangeStatus = async (
+    selectedIds: string[],
+    status: (typeof APPLICATION_STATUSES)[number],
+  ) => {
+    if (selectedIds.length === 0) return;
+    const idSet = new Set(selectedIds);
+    const prev = applications;
+    setApplications((rows) =>
+      rows.map((a) => (idSet.has(a._id) ? { ...a, status } : a)),
+    );
+    setBatchUpdating(true);
+    try {
+      await toastPromise(
+        Promise.all(
+          selectedIds.map((id) => updateApplicationStatus(id, { status })),
+        ),
+        {
+          loading: "Updating…",
+          success: "Status updated",
+          error: "Failed to update status",
+        },
+      );
+    } catch {
+      setApplications(prev);
+    } finally {
+      setBatchUpdating(false);
+    }
+  };
+
+  const handleBatchChangeBot = async (selectedIds: string[], bot: boolean) => {
+    if (selectedIds.length === 0) return;
+    const idSet = new Set(selectedIds);
+    const prev = applications;
+    setApplications((rows) =>
+      rows.map((a) => (idSet.has(a._id) ? { ...a, bot } : a)),
+    );
+    setBatchUpdating(true);
+    try {
+      await toastPromise(
+        Promise.all(
+          selectedIds.map((id) => updateApplicationStatus(id, { bot })),
+        ),
+        {
+          loading: "Updating…",
+          success: bot ? "Marked as bot" : "Marked as non-bot",
+          error: "Failed to update bot",
+        },
+      );
+    } catch {
+      setApplications(prev);
+    } finally {
+      setBatchUpdating(false);
+    }
   };
 
   const onColumnFiltersChange = useCallback(
@@ -796,7 +879,10 @@ function ApplicationsPageContent() {
             <ApplicationsTableActionBar
               table={table}
               onDelete={handleBatchDelete}
+              onChangeStatus={handleBatchChangeStatus}
+              onChangeBot={isAdmin ? handleBatchChangeBot : undefined}
               deleting={batchDeleting}
+              updating={batchUpdating}
             />
           }
         >

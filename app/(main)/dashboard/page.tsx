@@ -2,18 +2,16 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
+import { format, startOfMonth, subMonths } from "date-fns";
+import { CalendarIcon } from "lucide-react";
+import type { DateRange } from "react-day-picker";
 import {
-  BarChart,
   Bar,
-  XAxis,
-  YAxis,
+  BarChart,
   CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  PieChart,
   Pie,
-  Cell,
-  Legend,
+  PieChart,
+  XAxis,
 } from "recharts";
 import {
   APPLICATION_STATUSES,
@@ -27,16 +25,57 @@ import {
 import { ProfileNameLink } from "@/components/ProfileNameLink";
 import { DataTable } from "@/components/data-table/data-table";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { Calendar } from "@/components/ui/calendar";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  ChartContainer,
+  ChartLegend,
+  ChartLegendContent,
+  ChartTooltip,
+  ChartTooltipContent,
+  type ChartConfig,
+} from "@/components/ui/chart";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { Skeleton } from "@/components/ui/skeleton";
 import { loadDashboardStats, loadInterviewerOptions } from "@/lib/graphql/api";
+import { formatDate } from "@/lib/format";
 import {
   type ColumnDef,
   getCoreRowModel,
   useReactTable,
 } from "@tanstack/react-table";
+
+function DashboardSkeleton() {
+  return (
+    <div className="mx-auto max-w-6xl space-y-6 px-4 py-8">
+      <Skeleton className="h-8 w-48" />
+      <Skeleton className="h-64 w-full rounded-lg" />
+      <Skeleton className="h-8 w-40" />
+      <Skeleton className="h-48 w-full rounded-lg" />
+    </div>
+  );
+}
+
+interface ChartDayRow {
+  date: string;
+  applying: number;
+  applied: number;
+  withheld: number;
+  accepted: number;
+  declinedCancelled: number;
+}
 
 interface ProfileBreakdown {
   profileId: string;
@@ -46,12 +85,6 @@ interface ProfileBreakdown {
   counts: Record<ApplicationStatus, number>;
   other: number;
   total: number;
-}
-
-interface StatusTotalSlice {
-  status: string;
-  label: string;
-  count: number;
 }
 
 interface InterviewerMetricRow {
@@ -70,18 +103,39 @@ interface InterviewerMetricRow {
 }
 
 interface Stats {
-  applicationsCount: number;
-  profilesCount: number;
-  applicationsInRange: number;
-  chart: { _id: string; count: number }[];
+  chart: ChartDayRow[];
   profileStatusBreakdown?: ProfileBreakdown[];
-  statusTotalsForPie?: StatusTotalSlice[];
   interviewerMetrics?: InterviewerMetricRow[];
   interviewerMetricsMeta?: {
     showOtherWorkflowColumn: boolean;
     maxInterviewRound: number;
     showRoundOtherColumn: boolean;
   };
+}
+
+const applicationsChartConfig = {
+  applying: { label: "Applying", color: "#f59e0b" },
+  applied: { label: "Applied", color: "#3b82f6" },
+  withheld: { label: "Withheld", color: "#a855f7" },
+  accepted: { label: "Accepted", color: "#22c55e" },
+  declinedCancelled: { label: "Declined / Cancelled", color: "#ef4444" },
+} satisfies ChartConfig;
+
+const APPLICATION_CHART_STACKS = [
+  "applying",
+  "applied",
+  "withheld",
+  "accepted",
+  "declinedCancelled",
+] as const;
+
+function defaultDateRange(): DateRange {
+  const to = new Date();
+  return { from: startOfMonth(subMonths(to, 1)), to };
+}
+
+function toDateParam(date: Date): string {
+  return format(date, "yyyy-MM-dd");
 }
 
 function interviewRoundColumnLabel(n: number): string {
@@ -91,42 +145,40 @@ function interviewRoundColumnLabel(n: number): string {
   return `${n}${suffix} round`;
 }
 
-function TimelineTooltip({
-  active,
-  payload,
-  label,
-}: {
-  active?: boolean;
-  payload?: Array<{ name?: string; value?: number; dataKey?: string }>;
-  label?: string;
-}) {
-  if (!active || !payload?.length) return null;
-  const count = Number(payload.find((p) => p.dataKey === "count")?.value ?? 0);
-  return (
-    <div className="rounded-md border border-border bg-popover px-3 py-2 text-sm shadow">
-      <p className="font-medium text-popover-foreground">{label}</p>
-      <p className="text-muted-foreground">New applications: {count}</p>
-    </div>
-  );
-}
+const profileStatusChartConfig = {
+  count: { label: "Applications" },
+  applying: { label: "Applying", color: "#f59e0b" },
+  applied: { label: "Applied", color: "#3b82f6" },
+  withheld: { label: "Withheld", color: "#a855f7" },
+  accepted: { label: "Accepted", color: "#22c55e" },
+  declined: { label: "Declined", color: "#ef4444" },
+  cancelled: { label: "Cancelled", color: "#a1a1aa" },
+  other: { label: "Other", color: "#71717a" },
+} satisfies ChartConfig;
 
-const STATUS_PIE_COLORS: Record<string, string> = {
-  applying: "#f59e0b",
-  applied: "#3b82f6",
-  accepted: "#22c55e",
-  declined: "#ef4444",
-  cancelled: "#a1a1aa",
-  other: "#71717a",
-};
-
-function pieSlicesFromProfile(row: ProfileBreakdown): { name: string; value: number; status: string }[] {
-  const slices: { name: string; value: number; status: string }[] = APPLICATION_STATUSES.map((s) => ({
-    name: APPLICATION_STATUS_LABELS[s],
-    value: row.counts[s] ?? 0,
-    status: s,
-  })).filter((d) => d.value > 0);
+function pieSlicesFromProfile(row: ProfileBreakdown) {
+  type Slice = {
+    status: ApplicationStatus | "other";
+    count: number;
+    fill: string;
+  };
+  const slices: Slice[] = [];
+  for (const status of APPLICATION_STATUSES) {
+    const count = row.counts[status] ?? 0;
+    if (count > 0) {
+      slices.push({
+        status,
+        count,
+        fill: `var(--color-${status})`,
+      });
+    }
+  }
   if (row.other > 0) {
-    slices.push({ name: "Other", value: row.other, status: "other" });
+    slices.push({
+      status: "other",
+      count: row.other,
+      fill: "var(--color-other)",
+    });
   }
   return slices;
 }
@@ -138,13 +190,20 @@ export default function DashboardPage() {
     Boolean((session?.user as { isAdmin?: boolean } | undefined)?.isAdmin);
 
   const [stats, setStats] = useState<Stats | null>(null);
-  const [period, setPeriod] = useState("month");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const [dateRange, setDateRange] = useState<DateRange | undefined>(defaultDateRange);
   const [interviewerFilter, setInterviewerFilter] = useState("");
   const [timingFilter, setTimingFilter] = useState<InterviewTimingFilter>("both");
   const [interviewers, setInterviewers] = useState<{ _id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
+
+  const from = dateRange?.from ? toDateParam(dateRange.from) : "";
+  const to = dateRange?.to ? toDateParam(dateRange.to) : "";
+  const rangeLabel =
+    dateRange?.from && dateRange?.to
+      ? `${formatDate(dateRange.from)} – ${formatDate(dateRange.to)}`
+      : dateRange?.from
+        ? formatDate(dateRange.from)
+        : "Select a date range";
 
   useEffect(() => {
     loadInterviewerOptions()
@@ -155,9 +214,11 @@ export default function DashboardPage() {
   }, []);
 
   useEffect(() => {
+    if (!from || !to) return;
     setLoading(true);
     loadDashboardStats({
-      ...(from && to ? { from, to } : { period }),
+      from,
+      to,
       ...(interviewerFilter ? { interviewer: interviewerFilter } : {}),
       ...(timingFilter !== "both" ? { interviewTiming: timingFilter } : {}),
     })
@@ -166,7 +227,7 @@ export default function DashboardPage() {
         setLoading(false);
       })
       .catch(() => setLoading(false));
-  }, [period, from, to, interviewerFilter, timingFilter]);
+  }, [from, to, interviewerFilter, timingFilter]);
 
   const breakdown = stats?.profileStatusBreakdown ?? [];
   const showOtherColumn = breakdown.some((r) => r.other > 0);
@@ -357,59 +418,150 @@ export default function DashboardPage() {
   });
 
   if (loading || !stats || sessionStatus === "loading") {
-    return (
-      <div className="mx-auto max-w-6xl px-4 py-8">
-        <p className="text-muted-foreground">Loading...</p>
-      </div>
-    );
+    return <DashboardSkeleton />;
   }
 
-  const chartData = stats.chart.map((d) => ({
-    date: d._id,
-    count: d.count,
-  }));
-
-  const globalPieData = (stats.statusTotalsForPie ?? [])
-    .filter((d) => d.count > 0)
-    .map((d) => ({
-      name: d.label,
-      value: d.count,
-      status: d.status,
-    }));
+  const chartData = stats.chart ?? [];
+  const chartStatusTotals = APPLICATION_CHART_STACKS.reduce(
+    (acc, key) => {
+      acc[key] = chartData.reduce((sum, row) => sum + (row[key] ?? 0), 0);
+      return acc;
+    },
+    {
+      applying: 0,
+      applied: 0,
+      withheld: 0,
+      accepted: 0,
+      declinedCancelled: 0,
+    } as Record<(typeof APPLICATION_CHART_STACKS)[number], number>,
+  );
+  const chartTotal = APPLICATION_CHART_STACKS.reduce(
+    (sum, key) => sum + chartStatusTotals[key],
+    0,
+  );
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8">
       {isAdmin ? (
-        <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">
-                Total applications
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-2xl font-bold text-foreground">{stats.applicationsCount}</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">Profiles</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-2xl font-bold text-foreground">{stats.profilesCount}</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">
-                In selected range
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-2xl font-bold text-foreground">{stats.applicationsInRange}</p>
-            </CardContent>
-          </Card>
-        </div>
+      <section className="mb-10">
+        <Card>
+          <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="space-y-1.5">
+              <CardTitle>New applications over time</CardTitle>
+              <CardDescription>
+                Stacked by current status for {rangeLabel.toLowerCase()}.
+              </CardDescription>
+            </div>
+            <div className="space-y-2 sm:shrink-0">
+              <Popover>
+                <PopoverTrigger
+                  render={
+                    <Button
+                      variant="outline"
+                      className="min-w-64 justify-start font-normal"
+                    />
+                  }
+                >
+                  <CalendarIcon className="size-4 text-muted-foreground" />
+                  <span className="truncate">{rangeLabel}</span>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0" align="end">
+                  <Calendar
+                    autoFocus
+                    mode="range"
+                    numberOfMonths={2}
+                    captionLayout="dropdown"
+                    selected={dateRange}
+                    defaultMonth={dateRange?.from}
+                    onSelect={setDateRange}
+                    disabled={{ after: new Date() }}
+                  />
+                </PopoverContent>
+              </Popover>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+              <div className="rounded-lg border border-border px-3 py-2">
+                <p className="text-xs text-muted-foreground">Total</p>
+                <p className="text-lg font-semibold tabular-nums text-foreground">{chartTotal}</p>
+              </div>
+              {APPLICATION_CHART_STACKS.map((key) => {
+                const count = chartStatusTotals[key];
+                const pct =
+                  chartTotal > 0 ? Math.round((count / chartTotal) * 100) : 0;
+                return (
+                  <div key={key} className="rounded-lg border border-border px-3 py-2">
+                    <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <span
+                        className="size-2 shrink-0 rounded-xs"
+                        style={{ backgroundColor: applicationsChartConfig[key].color }}
+                      />
+                      {applicationsChartConfig[key].label}
+                    </p>
+                    <p className="text-lg font-semibold tabular-nums text-foreground">
+                      {count}
+                      <span className="ml-1.5 text-sm font-normal text-muted-foreground">
+                        ({pct}%)
+                      </span>
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+            {chartData.length === 0 ? (
+              <p className="flex h-80 items-center justify-center text-sm text-muted-foreground">
+                No applications in this range.
+              </p>
+            ) : (
+              <ChartContainer config={applicationsChartConfig} className="aspect-auto h-80 w-full">
+                <BarChart accessibilityLayer data={chartData}>
+                  <CartesianGrid vertical={false} />
+                  <XAxis
+                    dataKey="date"
+                    tickLine={false}
+                    tickMargin={10}
+                    axisLine={false}
+                    minTickGap={24}
+                    tickFormatter={(value) => {
+                      const d = new Date(`${String(value)}T12:00:00`);
+                      if (Number.isNaN(d.getTime())) return String(value).slice(5);
+                      return format(d, "MMM d");
+                    }}
+                  />
+                  <ChartTooltip
+                    content={
+                      <ChartTooltipContent
+                        labelFormatter={(value) => {
+                          const d = new Date(`${String(value)}T12:00:00`);
+                          if (Number.isNaN(d.getTime())) return String(value);
+                          return format(d, "MMM d, yyyy");
+                        }}
+                      />
+                    }
+                  />
+                  <ChartLegend content={<ChartLegendContent />} />
+                  {APPLICATION_CHART_STACKS.map((key, index) => (
+                    <Bar
+                      key={key}
+                      dataKey={key}
+                      stackId="a"
+                      fill={`var(--color-${key})`}
+                      radius={
+                        index === 0
+                          ? [0, 0, 4, 4]
+                          : index === APPLICATION_CHART_STACKS.length - 1
+                            ? [4, 4, 0, 0]
+                            : [0, 0, 0, 0]
+                      }
+                    />
+                  ))}
+                </BarChart>
+              </ChartContainer>
+            )}
+          </CardContent>
+        </Card>
+      </section>
       ) : null}
 
       <section className={isAdmin ? "mb-10" : ""}>
@@ -496,160 +648,66 @@ export default function DashboardPage() {
 
       {isAdmin ? (
       <section className="mb-10">
-        <h2 className="mb-4 text-lg font-semibold text-foreground">
-          Application status distribution (all profiles)
-        </h2>
-        <Card className="h-80">
-          <CardContent className="h-full pt-4">
-          {globalPieData.length === 0 ? (
-            <p className="flex h-full items-center justify-center text-sm text-muted-foreground">
-              No applications yet.
-            </p>
-          ) : (
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={globalPieData}
-                  dataKey="value"
-                  nameKey="name"
-                  cx="50%"
-                  cy="50%"
-                  outerRadius={110}
-                  label={({ name, percent }) =>
-                    `${name} ${((percent ?? 0) * 100).toFixed(0)}%`
-                  }
-                >
-                  {globalPieData.map((entry) => (
-                    <Cell
-                      key={entry.status}
-                      fill={STATUS_PIE_COLORS[entry.status] ?? "#71717a"}
-                    />
-                  ))}
-                </Pie>
-                <Tooltip />
-                <Legend />
-              </PieChart>
-            </ResponsiveContainer>
-          )}
-          </CardContent>
-        </Card>
-      </section>
-      ) : null}
-
-      {isAdmin ? (
-      <section className="mb-10">
-        <h2 className="mb-4 text-lg font-semibold text-foreground">
+        <h2 className="mb-1 text-lg font-semibold text-foreground">
           Application status by profile
         </h2>
-        <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
-          {breakdown.map((row) => {
-            const slices = pieSlicesFromProfile(row);
-            return (
-              <Card key={row.profileId}>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-center text-sm">
-                    <ProfileNameLink
-                      profileId={row.profileId}
-                      label={row.name}
-                      detailLink={row.detailLink}
-                      color={row.color}
-                      className="text-sm font-semibold text-foreground"
-                    />
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                {slices.length === 0 ? (
-                  <p className="py-12 text-center text-xs text-muted-foreground">No applications</p>
-                ) : (
-                  <div className="h-64">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={slices}
-                          dataKey="value"
-                          nameKey="name"
-                          cx="50%"
-                          cy="50%"
-                          innerRadius={28}
-                          outerRadius={72}
-                          label={({ name, percent }) =>
-                            `${name} ${((percent ?? 0) * 100).toFixed(0)}%`
-                          }
-                        >
-                          {slices.map((entry) => (
-                            <Cell
-                              key={entry.status}
-                              fill={STATUS_PIE_COLORS[entry.status] ?? "#71717a"}
-                            />
-                          ))}
-                        </Pie>
-                        <Tooltip />
-                        <Legend wrapperStyle={{ fontSize: "11px" }} />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  </div>
-                )}
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
+        <p className="mb-4 text-sm text-muted-foreground">
+          Status mix per profile for applications created in the selected date range.
+        </p>
+        {breakdown.some((row) => row.total > 0) ? (
+          <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
+            {breakdown
+              .filter((row) => row.total > 0)
+              .map((row) => {
+                const slices = pieSlicesFromProfile(row);
+                return (
+                  <Card key={row.profileId} className="flex flex-col">
+                    <CardHeader className="items-center pb-0">
+                      <CardTitle className="text-center text-sm">
+                        <ProfileNameLink
+                          profileId={row.profileId}
+                          label={row.name}
+                          detailLink={row.detailLink}
+                          color={row.color}
+                          className="text-sm font-semibold text-foreground"
+                        />
+                      </CardTitle>
+                      <CardDescription>
+                        {row.total} application{row.total === 1 ? "" : "s"}
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="flex-1 pb-0">
+                      <ChartContainer
+                        config={profileStatusChartConfig}
+                        className="mx-auto aspect-square max-h-64 pb-0 [&_.recharts-pie-label-text]:fill-foreground"
+                      >
+                        <PieChart>
+                          <ChartTooltip
+                            content={<ChartTooltipContent nameKey="status" hideLabel />}
+                          />
+                          <Pie
+                            data={slices}
+                            dataKey="count"
+                            nameKey="status"
+                            label
+                          />
+                          <ChartLegend
+                            content={<ChartLegendContent nameKey="status" />}
+                            className="-translate-y-2 flex-wrap gap-2 *:justify-center"
+                          />
+                        </PieChart>
+                      </ChartContainer>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            No applications in this range for any profile.
+          </p>
+        )}
       </section>
-      ) : null}
-
-      {isAdmin ? (
-      <>
-      <div className="mb-4 flex flex-wrap items-center gap-4">
-        <span className="text-sm text-muted-foreground">Period:</span>
-        {(["day", "week", "month", "year"] as const).map((p) => (
-          <Button
-            key={p}
-            type="button"
-            size="sm"
-            variant={period === p ? "default" : "secondary"}
-            onClick={() => setPeriod(p)}
-          >
-            {p.charAt(0).toUpperCase() + p.slice(1)}
-          </Button>
-        ))}
-        <span className="text-sm text-muted-foreground">or</span>
-        <div className="flex items-center gap-2">
-          <Input
-            type="date"
-            value={from}
-            onChange={(e) => setFrom(e.target.value)}
-            className="w-auto"
-          />
-          <span className="text-muted-foreground">to</span>
-          <Input
-            type="date"
-            value={to}
-            onChange={(e) => setTo(e.target.value)}
-            className="w-auto"
-          />
-        </div>
-      </div>
-      <h2 className="mb-2 text-lg font-semibold text-foreground">
-        New applications over time
-      </h2>
-      <p className="mb-3 text-sm text-muted-foreground">
-        New applications created per day, using the selected period or custom date range.
-      </p>
-      <Card className="h-80">
-        <CardContent className="h-full pt-4">
-        <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
-            <XAxis dataKey="date" className="text-xs" />
-            <YAxis className="text-xs" allowDecimals={false} />
-            <Tooltip content={<TimelineTooltip />} />
-            <Legend wrapperStyle={{ fontSize: "12px" }} />
-            <Bar dataKey="count" fill="#3b82f6" name="New applications" radius={[4, 4, 0, 0]} />
-          </BarChart>
-        </ResponsiveContainer>
-        </CardContent>
-      </Card>
-      </>
       ) : null}
     </div>
   );
