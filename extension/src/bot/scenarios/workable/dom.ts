@@ -150,10 +150,18 @@ function resumeDropzone(): Element | null {
   return resumeInput()?.closest('[data-role="dropzone"]') ?? null;
 }
 
+/** True when the form has a resume file dropzone (not just Autofill import). */
+export function hasResumeField(): boolean {
+  return resumeInput() != null;
+}
+
 /** Resume uploaded — filename shown with view action, no progress bar. */
 export function resumeUploadComplete(): boolean {
+  // No resume field on this form — nothing to upload.
+  if (!hasResumeField()) return true;
+
   const dropzone = resumeDropzone();
-  if (!dropzone) return false;
+  if (!dropzone) return true;
 
   if (dropzone.querySelector('[role="progressbar"]')) return false;
 
@@ -166,7 +174,7 @@ export function resumeUploadComplete(): boolean {
 
 /** Resume selected but still uploading to Workable. */
 export function resumeUploadPending(): boolean {
-  if (resumeUploadComplete()) return false;
+  if (!hasResumeField() || resumeUploadComplete()) return false;
 
   const dropzone = resumeDropzone();
   if (!dropzone) return false;
@@ -179,6 +187,7 @@ export function resumeUploadPending(): boolean {
 }
 
 export function attachResumeFile(dataBase64: string, filename: string): boolean {
+  if (!hasResumeField()) return true;
   if (resumeUploadComplete() || resumeUploadPending()) return true;
 
   const input = resumeInput();
@@ -531,7 +540,11 @@ function isRequiredQuestionContainer(container: Element): boolean {
 }
 
 function profileFieldNames(form: HTMLFormElement): string[] {
-  const names: string[] = [WORKABLE_PROFILE_FIELDS.resume];
+  const names: string[] = [];
+
+  if (hasResumeField()) {
+    names.push(WORKABLE_PROFILE_FIELDS.resume);
+  }
 
   for (const name of [
     WORKABLE_PROFILE_FIELDS.firstName,

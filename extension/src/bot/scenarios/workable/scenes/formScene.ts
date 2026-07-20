@@ -10,6 +10,7 @@ import {
   fillProfileFields,
   getForm,
   hasRequiredAvatar,
+  hasResumeField,
   isSubmitButtonEnabled,
   resumeUploadComplete,
   resumeUploadPending,
@@ -18,7 +19,7 @@ import { extractForm, fillForm, validateForm } from "../form";
 
 const VALIDATE_DELAY_MS = 2500;
 
-/** Workable application form — upload resume first, then fill required fields and submit. */
+/** Workable application form — upload resume first (when present), then fill and submit. */
 export class WorkableFormScene implements BotSceneHandler {
   validateDelayMs = VALIDATE_DELAY_MS;
   maxRetries = 30;
@@ -34,7 +35,7 @@ export class WorkableFormScene implements BotSceneHandler {
       throw new WithheldError("Workable application requires a photo upload");
     }
 
-    if (!resumeUploadComplete()) {
+    if (hasResumeField() && !resumeUploadComplete()) {
       const resume = loadPageResume();
       if (resume?.dataBase64) {
         attachResumeFile(resume.dataBase64, resume.filename ?? "resume.pdf");
@@ -70,13 +71,15 @@ export class WorkableFormScene implements BotSceneHandler {
   }
 
   async validate(): Promise<boolean> {
-    if (resumeUploadPending()) {
-      console.log("[bot] form not yet valid — resume upload in progress");
-      return false;
-    }
-    if (!resumeUploadComplete()) {
-      console.log("[bot] form not yet valid — resume upload pending");
-      return false;
+    if (hasResumeField()) {
+      if (resumeUploadPending()) {
+        console.log("[bot] form not yet valid — resume upload in progress");
+        return false;
+      }
+      if (!resumeUploadComplete()) {
+        console.log("[bot] form not yet valid — resume upload pending");
+        return false;
+      }
     }
 
     const answers = loadPageAnswers();
