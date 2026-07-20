@@ -10,6 +10,7 @@ export const LEVER_PROFILE_FIELDS = {
   org: "org",
   linkedin: "urls[LinkedIn]",
   portfolio: "urls[Portfolio]",
+  github: "urls[GitHub]",
   eeoGender: "eeo[gender]",
   eeoRace: "eeo[race]",
   eeoVeteran: "eeo[veteran]",
@@ -27,6 +28,13 @@ const PROFILE_INPUT_NAMES = new Set<string>([
   LEVER_PROFILE_FIELDS.org,
   LEVER_PROFILE_FIELDS.linkedin,
   LEVER_PROFILE_FIELDS.portfolio,
+  LEVER_PROFILE_FIELDS.github,
+]);
+
+const URL_PROFILE_FIELDS = new Set<string>([
+  LEVER_PROFILE_FIELDS.linkedin,
+  LEVER_PROFILE_FIELDS.portfolio,
+  LEVER_PROFILE_FIELDS.github,
 ]);
 
 const EEO_INPUT_NAMES = new Set<string>([
@@ -37,6 +45,10 @@ const EEO_INPUT_NAMES = new Set<string>([
 
 export function isProfileInputName(name: string): boolean {
   return PROFILE_INPUT_NAMES.has(name);
+}
+
+export function isUrlProfileField(name: string): boolean {
+  return URL_PROFILE_FIELDS.has(name);
 }
 
 export function isEeoInputName(name: string): boolean {
@@ -57,6 +69,58 @@ function formatFullName(profile: BotProfileDetail): string {
   return first || last;
 }
 
+/** LinkedIn / portfolio (link) URLs available on the profile. */
+function availableProfileLinks(profile: BotProfileDetail): string[] {
+  const links: string[] = [];
+  const linkedin = profile.linkedin?.trim();
+  const portfolio = profile.link?.trim();
+  if (linkedin) links.push(linkedin);
+  if (portfolio && !links.includes(portfolio)) links.push(portfolio);
+  return links;
+}
+
+/**
+ * Prefer a field-specific URL; otherwise use any available profile link
+ * (linkedin / portfolio / github-looking link).
+ */
+function resolveProfileUrl(
+  preferred: string | undefined,
+  links: string[],
+  kind: "linkedin" | "portfolio" | "github"
+): string {
+  if (preferred?.trim()) return preferred.trim();
+  if (links.length === 0) return "";
+
+  if (kind === "github") {
+    return links.find((url) => /github\.com/i.test(url)) ?? links[0] ?? "";
+  }
+  if (kind === "linkedin") {
+    return links.find((url) => /linkedin\.com/i.test(url)) ?? links[0] ?? "";
+  }
+  // Portfolio: prefer non-linkedin / non-github when possible.
+  return (
+    links.find((url) => !/linkedin\.com/i.test(url) && !/github\.com/i.test(url)) ??
+    links.find((url) => !/linkedin\.com/i.test(url)) ??
+    links[0] ??
+    ""
+  );
+}
+
+/** URL for a Lever urls[*] field, with fallback across available profile links. */
+export function profileUrlValueFor(name: string, profile: BotProfileDetail): string {
+  const links = availableProfileLinks(profile);
+  if (name === LEVER_PROFILE_FIELDS.linkedin) {
+    return resolveProfileUrl(profile.linkedin, links, "linkedin");
+  }
+  if (name === LEVER_PROFILE_FIELDS.portfolio) {
+    return resolveProfileUrl(profile.link, links, "portfolio");
+  }
+  if (name === LEVER_PROFILE_FIELDS.github) {
+    return resolveProfileUrl(undefined, links, "github");
+  }
+  return "";
+}
+
 /** Fill values keyed by Lever input `name` attribute. */
 export function buildProfileValuesByName(profile: BotProfileDetail): Record<string, string> {
   const values: Record<string, string> = {};
@@ -66,9 +130,9 @@ export function buildProfileValuesByName(profile: BotProfileDetail): Record<stri
   if (profile.email?.trim()) values[LEVER_PROFILE_FIELDS.email] = profile.email.trim();
   if (profile.phone?.trim()) values[LEVER_PROFILE_FIELDS.phone] = profile.phone.trim();
 
+  // Preferred URLs only — fallbacks applied when filling required URL fields.
   const linkedin = profile.linkedin?.trim();
   if (linkedin) values[LEVER_PROFILE_FIELDS.linkedin] = linkedin;
-
   const portfolio = profile.link?.trim();
   if (portfolio) values[LEVER_PROFILE_FIELDS.portfolio] = portfolio;
 

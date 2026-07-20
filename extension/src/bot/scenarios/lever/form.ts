@@ -31,7 +31,7 @@ import {
   requiredProfileFieldNames,
   resumeUploadComplete,
 } from "./dom";
-import { buildProfileValuesByName, isConsentFieldName, isEeoInputName, isProfileInputName, LEVER_PROFILE_FIELDS } from "./profileMap";
+import { buildProfileValuesByName, isConsentFieldName, isEeoInputName, isProfileInputName, isUrlProfileField, LEVER_PROFILE_FIELDS, profileUrlValueFor } from "./profileMap";
 
 const COVER_LETTER_FILE_DESCRIPTION =
   "Provide the full cover letter body as plain text (paragraphs separated by blank lines). It will be converted to PDF and uploaded.";
@@ -100,7 +100,9 @@ export async function extractForm(options: {
                   ? "LinkedIn URL"
                   : name === LEVER_PROFILE_FIELDS.portfolio
                     ? "Portfolio URL"
-                    : name;
+                    : name === LEVER_PROFILE_FIELDS.github
+                      ? "GitHub URL"
+                      : name;
 
     const field: BotFormField = {
       id: name,
@@ -205,7 +207,9 @@ export async function fillForm(
           continue;
         }
 
-        const value = profileValues[field.id] ?? "";
+        const value = isUrlProfileField(field.id)
+          ? profileUrlValueFor(field.id, profileDetail)
+          : (profileValues[field.id] ?? "");
         const ok = value && fillTextInputByName(field.id, value);
         if (ok) filled.push(field.id);
         else if (field.required) missingRequired.push(field.id);

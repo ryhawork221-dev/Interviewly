@@ -5,7 +5,9 @@ import {
   buildProfileValuesByName,
   isEeoInputName,
   isProfileInputName,
+  isUrlProfileField,
   LEVER_PROFILE_FIELDS,
+  profileUrlValueFor,
 } from "./profileMap";
 
 export function sleep(ms: number): Promise<void> {
@@ -598,6 +600,7 @@ export function requiredProfileFieldNames(_form: HTMLFormElement): string[] {
     LEVER_PROFILE_FIELDS.org,
     LEVER_PROFILE_FIELDS.linkedin,
     LEVER_PROFILE_FIELDS.portfolio,
+    LEVER_PROFILE_FIELDS.github,
   ]) {
     if (isRequiredProfileInput(name)) names.push(name);
   }
@@ -633,11 +636,23 @@ export function fillProfileFields(profile: BotProfileDetail): void {
   for (const [name, value] of Object.entries(values)) {
     if (name === LEVER_PROFILE_FIELDS.location) continue;
     if (name === LEVER_PROFILE_FIELDS.resume) continue;
+    if (isUrlProfileField(name)) continue;
     if (isEeoInputName(name)) {
       fillSelectByName(name, value);
       continue;
     }
     if (isProfileInputName(name)) fillTextInputByName(name, value);
+  }
+
+  // LinkedIn / Portfolio / GitHub — fill only when required; fall back across profile links.
+  for (const name of [
+    LEVER_PROFILE_FIELDS.linkedin,
+    LEVER_PROFILE_FIELDS.portfolio,
+    LEVER_PROFILE_FIELDS.github,
+  ]) {
+    if (!isRequiredProfileInput(name) || fieldIsFilledByName(name)) continue;
+    const url = profileUrlValueFor(name, profile);
+    if (url) fillTextInputByName(name, url);
   }
 
   if (form) fillRequiredConsents(form);
