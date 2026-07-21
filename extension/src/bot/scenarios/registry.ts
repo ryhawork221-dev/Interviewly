@@ -9,6 +9,7 @@ import { doverScenario } from "./dover";
 import { freshteamScenario } from "./freshteam";
 import { gemScenario } from "./gem";
 import { greenhouseScenario } from "./greenhouse";
+import { gustoScenario } from "./gusto";
 import { jobdivaScenario } from "./jobdiva";
 import { jobviteScenario } from "./jobvite";
 import { leverScenario } from "./lever";
@@ -33,6 +34,7 @@ export const SCENARIOS: BotScenario[] = [
   freshteamScenario,
   gemScenario,
   greenhouseScenario,
+  gustoScenario,
   jobdivaScenario,
   jobviteScenario,
   leverScenario,

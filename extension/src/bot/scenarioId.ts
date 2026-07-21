@@ -62,6 +62,18 @@ const SCENARIO_URL_MATCHERS: { id: string; test: (url: string) => boolean }[] = 
     test: (url) =>
       /(^|\.)greenhouse\.io|boards\.greenhouse\.io|job-boards\.greenhouse\.io/i.test(url),
   },
+  {
+    id: "gusto",
+    test: (url) => {
+      try {
+        const parsed = new URL(url);
+        if (!/^jobs\.gusto\.com$/i.test(parsed.hostname)) return false;
+        return /^\/postings\/[^/]+(?:\/applicants(?:\/new)?)?\/?$/i.test(parsed.pathname);
+      } catch {
+        return /jobs\.gusto\.com\/postings\/[^/?#]+(?:\/applicants(?:\/new)?)?/i.test(url);
+      }
+    },
+  },
   { id: "jobdiva", test: (url) => /jobdiva\.com\/portal/i.test(url) },
   {
     id: "jobvite",
