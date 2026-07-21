@@ -20,6 +20,18 @@ const SCENARIO_URL_MATCHERS: { id: string; test: (url: string) => boolean }[] = 
   { id: "ashby", test: (url) => /jobs\.ashbyhq\.com\/[^/]+\/[^/?#]+/i.test(url) },
   { id: "bamboohr", test: (url) => /^https:\/\/[^/]+\.bamboohr\.com\/careers\/[^/?#]+/i.test(url) },
   {
+    id: "breezy",
+    test: (url) => {
+      try {
+        const parsed = new URL(url);
+        if (!/^[^.]+\.breezy\.hr$/i.test(parsed.hostname)) return false;
+        return /^\/p\/[^/]+(?:\/apply(?:\/submitted)?)?\/?$/i.test(parsed.pathname);
+      } catch {
+        return /[^/]+\.breezy\.hr\/p\/[^/?#]+(?:\/apply(?:\/submitted)?)?/i.test(url);
+      }
+    },
+  },
+  {
     id: "careerspage",
     test: (url) => {
       try {
