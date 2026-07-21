@@ -45,13 +45,13 @@ interface ProfileDetail {
   county?: string;
   phone?: string;
   email?: string;
-  link?: string | null;
   linkedin?: string | null;
   color?: string | null;
 }
 
 interface Profile {
   _id: string;
+  detailLink?: string | null;
   detail?: ProfileDetail | null;
   createdAt: string;
   updatedAt: string;
@@ -143,7 +143,6 @@ export default function ProfileManagementPage() {
       county: profile.detail?.county ?? "",
       phone: profile.detail?.phone ?? "",
       email: profile.detail?.email ?? "",
-      link: profile.detail?.link ?? null,
       linkedin: profile.detail?.linkedin ?? null,
       color,
     };
@@ -209,7 +208,7 @@ export default function ProfileManagementPage() {
           <ProfileNameLink
             profileId={row.original._id}
             label={profileDisplayName(row.original.detail)}
-            detailLink={row.original.detail?.link}
+            detailLink={row.original.detailLink}
             color={row.original.detail?.color}
             className="font-medium text-foreground"
             onLinkClick={(e) => e.stopPropagation()}

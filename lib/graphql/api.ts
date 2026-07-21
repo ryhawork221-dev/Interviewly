@@ -132,7 +132,6 @@ const PROFILE_DETAIL_FIELDS = `
   county
   phone
   email
-  link
   linkedin
   color
 `;
@@ -145,6 +144,7 @@ const PROFILE_FIELDS = `
   detail {
     ${PROFILE_DETAIL_FIELDS}
   }
+  detailLink
   createdAt
   updatedAt
 `;
@@ -160,10 +160,10 @@ const PROFILE_OPTIONS = gql`
   query ProfileOptions {
     profiles {
       _id
+      detailLink
       detail {
         firstName
         lastName
-        link
         color
       }
     }
@@ -175,17 +175,17 @@ export async function loadProfileOptions(): Promise<ProfileOption[]> {
   const data = await runQuery<{
     profiles: {
       _id: string;
+      detailLink?: string | null;
       detail?: {
         firstName?: string;
         lastName?: string;
-        link?: string | null;
         color?: string | null;
       } | null;
     }[];
   }>(PROFILE_OPTIONS, undefined, "cache-first");
   return data.profiles.map((p) => ({
     _id: p._id,
-    detailLink: p.detail?.link?.trim() ?? "",
+    detailLink: p.detailLink?.trim() ?? "",
     profileName: [p.detail?.firstName, p.detail?.lastName].filter(Boolean).join(" ").trim(),
     color: p.detail?.color?.trim() || undefined,
   }));
@@ -196,6 +196,7 @@ export async function loadProfilesAdmin() {
   const data = await runQuery<{
     profiles: {
       _id: string;
+      detailLink?: string | null;
       detail?: {
         firstName?: string;
         lastName?: string;
@@ -203,8 +204,8 @@ export async function loadProfilesAdmin() {
         state?: string;
         phone?: string;
         email?: string;
-        link?: string | null;
         linkedin?: string | null;
+        color?: string | null;
       } | null;
       createdAt: string;
       updatedAt: string;
@@ -214,6 +215,7 @@ export async function loadProfilesAdmin() {
       query ProfilesAdmin {
         profiles {
           _id
+          detailLink
           detail {
             ${PROFILE_DETAIL_FIELDS}
           }
@@ -240,6 +242,7 @@ export async function loadProfile(id: string) {
       _id: string;
       profile: Record<string, unknown>;
       detail?: Record<string, unknown> | null;
+      detailLink?: string | null;
       createdAt: string;
       updatedAt: string;
     } | null;
@@ -247,11 +250,15 @@ export async function loadProfile(id: string) {
   return data.profile;
 }
 
-export async function createProfile(input: { profile?: unknown; detail?: unknown }) {
+export async function createProfile(input: {
+  profile?: unknown;
+  detail?: unknown;
+  detailLink?: string | null;
+}) {
   const data = await runMutation<{ createProfile: { id: string } }>(
     gql`
-      mutation CreateProfile($profile: JSON, $detail: JSON) {
-        createProfile(profile: $profile, detail: $detail) {
+      mutation CreateProfile($profile: JSON, $detail: JSON, $detailLink: String) {
+        createProfile(profile: $profile, detail: $detail, detailLink: $detailLink) {
           id
         }
       }
@@ -261,11 +268,16 @@ export async function createProfile(input: { profile?: unknown; detail?: unknown
   return data.createProfile;
 }
 
-export async function updateProfile(input: { id: string; profile?: unknown; detail?: unknown }) {
+export async function updateProfile(input: {
+  id: string;
+  profile?: unknown;
+  detail?: unknown;
+  detailLink?: string | null;
+}) {
   await runMutation(
     gql`
-      mutation UpdateProfile($id: ID!, $profile: JSON, $detail: JSON) {
-        updateProfile(id: $id, profile: $profile, detail: $detail) {
+      mutation UpdateProfile($id: ID!, $profile: JSON, $detail: JSON, $detailLink: String) {
+        updateProfile(id: $id, profile: $profile, detail: $detail, detailLink: $detailLink) {
           ok
         }
       }

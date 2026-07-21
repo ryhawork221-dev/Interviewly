@@ -38,13 +38,8 @@ export function randomProfileColor(): string {
   return `#${f(0)}${f(8)}${f(4)}`.toUpperCase();
 }
 
-export function normalizeProfileDetail(detail: unknown, legacyDetailLink?: unknown) {
+export function normalizeProfileDetail(detail: unknown) {
   const d = (detail && typeof detail === "object" ? detail : {}) as Record<string, unknown>;
-  const link =
-    optionalStr(d.link) ??
-    (typeof legacyDetailLink === "string" && legacyDetailLink.trim()
-      ? legacyDetailLink.trim()
-      : null);
 
   return {
     firstName: str(d.firstName),
@@ -56,12 +51,12 @@ export function normalizeProfileDetail(detail: unknown, legacyDetailLink?: unkno
     county: str(d.county),
     phone: str(d.phone),
     email: str(d.email),
-    link,
     linkedin: optionalStr(d.linkedin),
     color: normalizeHexColor(d.color),
   };
 }
 
-export function profileDetailLink(detail: { link?: string | null } | null | undefined): string {
-  return detail?.link?.trim() ?? "";
+/** Profile-level detail link. */
+export function normalizeDetailLink(detailLink: unknown): string {
+  return optionalStr(detailLink) ?? "";
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import Link from "next/link";
 import { CodeEditor } from "@/components/CodeEditor";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -12,13 +12,13 @@ interface ProfileDoc {
   _id: string;
   profile: Record<string, unknown>;
   detail?: Record<string, unknown> | null;
+  detailLink?: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
 export default function EditProfilePage() {
   const params = useParams();
-  const router = useRouter();
   const id = params.id as string;
   const [profile, setProfile] = useState<ProfileDoc | null>(null);
   const [editedJson, setEditedJson] = useState("");
@@ -35,7 +35,11 @@ export default function EditProfilePage() {
         if (data) {
           setProfile(data as unknown as ProfileDoc);
           const str = JSON.stringify(
-            { profile: data.profile ?? {}, detail: data.detail ?? {} },
+            {
+              profile: data.profile ?? {},
+              detail: data.detail ?? {},
+              detailLink: data.detailLink ?? "",
+            },
             null,
             2
           );
@@ -52,7 +56,7 @@ export default function EditProfilePage() {
   const handleSave = async () => {
     if (!id || locked) return;
     setError("");
-    let parsed: { profile?: unknown; detail?: unknown };
+    let parsed: { profile?: unknown; detail?: unknown; detailLink?: unknown };
     try {
       parsed = JSON.parse(editedJson);
     } catch {
@@ -65,10 +69,13 @@ export default function EditProfilePage() {
     }
     setSaving(true);
     try {
+      const nextDetailLink =
+        typeof parsed.detailLink === "string" ? parsed.detailLink.trim() : "";
       await updateProfile({
         id,
         profile: parsed.profile,
         detail: parsed.detail ?? {},
+        detailLink: nextDetailLink,
       });
       setOriginalJson(editedJson);
       setProfile((p) =>
@@ -77,6 +84,7 @@ export default function EditProfilePage() {
               ...p,
               profile: parsed.profile as Record<string, unknown>,
               detail: (parsed.detail ?? {}) as Record<string, unknown>,
+              detailLink: nextDetailLink,
             }
           : p
       );

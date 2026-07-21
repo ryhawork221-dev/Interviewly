@@ -7,6 +7,7 @@ import {
   subMonths,
 } from "date-fns";
 import { collections } from "@/lib/db";
+import { normalizeDetailLink } from "@/lib/profileJson";
 import {
   APPLICATION_STATUS_LABELS,
   APPLICATION_STATUSES,
@@ -321,16 +322,13 @@ export const dashboardQueryResolvers = {
         const total = APPLICATION_STATUSES.reduce((acc, s) => acc + counts[s], 0) + other;
         const name =
           (doc as { profile?: { info?: { name?: string } } }).profile?.info?.name?.trim() || id;
-        const detailDoc = (doc as { detail?: { link?: string } }).detail;
-        const legacyLink = (doc as { detailLink?: string }).detailLink;
-        const detailLink =
-          detailDoc?.link?.trim() ||
-          (typeof legacyLink === "string" ? legacyLink.trim() : "");
+        const detailDoc = (doc as { detail?: { color?: string } }).detail;
+        const detailLink = normalizeDetailLink((doc as { detailLink?: string }).detailLink);
         return {
           profileId: id,
           name,
           detailLink,
-          color: (detailDoc as { color?: string } | undefined)?.color ?? null,
+          color: detailDoc?.color ?? null,
           counts,
           other,
           total,

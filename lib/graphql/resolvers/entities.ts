@@ -1,5 +1,6 @@
 import bcrypt from "bcryptjs";
 import {
+  normalizeDetailLink,
   normalizeProfileBody,
   normalizeProfileDetail,
   randomProfileColor,
@@ -42,10 +43,11 @@ export const entityTypeResolvers = {
     ...common,
     profile: (doc: Doc) => normalizeProfileBody(doc.profile),
     detail: (doc: Doc) => {
-      const normalized = normalizeProfileDetail(doc.detail, doc.detailLink);
+      const normalized = normalizeProfileDetail(doc.detail);
       const hasValue = Object.values(normalized).some((v) => v != null && String(v).trim() !== "");
       return hasValue ? normalized : null;
     },
+    detailLink: (doc: Doc) => normalizeDetailLink(doc.detailLink) || null,
   },
   Template: {
     ...common,
@@ -91,7 +93,11 @@ async function reloadById(ctx: GraphQLContext, collection: string, id: ObjectId)
 export const entityMutationResolvers = {
   // Profiles
   createProfile: requireAdmin(
-    async (_p: unknown, args: { profile?: unknown; detail?: unknown }, ctx: GraphQLContext) => {
+    async (
+      _p: unknown,
+      args: { profile?: unknown; detail?: unknown; detailLink?: string | null },
+      ctx: GraphQLContext
+    ) => {
       const now = new Date();
       const detail = normalizeProfileDetail(args.detail ?? {});
       if (!detail.color) detail.color = randomProfileColor();
@@ -105,6 +111,7 @@ export const entityMutationResolvers = {
           certifications: [],
         },
         detail,
+        detailLink: normalizeDetailLink(args.detailLink),
         createdAt: now,
         updatedAt: now,
       };
@@ -115,17 +122,21 @@ export const entityMutationResolvers = {
   updateProfile: requireAdmin(
     async (
       _p: unknown,
-      args: { id: string; profile?: unknown; detail?: unknown },
+      args: { id: string; profile?: unknown; detail?: unknown; detailLink?: string | null },
       ctx: GraphQLContext
     ) => {
       const oid = requireValidId(args.id);
       const hasProfile = args.profile !== undefined;
       const hasDetail = args.detail !== undefined;
-      if (!hasProfile && !hasDetail) throw badRequest("Nothing to update");
+      const hasDetailLink = args.detailLink !== undefined;
+      if (!hasProfile && !hasDetail && !hasDetailLink) throw badRequest("Nothing to update");
       const $set: Record<string, unknown> = { updatedAt: new Date() };
       if (hasProfile) $set.profile = args.profile;
       if (hasDetail) {
         $set.detail = normalizeProfileDetail(args.detail);
+      }
+      if (hasDetailLink) {
+        $set.detailLink = normalizeDetailLink(args.detailLink);
       }
       const result = await ctx.db
         .collection(collections.profiles)

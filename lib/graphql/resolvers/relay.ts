@@ -89,14 +89,14 @@ export const relayMutationResolvers = {
             ? job.jd
             : "";
 
-      let profileDetail: Omit<ReturnType<typeof normalizeProfileDetail>, "link"> | null = null;
+      let profileDetail: ReturnType<typeof normalizeProfileDetail> | null = null;
       const profileId = application.associatedProfile;
       if (profileId instanceof ObjectId || (typeof profileId === "string" && ObjectId.isValid(profileId))) {
         const profile = await ctx.db.collection(collections.profiles).findOne({
           _id: profileId instanceof ObjectId ? profileId : new ObjectId(profileId),
         });
         if (profile) {
-          const { link: _omit, ...normalized } = normalizeProfileDetail(profile.detail, profile.detailLink);
+          const normalized = normalizeProfileDetail(profile.detail);
           const hasValue = Object.values(normalized).some(
             (v) => v != null && String(v).trim() !== ""
           );

@@ -67,7 +67,6 @@ export const typeDefs = /* GraphQL */ `
     county: String!
     phone: String!
     email: String!
-    link: String
     linkedin: String
     color: String
   }
@@ -107,6 +106,7 @@ export const typeDefs = /* GraphQL */ `
     _id: ID!
     profile: Resume!
     detail: ProfileDetail
+    detailLink: String
     createdAt: DateTime!
     updatedAt: DateTime!
   }
@@ -342,8 +342,8 @@ export const typeDefs = /* GraphQL */ `
   }
 
   type Mutation {
-    createProfile(profile: JSON, detail: JSON): CreateResult!
-    updateProfile(id: ID!, profile: JSON, detail: JSON): MutationResult!
+    createProfile(profile: JSON, detail: JSON, detailLink: String): CreateResult!
+    updateProfile(id: ID!, profile: JSON, detail: JSON, detailLink: String): MutationResult!
     deleteProfile(id: ID!): MutationResult!
 
     createTemplate(name: String, template: String, default: Boolean): CreateResult!

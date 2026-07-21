@@ -6,9 +6,6 @@ import Link from "next/link";
 import { CodeEditor } from "@/components/CodeEditor";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { createProfile } from "@/lib/graphql/api";
 
 const DEFAULT_PROFILE = {
@@ -27,6 +24,7 @@ const DEFAULT_PROFILE = {
     experience: [],
     certifications: [],
   },
+  detailLink: "",
 };
 
 export default function NewProfilePage() {
@@ -34,13 +32,12 @@ export default function NewProfilePage() {
   const [editedJson, setEditedJson] = useState(
     () => JSON.stringify(DEFAULT_PROFILE, null, 2)
   );
-  const [detailLink, setDetailLink] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   const handleSave = async () => {
     setError("");
-    let parsed: { profile?: unknown };
+    let parsed: { profile?: unknown; detail?: unknown; detailLink?: unknown };
     try {
       parsed = JSON.parse(editedJson);
     } catch {
@@ -53,9 +50,12 @@ export default function NewProfilePage() {
     }
     setSaving(true);
     try {
+      const detailLink =
+        typeof parsed.detailLink === "string" ? parsed.detailLink.trim() : "";
       await createProfile({
         profile: parsed.profile,
-        ...(detailLink.trim() ? { detail: { link: detailLink.trim() } } : {}),
+        ...(parsed.detail !== undefined ? { detail: parsed.detail } : {}),
+        ...(detailLink ? { detailLink } : {}),
       });
       router.push("/admin/profiles");
       router.refresh();
@@ -86,21 +86,6 @@ export default function NewProfilePage() {
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}
-      <Card className="mb-4">
-        <CardContent>
-          <div className="grid gap-2">
-            <Label htmlFor="detail-link">Detail link (optional)</Label>
-            <Input
-              id="detail-link"
-              type="url"
-              value={detailLink}
-              onChange={(e) => setDetailLink(e.target.value)}
-              placeholder="https://…"
-              className="max-w-xl"
-            />
-          </div>
-        </CardContent>
-      </Card>
       <CodeEditor
         value={editedJson}
         onChange={setEditedJson}
