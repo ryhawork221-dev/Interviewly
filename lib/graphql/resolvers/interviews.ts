@@ -386,6 +386,13 @@ export const interviewMutationResolvers = {
         associatedApplication: appOid,
         status: "scheduling" as InterviewWorkflowStatus,
       });
+
+      const now = new Date();
+      await ctx.db.collection(collections.applications).updateOne(
+        { _id: appOid },
+        { $set: { status: "accepted", updatedAt: now } }
+      );
+
       if (existing) {
         return {
           slug: interviewDetailSlug(appOid.toString(), existing._id.toString()),
@@ -393,7 +400,6 @@ export const interviewMutationResolvers = {
         };
       }
 
-      const now = new Date();
       await ivColl.updateMany(
         {
           associatedApplication: appOid,
