@@ -8,7 +8,7 @@ export function buildApplicationQaPrompt(input: {
   title: string;
   description: string;
   resume: unknown;
-  profileDetail?: Record<string, string | null> | null;
+  profileDetail?: unknown;
   questions: string;
 }): string {
   const resumeText =
