@@ -31,6 +31,18 @@ const SCENARIO_URL_MATCHERS: { id: string; test: (url: string) => boolean }[] = 
       }
     },
   },
+  {
+    id: "dover",
+    test: (url) => {
+      try {
+        const parsed = new URL(url);
+        if (!/^app\.dover\.com$/i.test(parsed.hostname)) return false;
+        return /^\/apply\/[^/]+\/[^/?#]+/i.test(parsed.pathname);
+      } catch {
+        return /app\.dover\.com\/apply\/[^/]+\/[^/?#]+/i.test(url);
+      }
+    },
+  },
   { id: "freshteam", test: (url) => /^https:\/\/[^/]+\.freshteam\.com\/jobs\/[^/]+\/[^/?#]+/i.test(url) },
   { id: "gem", test: (url) => /jobs\.gem\.com\/[^/]+\/[^/?#]+/i.test(url) },
   {
