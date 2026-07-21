@@ -15,9 +15,23 @@ export const BOT_APPLICATION_HOST_SUFFIXES = [
   "jobs.jobvite.com",
   "jobs.lever.co",
   "myworkdayjobs.com",
+  "recruitee.com",
   "smartrecruiters.com",
-  "workforcenow.adp.com"
+  "workforcenow.adp.com",
 ] as const;
+
+/**
+ * Recruitee offer URLs: `*.recruitee.com/o/[slug]` or custom career domains
+ * that use the same `/o/[slug]` (and `/o/[slug]/c/new`) path shape.
+ */
+export function isRecruiteeJobUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return /^\/o\/[^/]+(?:\/c\/new)?\/?$/i.test(parsed.pathname);
+  } catch {
+    return /\/o\/[^/?#]+(?:\/c\/new)?/i.test(url);
+  }
+}
 
 /** True when the original job post URL is on a domain the apply bot can handle. */
 export function isBotSupportedJobUrl(url: string): boolean {
@@ -25,9 +39,15 @@ export function isBotSupportedJobUrl(url: string): boolean {
   if (!trimmed) return false;
   try {
     const host = new URL(trimmed).hostname.toLowerCase();
-    return BOT_APPLICATION_HOST_SUFFIXES.some(
-      (suffix) => host === suffix || host.endsWith(`.${suffix}`)
-    );
+    if (
+      BOT_APPLICATION_HOST_SUFFIXES.some(
+        (suffix) => host === suffix || host.endsWith(`.${suffix}`)
+      )
+    ) {
+      return true;
+    }
+    // Custom-domain Recruitee career sites (e.g. careers.superformula.com/o/…)
+    return isRecruiteeJobUrl(trimmed);
   } catch {
     return false;
   }

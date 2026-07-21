@@ -84,6 +84,17 @@ const SCENARIO_URL_MATCHERS: { id: string; test: (url: string) => boolean }[] = 
     },
   },
   { id: "lever", test: (url) => /jobs\.lever\.co\/[^/]+\/[^/?#]+/i.test(url) },
+  {
+    id: "recruitee",
+    test: (url) => {
+      try {
+        const parsed = new URL(url);
+        return /^\/o\/[^/]+(?:\/c\/new)?\/?$/i.test(parsed.pathname);
+      } catch {
+        return /\/o\/[^/?#]+(?:\/c\/new)?/i.test(url);
+      }
+    },
+  },
   { id: "rippling", test: (url) => /ats\.rippling\.com\/[^/]+\/jobs(\/|\?|$)/i.test(url) },
   {
     id: "smartrecruiters",
