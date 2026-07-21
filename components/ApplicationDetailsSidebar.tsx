@@ -70,7 +70,7 @@ export function ApplicationDetailsSidebar({
   });
 
   return (
-    <Card>
+    <Card className="max-h-[calc(100dvh-7rem)] overflow-y-auto">
       <CardHeader>
         <CardTitle>Application details</CardTitle>
       </CardHeader>
@@ -89,6 +89,7 @@ export function ApplicationDetailsSidebar({
                 title={application.associatedJob?.title}
                 link={application.associatedJob?.link}
                 className="text-foreground"
+                wrap
               />
             </dd>
           </div>
@@ -104,53 +105,57 @@ export function ApplicationDetailsSidebar({
               />
             </dd>
           </div>
-          <div>
-            <dt className="text-muted-foreground">Status</dt>
-            <dd className="mt-1">
-              {onChangeStatus ? (
-                <NativeSelect
-                  className="w-full"
-                  value={application.status}
-                  onChange={(e) => onChangeStatus(e.target.value)}
-                >
-                  {APPLICATION_STATUSES.map((s) => (
-                    <NativeSelectOption key={s} value={s}>
-                      {APPLICATION_STATUS_LABELS[s]}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              ) : (
-                <span className="font-medium text-foreground">
-                  {APPLICATION_STATUS_LABELS[
-                    application.status as keyof typeof APPLICATION_STATUS_LABELS
-                  ] ?? application.status}
-                </span>
-              )}
-            </dd>
-          </div>
-          {isAdmin ? (
+          <div className={cn("grid gap-3", isAdmin ? "grid-cols-2" : "grid-cols-1")}>
             <div>
-              <dt className="text-muted-foreground">Bot</dt>
+              <dt className="text-muted-foreground">Status</dt>
               <dd className="mt-1">
-                <ApplicationBotToggle bot={application.bot} onToggle={onToggleBot} />
+                {onChangeStatus ? (
+                  <NativeSelect
+                    className="w-full"
+                    value={application.status}
+                    onChange={(e) => onChangeStatus(e.target.value)}
+                  >
+                    {APPLICATION_STATUSES.map((s) => (
+                      <NativeSelectOption key={s} value={s}>
+                        {APPLICATION_STATUS_LABELS[s]}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                ) : (
+                  <span className="font-medium text-foreground">
+                    {APPLICATION_STATUS_LABELS[
+                      application.status as keyof typeof APPLICATION_STATUS_LABELS
+                    ] ?? application.status}
+                  </span>
+                )}
               </dd>
             </div>
-          ) : null}
-          <div>
-            <dt className="text-muted-foreground">Created</dt>
-            <dd className="text-muted-foreground">
-              {application.createdAt
-                ? format(new Date(application.createdAt), "MM/dd/yyyy HH:mm:ss")
-                : "—"}
-            </dd>
+            {isAdmin ? (
+              <div>
+                <dt className="text-muted-foreground">Bot</dt>
+                <dd className="mt-1">
+                  <ApplicationBotToggle bot={application.bot} onToggle={onToggleBot} />
+                </dd>
+              </div>
+            ) : null}
           </div>
-          <div>
-            <dt className="text-muted-foreground">Updated</dt>
-            <dd className="text-muted-foreground">
-              {application.updatedAt
-                ? format(new Date(application.updatedAt), "MM/dd/yyyy HH:mm:ss")
-                : "—"}
-            </dd>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <dt className="text-muted-foreground">Created</dt>
+              <dd className="text-muted-foreground">
+                {application.createdAt
+                  ? format(new Date(application.createdAt), "MM/dd/yyyy HH:mm:ss")
+                  : "—"}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Updated</dt>
+              <dd className="text-muted-foreground">
+                {application.updatedAt
+                  ? format(new Date(application.updatedAt), "MM/dd/yyyy HH:mm:ss")
+                  : "—"}
+              </dd>
+            </div>
           </div>
         </dl>
 

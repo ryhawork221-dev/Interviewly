@@ -55,7 +55,7 @@ function eventSortKey(row: MonthGridInterviewRow): number {
 
 const eventRowClassName = (inMonth: boolean, canceled?: boolean) =>
   cn(
-    "h-auto w-full justify-start gap-1 rounded px-0.5 py-px text-left text-[11px] leading-tight font-normal",
+    "h-auto w-full justify-start gap-1 rounded px-0.5 py-px text-left text-xs leading-tight font-normal",
     inMonth ? "text-foreground" : "text-muted-foreground",
     canceled && "line-through opacity-70"
   );
@@ -141,7 +141,7 @@ export function InterviewMonthGrid({
         {WEEKDAY_HEADERS.map((d) => (
           <div
             key={d}
-            className="border-l border-border px-2 py-2 text-center text-[11px] font-medium uppercase tracking-wide text-muted-foreground first:border-l-0"
+            className="border-l border-border px-2 py-2 text-center text-xs font-medium uppercase tracking-wide text-muted-foreground first:border-l-0"
           >
             {d}
           </div>

@@ -74,14 +74,14 @@ export function Navbar() {
                   aria-live="off"
                 />
               }
-              className="h-auto max-w-[min(100%,16rem)] truncate border-emerald-600/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold tabular-nums tracking-wide text-emerald-800 dark:border-emerald-400/40 dark:bg-emerald-400/15 dark:text-emerald-300 sm:max-w-none sm:text-xs"
+              className="h-auto max-w-[min(100%,16rem)] truncate border-emerald-600/40 bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold tabular-nums tracking-wide text-emerald-800 dark:border-emerald-400/40 dark:bg-emerald-400/15 dark:text-emerald-300 sm:max-w-none sm:text-xs"
             >
               {formatNavbarClockLabel(clockNow)}
             </Badge>
           ) : (
             <Badge
               variant="outline"
-              className="invisible h-auto max-w-[min(100%,16rem)] truncate px-2.5 py-1 text-[11px] font-semibold tabular-nums sm:max-w-none sm:text-xs"
+              className="invisible h-auto max-w-[min(100%,16rem)] truncate px-2.5 py-1 text-xs font-semibold tabular-nums sm:max-w-none sm:text-xs"
               aria-hidden
             >
               EDT January 01, Monday, 00:00:00 AM
@@ -105,7 +105,7 @@ export function Navbar() {
                   <BubbleReactions
                     side="bottom"
                     align="start"
-                    className="pointer-events-none left-1/2 right-auto h-5 min-w-5 -translate-x-1/2 justify-center bg-destructive px-1.5 text-[11px] font-bold text-highlight-foreground ring ring-background"
+                    className="pointer-events-none left-1/2 right-auto h-5 min-w-5 -translate-x-1/2 justify-center bg-destructive px-1.5 text-xs font-bold text-highlight-foreground ring ring-background"
                     aria-label={`${todayInterviewCount} interviews today`}
                   >
                     {todayInterviewCount > 99 ? "99+" : todayInterviewCount}

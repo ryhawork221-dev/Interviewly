@@ -1,6 +1,5 @@
 "use client";
 
-import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
 /**
@@ -11,35 +10,48 @@ export function JobTitleLink({
   link,
   className = "text-foreground",
   linkClassName = "",
+  wrap = false,
   onLinkClick,
 }: {
   title?: string | null;
   link?: string | null;
   className?: string;
   linkClassName?: string;
+  /** When true, show the full title with wrapping instead of truncating. */
+  wrap?: boolean;
   onLinkClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void;
 }) {
   const label = title?.trim() || "—";
   const href = link?.trim();
+  const textClass = wrap
+    ? "whitespace-normal break-words"
+    : "block truncate";
+
   if (href) {
     return (
-      <Badge
-        variant="link"
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={onLinkClick}
+        title={wrap ? undefined : label === "—" ? href : label}
         className={cn(
-          "h-auto max-w-full truncate p-0 text-sm font-medium",
-          linkClassName
+          "font-medium text-primary underline-offset-4 hover:underline",
+          textClass,
+          linkClassName,
+          className,
         )}
-        title={label === "—" ? href : label}
-        render={
-          <a href={href} target="_blank" rel="noopener noreferrer" onClick={onLinkClick} />
-        }
       >
         {label === "—" ? "Open posting" : label}
-      </Badge>
+      </a>
     );
   }
+
   return (
-    <span className={cn("block truncate", className)} title={label}>
+    <span
+      className={cn(textClass, className)}
+      title={wrap ? undefined : label}
+    >
       {label}
     </span>
   );

@@ -49,7 +49,7 @@ import {
   type VisibilityState,
   useReactTable,
 } from "@tanstack/react-table";
-import { MoreVertical, Pencil, Trash2, CalendarPlus, ListOrdered } from "lucide-react";
+import { MoreVertical, Pencil, Trash2, CalendarPlus, ListOrdered, Eye } from "lucide-react";
 
 const PAGE_SIZES = [10, 25, 50, 100];
 
@@ -747,6 +747,12 @@ function ApplicationsPageContent() {
               <DropdownMenuContent align="end" className="w-44">
                 <DropdownMenuItem
                   onClick={() => router.push(`/applications/${row.original._id}`)}
+                >
+                  <Eye />
+                  View
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => router.push(`/applications/${row.original._id}/edit`)}
                 >
                   <Pencil />
                   Edit

@@ -140,7 +140,7 @@ export default function ApplicationDetailPage() {
           ← Applications
         </Button>
       </div>
-      <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
+      <div className="grid items-start gap-6 lg:grid-cols-[320px_1fr]">
         <ApplicationDetailsSidebar
           application={application}
           applicationId={id}

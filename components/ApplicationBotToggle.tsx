@@ -1,7 +1,6 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { ToggleSwitch } from "@/components/ToggleSwitch";
 
 function HumanIcon({ className }: { className?: string }) {
   return (
@@ -47,38 +46,31 @@ interface ApplicationBotToggleProps {
 
 export function ApplicationBotToggle({ bot, onToggle, size = "md" }: ApplicationBotToggleProps) {
   const iconClass = size === "sm" ? "h-3.5 w-3.5" : "h-4 w-4";
-  const buttonSize = size === "sm" ? "icon-xs" : "icon-sm";
 
   return (
-    <div
-      className="inline-flex rounded-md border border-border bg-background p-0.5"
-      role={onToggle ? "group" : undefined}
+    <ToggleSwitch
+      value={bot ? "bot" : "human"}
+      options={[
+        {
+          value: "human",
+          label: "Human",
+          title: "Manual",
+          icon: <HumanIcon className={iconClass} />,
+        },
+        {
+          value: "bot",
+          label: "Bot",
+          title: "Bot",
+          icon: <RobotIcon className={iconClass} />,
+        },
+      ]}
+      onChange={
+        onToggle
+          ? (value) => onToggle(value === "bot")
+          : undefined
+      }
+      size={size}
       aria-label={bot ? "Bot application" : "Manual application"}
-    >
-      <Button
-        type="button"
-        variant={!bot ? "default" : "ghost"}
-        size={buttonSize}
-        disabled={!onToggle}
-        onClick={() => onToggle?.(false)}
-        title="Manual"
-        aria-pressed={!bot}
-        className={cn(!bot ? "" : "text-muted-foreground")}
-      >
-        <HumanIcon className={iconClass} />
-      </Button>
-      <Button
-        type="button"
-        variant={bot ? "default" : "ghost"}
-        size={buttonSize}
-        disabled={!onToggle}
-        onClick={() => onToggle?.(true)}
-        title="Bot"
-        aria-pressed={bot}
-        className={cn(bot ? "" : "text-muted-foreground")}
-      >
-        <RobotIcon className={iconClass} />
-      </Button>
-    </div>
+    />
   );
 }

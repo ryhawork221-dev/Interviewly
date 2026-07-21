@@ -1,13 +1,12 @@
 "use client";
 
 import { InterviewSlotPicker } from "@/components/InterviewSlotPicker";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ToggleSwitch } from "@/components/ToggleSwitch";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import {
@@ -19,6 +18,7 @@ import {
   type InterviewWorkflowStatus,
   type ScheduleQueueMode,
 } from "@/types";
+import { Phone, Video } from "lucide-react";
 
 export interface InterviewPanelPayload {
   _id: string;
@@ -35,8 +35,6 @@ interface InterviewerOption {
 interface InterviewSchedulingPanelProps {
   data: InterviewPanelPayload;
   interviewers: InterviewerOption[];
-  error: string;
-  saveOk: boolean;
   saving: boolean;
   rescheduling?: boolean;
   patchField: (key: "status" | "scheduleQueueMode", value: string | InterviewWorkflowStatus | ScheduleQueueMode | null) => void;
@@ -51,8 +49,6 @@ const EMPTY_INTERVIEWER = "__none__";
 export function InterviewSchedulingPanel({
   data,
   interviewers,
-  error,
-  saveOk,
   saving,
   rescheduling = false,
   patchField,
@@ -64,44 +60,29 @@ export function InterviewSchedulingPanel({
 
   return (
     <Card className="lg:sticky lg:top-16 lg:max-h-[calc(100vh-5rem)] lg:overflow-y-auto">
-      <CardHeader>
+      <CardHeader className="pb-3">
         <CardTitle>Interview scheduling</CardTitle>
-        <p className="text-xs text-muted-foreground">
-          Set date, time, and round before marking <span className="font-medium text-foreground">Scheduled</span>.
-        </p>
       </CardHeader>
-      <CardContent className="space-y-4">
-        {error ? (
-          <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        ) : null}
-        {saveOk ? (
-          <Alert>
-            <AlertDescription className="text-emerald-600 dark:text-emerald-400">Saved.</AlertDescription>
-          </Alert>
-        ) : null}
-
-        <div className="space-y-3">
-          <Label className="block text-sm">
-            <span className="mb-1 block">Interview status</span>
-            <NativeSelect
-              className="w-full"
-              value={data.status}
-              onChange={(e) => patchField("status", e.target.value as InterviewWorkflowStatus)}
-            >
-              {INTERVIEW_WORKFLOW_STATUSES.map((s) => (
-                <NativeSelectOption key={s} value={s}>
-                  {INTERVIEW_WORKFLOW_LABELS[s]}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </Label>
+      <CardContent className="space-y-3">
+        <div className="space-y-1">
+          <Label className="block text-xs text-muted-foreground">Status</Label>
+          <NativeSelect
+            size="sm"
+            className="w-full"
+            value={data.status}
+            onChange={(e) => patchField("status", e.target.value as InterviewWorkflowStatus)}
+          >
+            {INTERVIEW_WORKFLOW_STATUSES.map((s) => (
+              <NativeSelectOption key={s} value={s}>
+                {INTERVIEW_WORKFLOW_LABELS[s]}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
         </div>
 
         {data.status === "scheduling" ? (
-          <div>
-            <Label className="mb-2 block text-sm">Schedule queue</Label>
+          <div className="space-y-1">
+            <Label className="block text-xs text-muted-foreground">Queue</Label>
             <div className="inline-flex rounded-md border border-border bg-background p-0.5">
               {SCHEDULE_QUEUE_MODES.map((mode) => (
                 <Button
@@ -118,112 +99,97 @@ export function InterviewSchedulingPanel({
           </div>
         ) : null}
 
-        <Separator />
+        <InterviewSlotPicker
+          date={iv.date}
+          time={iv.time}
+          durationMinutes={iv.durationMinutes}
+          onChange={(next) => patchInterview(next)}
+        />
 
-        <div>
-          <h3 className="mb-2 text-sm font-semibold text-foreground">Scheduled slot</h3>
-          <div className="space-y-3">
-            <InterviewSlotPicker
-              date={iv.date}
-              time={iv.time}
-              durationMinutes={iv.durationMinutes}
-              onChange={(next) => patchInterview(next)}
+        <div className="grid grid-cols-[3rem_auto_minmax(0,1fr)] items-end gap-2">
+          <div className="space-y-1">
+            <span className="block text-xs font-medium text-muted-foreground">Round</span>
+            <Input
+              type="number"
+              min={1}
+              value={iv.round ?? ""}
+              onChange={(e) =>
+                patchInterview({
+                  round: e.target.value ? Number(e.target.value) : undefined,
+                })
+              }
+              className="h-7 px-1.5 text-center tabular-nums"
             />
-
-            <div className="flex flex-wrap items-stretch gap-x-3 gap-y-2">
-              <div className="flex min-w-13 flex-col justify-end gap-1">
-                <span className="h-4 text-[11px] font-medium leading-4 text-muted-foreground">Round</span>
-                <Input
-                  type="number"
-                  min={1}
-                  value={iv.round ?? ""}
-                  onChange={(e) =>
-                    patchInterview({
-                      round: e.target.value ? Number(e.target.value) : undefined,
-                    })
-                  }
-                  className="box-border h-8 w-14 px-1.5 text-center tabular-nums leading-none"
-                />
-              </div>
-              <div className="flex flex-col justify-end gap-1">
-                <span className="h-4 text-[11px] font-medium leading-4 text-muted-foreground">Platform</span>
-                <div
-                  className="inline-flex h-8 divide-x divide-border overflow-hidden rounded-md border border-border"
-                  role="group"
-                  aria-label="Interview platform"
-                >
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={iv.platform !== "phone" ? "default" : "ghost"}
-                    onClick={() => patchInterview({ platform: "video" })}
-                    title="Video"
-                    className="min-h-0 min-w-8 flex-1 rounded-none px-2"
-                  >
-                    <span aria-hidden>💻</span>
-                    <span className="sr-only">Video</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={iv.platform === "phone" ? "default" : "ghost"}
-                    onClick={() => patchInterview({ platform: "phone" })}
-                    title="Phone"
-                    className="min-h-0 min-w-8 flex-1 rounded-none px-2"
-                  >
-                    <span aria-hidden>📞</span>
-                    <span className="sr-only">Phone</span>
-                  </Button>
-                </div>
-              </div>
-              <div className="flex min-w-32 flex-1 flex-col justify-end gap-1">
-                <span className="h-4 text-[11px] font-medium leading-4 text-muted-foreground">
-                  Interviewer
-                </span>
-                <NativeSelect
-                  size="sm"
-                  className="h-8 w-full"
-                  value={iv.interviewerId ?? EMPTY_INTERVIEWER}
-                  onChange={(e) =>
-                    patchInterview({
-                      interviewerId:
-                        !e.target.value || e.target.value === EMPTY_INTERVIEWER
-                          ? undefined
-                          : e.target.value,
-                    })
-                  }
-                >
-                  <NativeSelectOption value={EMPTY_INTERVIEWER}>—</NativeSelectOption>
-                  {interviewers.map((p) => (
-                    <NativeSelectOption key={p._id} value={p._id}>
-                      {p.name}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              </div>
-            </div>
-            <Label className="block text-sm">
-              <span className="mb-1 block text-muted-foreground">Note</span>
-              <Textarea
-                rows={3}
-                value={iv.note ?? ""}
-                onChange={(e) => patchInterview({ note: e.target.value })}
-              />
-            </Label>
-            <Label className="block text-sm">
-              <span className="mb-1 block text-muted-foreground">Description (Markdown)</span>
-              <Textarea
-                rows={6}
-                value={iv.description ?? ""}
-                onChange={(e) => patchInterview({ description: e.target.value })}
-                placeholder="Prep notes, links, agenda…"
-                className="font-mono"
-              />
-            </Label>
+          </div>
+          <div className="space-y-1">
+            <span className="block text-xs font-medium text-muted-foreground">Platform</span>
+            <ToggleSwitch
+              size="sm"
+              value={iv.platform === "phone" ? "phone" : "video"}
+              options={[
+                {
+                  value: "video",
+                  label: "Video",
+                  icon: <Video className="size-3.5" />,
+                },
+                {
+                  value: "phone",
+                  label: "Phone",
+                  icon: <Phone className="size-3.5" />,
+                },
+              ]}
+              onChange={(platform) => patchInterview({ platform })}
+              aria-label="Interview platform"
+            />
+          </div>
+          <div className="min-w-0 space-y-1">
+            <span className="block text-xs font-medium text-muted-foreground">
+              Interviewer
+            </span>
+            <NativeSelect
+              size="sm"
+              className="h-7 w-full"
+              value={iv.interviewerId ?? EMPTY_INTERVIEWER}
+              onChange={(e) =>
+                patchInterview({
+                  interviewerId:
+                    !e.target.value || e.target.value === EMPTY_INTERVIEWER
+                      ? undefined
+                      : e.target.value,
+                })
+              }
+            >
+              <NativeSelectOption value={EMPTY_INTERVIEWER}>—</NativeSelectOption>
+              {interviewers.map((p) => (
+                <NativeSelectOption key={p._id} value={p._id}>
+                  {p.name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
           </div>
         </div>
 
-        <div className="space-y-2">
+        <Label className="block text-xs text-muted-foreground">
+          <span className="mb-1 block">Note</span>
+          <Textarea
+            rows={2}
+            value={iv.note ?? ""}
+            onChange={(e) => patchInterview({ note: e.target.value })}
+            className="min-h-16 text-sm"
+          />
+        </Label>
+        <Label className="block text-xs text-muted-foreground">
+          <span className="mb-1 block">Description (Markdown)</span>
+          <Textarea
+            rows={4}
+            value={iv.description ?? ""}
+            onChange={(e) => patchInterview({ description: e.target.value })}
+            placeholder="Prep notes, links, agenda…"
+            className="min-h-24 max-h-60 font-mono text-sm"
+          />
+        </Label>
+
+        <div className="space-y-2 pt-1">
           <Button type="button" disabled={saving} onClick={onSave} className="w-full">
             {saving ? "Saving…" : "Save interview"}
           </Button>

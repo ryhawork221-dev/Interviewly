@@ -3,6 +3,7 @@
 import { useEffect, useState, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useRouter, useParams } from "next/navigation";
+import { Download, Loader2 } from "lucide-react";
 import { ResumePreview } from "@/components/ResumePreview";
 import { CodeEditor } from "@/components/CodeEditor";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -19,6 +20,12 @@ import {
   loadTemplatesWithContent,
   updateApplication,
 } from "@/lib/graphql/api";
+
+type DownloadKind = "pdf" | "docx";
+
+function DownloadButtonIcon({ loading }: { loading: boolean }) {
+  return loading ? <Loader2 className="animate-spin" /> : <Download />;
+}
 
 const DEFAULT_RESUME_JSON = `{
   "info": {
@@ -81,6 +88,7 @@ export default function EditApplicationPage() {
   const [saveLoading, setSaveLoading] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [downloadError, setDownloadError] = useState("");
+  const [downloading, setDownloading] = useState<DownloadKind | null>(null);
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [loading, setLoading] = useState(true);
   const hasPopulated = useRef(false);
@@ -157,6 +165,7 @@ export default function EditApplicationPage() {
   const handleDownloadPdf = async () => {
     if (!resumeDataForExport || !selectedTemplateId) return;
     setDownloadError("");
+    setDownloading("pdf");
     try {
       const res = await fetch("/api/file/download", {
         method: "POST",
@@ -180,12 +189,15 @@ export default function EditApplicationPage() {
       URL.revokeObjectURL(url);
     } catch (e) {
       setDownloadError(e instanceof Error ? e.message : "PDF download failed");
+    } finally {
+      setDownloading(null);
     }
   };
 
   const handleDownloadDocx = async () => {
     if (!resumeDataForExport) return;
     setDownloadError("");
+    setDownloading("docx");
     try {
       await downloadResumeAsDocx(
         resumeDataForExport,
@@ -193,6 +205,8 @@ export default function EditApplicationPage() {
       );
     } catch (e) {
       setDownloadError(e instanceof Error ? e.message : "DOCX download failed");
+    } finally {
+      setDownloading(null);
     }
   };
 
@@ -385,13 +399,25 @@ export default function EditApplicationPage() {
               <Button
                 type="button"
                 size="sm"
-                onClick={handleDownloadPdf}
-                disabled={!selectedTemplateId}
+                onClick={() => void handleDownloadPdf()}
+                disabled={!selectedTemplateId || downloading !== null}
+                title="Download PDF"
+                aria-label="Download PDF"
               >
-                Download PDF
+                <DownloadButtonIcon loading={downloading === "pdf"} />
+                PDF
               </Button>
-              <Button type="button" size="sm" variant="outline" onClick={handleDownloadDocx}>
-                Download DOCX
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void handleDownloadDocx()}
+                disabled={downloading !== null}
+                title="Download DOCX"
+                aria-label="Download DOCX"
+              >
+                <DownloadButtonIcon loading={downloading === "docx"} />
+                DOCX
               </Button>
             </>
           ) : null}

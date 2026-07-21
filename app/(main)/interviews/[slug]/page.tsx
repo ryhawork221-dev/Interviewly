@@ -32,6 +32,7 @@ import {
   updateApplicationStatus,
   updateInterview,
 } from "@/lib/graphql/api";
+import { toastPromise } from "@/lib/toast";
 
 interface InterviewPayload {
   _id: string;
@@ -81,7 +82,6 @@ export default function InterviewDetailPage() {
   const [saving, setSaving] = useState(false);
   const [rescheduling, setRescheduling] = useState(false);
   const [error, setError] = useState("");
-  const [saveOk, setSaveOk] = useState(false);
 
   const loadApplicationContext = useCallback(async (appId: string) => {
     const [app, tmpls, profs, ivList] = await Promise.all([
@@ -131,7 +131,6 @@ export default function InterviewDetailPage() {
 
   const patchField = <K extends keyof InterviewPayload>(key: K, value: InterviewPayload[K]) => {
     setData((prev) => (prev ? { ...prev, [key]: value } : prev));
-    setSaveOk(false);
   };
 
   const patchInterview = (partial: Partial<InterviewDetails>) => {
@@ -143,14 +142,11 @@ export default function InterviewDetailPage() {
         interview: { ...cur, ...partial },
       };
     });
-    setSaveOk(false);
   };
 
   const handleSave = async () => {
     if (!slug || !data) return;
     setSaving(true);
-    setError("");
-    setSaveOk(false);
     try {
       const rawIv = { ...(data.interview ?? {}) } as InterviewDetails;
       const interview = {
@@ -158,12 +154,19 @@ export default function InterviewDetailPage() {
         time: normalizeStoredInterviewTime(rawIv.time as string | undefined),
         platform: rawIv.platform === "phone" ? ("phone" as const) : ("video" as const),
       };
-      const j = await updateInterview({
-        slug,
-        status: data.status,
-        scheduleQueueMode: data.status === "scheduling" ? data.scheduleQueueMode ?? "todo" : null,
-        interview,
-      });
+      const j = await toastPromise(
+        updateInterview({
+          slug,
+          status: data.status,
+          scheduleQueueMode: data.status === "scheduling" ? data.scheduleQueueMode ?? "todo" : null,
+          interview,
+        }),
+        {
+          loading: "Saving interview…",
+          success: "Interview saved",
+          error: (e) => (e instanceof Error ? e.message : "Save failed"),
+        },
+      );
       setData((prev) =>
         prev
           ? {
@@ -173,9 +176,8 @@ export default function InterviewDetailPage() {
             }
           : (j as unknown as InterviewPayload)
       );
-      setSaveOk(true);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Save failed");
+    } catch {
+      // toastPromise already surfaced the error
     } finally {
       setSaving(false);
     }
@@ -191,18 +193,20 @@ export default function InterviewDetailPage() {
       return;
     }
     setRescheduling(true);
-    setError("");
-    setSaveOk(false);
     try {
-      const j = await updateInterview({ slug, reschedule: true });
+      const j = await toastPromise(updateInterview({ slug, reschedule: true }), {
+        loading: "Rescheduling…",
+        success: "Interview rescheduled",
+        error: (e) => (e instanceof Error ? e.message : "Reschedule failed"),
+      });
       const next = j as unknown as InterviewPayload;
       const appId = data.applicationId;
       const newSlug = interviewDetailSlug(appId, next._id);
       setData({ ...next, applicationId: appId });
       router.replace(`/interviews/${encodeURIComponent(newSlug)}`);
       await loadApplicationContext(appId);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Reschedule failed");
+    } catch {
+      // toastPromise already surfaced the error
     } finally {
       setRescheduling(false);
     }
@@ -369,8 +373,6 @@ export default function InterviewDetailPage() {
               interview: data.interview,
             }}
             interviewers={interviewers}
-            error={error}
-            saveOk={saveOk}
             saving={saving}
             rescheduling={rescheduling}
             patchField={(key, value) =>
