@@ -384,8 +384,8 @@ export const typeDefs = /* GraphQL */ `
 
     createApplication(input: ApplicationInput!): CreateResult!
     updateApplication(id: ID!, input: ApplicationInput!): MutationResult!
-    updateApplicationStatus(id: ID!, status: ApplicationStatus, bot: Boolean): MutationResult!
-    deleteApplication(id: ID!): MutationResult!
+    updateApplicationsStatus(ids: [ID!]!, status: ApplicationStatus, bot: Boolean): MutationResult!
+    deleteApplications(ids: [ID!]!): MutationResult!
     generateResume(
       company: String
       title: String

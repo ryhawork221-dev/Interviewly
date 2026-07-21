@@ -462,17 +462,17 @@ export async function gqlMarkApplicationWithheld(applicationId: string): Promise
 
 export async function gqlDeleteApplication(applicationId: string): Promise<void> {
   try {
-    const res = await extensionApollo.mutate<{ deleteApplication: { ok: boolean } }>({
+    const res = await extensionApollo.mutate<{ deleteApplications: { ok: boolean } }>({
       mutation: gql`
-        mutation DeleteApplication($id: ID!) {
-          deleteApplication(id: $id) {
+        mutation DeleteApplications($ids: [ID!]!) {
+          deleteApplications(ids: $ids) {
             ok
           }
         }
       `,
-      variables: { id: applicationId },
+      variables: { ids: [applicationId] },
     });
-    if (!res.data?.deleteApplication?.ok) throw new Error("Delete failed");
+    if (!res.data?.deleteApplications?.ok) throw new Error("Delete failed");
   } catch (err) {
     throw new Error(gqlErrorMessage(err, "Delete failed"));
   }

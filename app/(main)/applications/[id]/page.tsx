@@ -17,12 +17,12 @@ import type {
 } from "@/components/applicationDetailTypes";
 import {
   createInterview,
-  deleteApplication,
+  deleteApplications,
   loadApplication,
   loadInterviews,
   loadProfileOptions,
   loadTemplatesWithContent,
-  updateApplicationStatus,
+  updateApplicationsStatus,
 } from "@/lib/graphql/api";
 
 interface Profile {
@@ -99,7 +99,7 @@ export default function ApplicationDetailPage() {
     const prev = application;
     setApplication((a) => (a ? { ...a, status } : a));
     try {
-      await updateApplicationStatus(id, { status });
+      await updateApplicationsStatus([id], { status });
     } catch {
       setApplication(prev);
     }
@@ -109,7 +109,7 @@ export default function ApplicationDetailPage() {
     const prev = application;
     setApplication((a) => (a ? { ...a, bot } : a));
     try {
-      await updateApplicationStatus(id, { bot });
+      await updateApplicationsStatus([id], { bot });
     } catch {
       setApplication(prev);
     }
@@ -118,7 +118,7 @@ export default function ApplicationDetailPage() {
   const handleDelete = async () => {
     if (!confirm("Delete this application?")) return;
     try {
-      await deleteApplication(id);
+      await deleteApplications([id]);
       router.push("/applications");
     } catch {
       // ignore

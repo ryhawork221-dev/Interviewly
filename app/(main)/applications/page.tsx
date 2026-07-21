@@ -33,10 +33,10 @@ import { interviewDetailSlug } from "@/lib/interviewSlug";
 import { APPLICATION_STATUSES, APPLICATION_STATUS_LABELS } from "@/types";
 import {
   createInterview,
-  deleteApplication,
+  deleteApplications,
   loadApplications,
   loadProfileOptions,
-  updateApplicationStatus,
+  updateApplicationsStatus,
 } from "@/lib/graphql/api";
 import { toastPromise } from "@/lib/toast";
 import {
@@ -52,6 +52,17 @@ import {
 import { MoreVertical, Pencil, Trash2, CalendarPlus, ListOrdered, Eye } from "lucide-react";
 
 const PAGE_SIZES = [10, 25, 50, 100];
+const DEFAULT_PAGE_SIZE = 10;
+
+function parsePageParam(value: string | null): number {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 1 ? n : 1;
+}
+
+function parseLimitParam(value: string | null): number {
+  const n = Number(value);
+  return PAGE_SIZES.includes(n) ? n : DEFAULT_PAGE_SIZE;
+}
 
 function applicationStatusBadgeClass(status: string): string {
   switch (status) {
@@ -199,6 +210,8 @@ function ApplicationsPageContent() {
     sessionStatus === "authenticated" &&
     Boolean((session?.user as { isAdmin?: boolean } | undefined)?.isAdmin);
   const searchParam = searchParams.get("q") ?? "";
+  const page = parsePageParam(searchParams.get("page"));
+  const pageSize = parseLimitParam(searchParams.get("limit"));
 
   const [applications, setApplications] = useState<Application[]>([]);
   const [total, setTotal] = useState(0);
@@ -206,8 +219,6 @@ function ApplicationsPageContent() {
     { _id: string; detailLink?: string; profileName: string; color?: string }[]
   >([]);
   const [loading, setLoading] = useState(true);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>(() =>
@@ -217,7 +228,6 @@ function ApplicationsPageContent() {
   const [batchUpdating, setBatchUpdating] = useState(false);
   const [searchQuery, setSearchQuery] = useState(searchParam);
   const [initialFetchDone, setInitialFetchDone] = useState(false);
-  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const userFilterChangeRef = useRef(false);
 
   const updateUrl = useCallback(
@@ -257,8 +267,11 @@ function ApplicationsPageContent() {
           ? String(createdValue[1])
           : null;
 
+      const trimmedSearch = searchQuery.trim();
       updateUrl({
         p: null,
+        page: null,
+        q: trimmedSearch || null,
         profile: profileValues.length ? profileValues.join(",") : null,
         status: statusValues.length ? statusValues.join(",") : null,
         bot: isAdmin && botValues.length ? botValues.join(",") : null,
@@ -266,7 +279,7 @@ function ApplicationsPageContent() {
         createdTo: createdToTs,
       });
     },
-    [isAdmin, updateUrl]
+    [isAdmin, searchQuery, updateUrl]
   );
 
   useEffect(() => {
@@ -284,19 +297,14 @@ function ApplicationsPageContent() {
     syncFiltersToUrl(columnFilters);
   }, [columnFilters, syncFiltersToUrl]);
 
-  useEffect(() => {
-    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
-    searchDebounceRef.current = setTimeout(() => {
-      const trimmed = searchQuery.trim();
-      if (trimmed !== searchParam) {
-        setPage(1);
-        updateUrl({ q: trimmed || null });
-      }
-    }, 500);
-    return () => {
-      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
-    };
-  }, [searchQuery, searchParam, updateUrl]);
+  const commitSearchQuery = useCallback(
+    (raw?: string) => {
+      const trimmed = (raw ?? searchQuery).trim();
+      if (trimmed === searchParam) return;
+      updateUrl({ q: trimmed || null, page: null });
+    },
+    [searchQuery, searchParam, updateUrl]
+  );
 
   useEffect(() => {
     loadProfileOptions().then(setProfiles).catch(() => { });
@@ -308,10 +316,6 @@ function ApplicationsPageContent() {
       updateUrl({ bot: null });
     }
   }, [sessionStatus, isAdmin, searchParams, updateUrl]);
-
-  useEffect(() => {
-    setPage(1);
-  }, [searchParam, columnFilters]);
 
   const profileFilterValues = useMemo(
     () => getArrayFilterValue(columnFilters, "profile"),
@@ -437,7 +441,7 @@ function ApplicationsPageContent() {
     const prev = applications;
     setApplications((rows) => rows.map((a) => (a._id === id ? { ...a, status } : a)));
     try {
-      await toastPromise(updateApplicationStatus(id, { status }), {
+      await toastPromise(updateApplicationsStatus([id], { status }), {
         loading: "Updating…",
         success: "Status updated",
         error: "Failed to update status",
@@ -451,7 +455,7 @@ function ApplicationsPageContent() {
     const prev = applications;
     setApplications((rows) => rows.map((a) => (a._id === id ? { ...a, bot } : a)));
     try {
-      await toastPromise(updateApplicationStatus(id, { bot }), {
+      await toastPromise(updateApplicationsStatus([id], { bot }), {
         loading: "Updating…",
         success: bot ? "Marked as bot" : "Marked as non-bot",
         error: "Failed to update bot",
@@ -464,7 +468,7 @@ function ApplicationsPageContent() {
   const handleDelete = async (id: string) => {
     if (!confirm("Delete this application?")) return;
     try {
-      await toastPromise(deleteApplication(id), {
+      await toastPromise(deleteApplications([id]), {
         loading: "Deleting…",
         success: "Application deleted",
         error: "Failed to delete application",
@@ -485,14 +489,11 @@ function ApplicationsPageContent() {
     if (!confirm(`Delete ${selectedIds.length} selected application(s)?`)) return;
     setBatchDeleting(true);
     try {
-      await toastPromise(
-        Promise.all(selectedIds.map((id) => deleteApplication(id))),
-        {
-          loading: "Deleting…",
-          success: `${selectedIds.length} application(s) deleted`,
-          error: "Failed to delete applications",
-        },
-      );
+      await toastPromise(deleteApplications(selectedIds), {
+        loading: "Deleting…",
+        success: `${selectedIds.length} application(s) deleted`,
+        error: "Failed to delete applications",
+      });
       setRowSelection({});
       refetch();
     } catch {
@@ -514,16 +515,11 @@ function ApplicationsPageContent() {
     );
     setBatchUpdating(true);
     try {
-      await toastPromise(
-        Promise.all(
-          selectedIds.map((id) => updateApplicationStatus(id, { status })),
-        ),
-        {
-          loading: "Updating…",
-          success: "Status updated",
-          error: "Failed to update status",
-        },
-      );
+      await toastPromise(updateApplicationsStatus(selectedIds, { status }), {
+        loading: "Updating…",
+        success: "Status updated",
+        error: "Failed to update status",
+      });
     } catch {
       setApplications(prev);
     } finally {
@@ -540,16 +536,11 @@ function ApplicationsPageContent() {
     );
     setBatchUpdating(true);
     try {
-      await toastPromise(
-        Promise.all(
-          selectedIds.map((id) => updateApplicationStatus(id, { bot })),
-        ),
-        {
-          loading: "Updating…",
-          success: bot ? "Marked as bot" : "Marked as non-bot",
-          error: "Failed to update bot",
-        },
-      );
+      await toastPromise(updateApplicationsStatus(selectedIds, { bot }), {
+        loading: "Updating…",
+        success: bot ? "Marked as bot" : "Marked as non-bot",
+        error: "Failed to update bot",
+      });
     } catch {
       setApplications(prev);
     } finally {
@@ -832,13 +823,16 @@ function ApplicationsPageContent() {
       const current = { pageIndex: page - 1, pageSize };
       const next = typeof updater === "function" ? updater(current) : updater;
       if (next.pageSize !== pageSize) {
-        setPageSize(next.pageSize);
-        setPage(1);
+        updateUrl({
+          limit: next.pageSize === DEFAULT_PAGE_SIZE ? null : String(next.pageSize),
+          page: null,
+        });
       } else if (next.pageIndex !== page - 1) {
-        setPage(next.pageIndex + 1);
+        const nextPage = next.pageIndex + 1;
+        updateUrl({ page: nextPage <= 1 ? null : String(nextPage) });
       }
     },
-    [page, pageSize]
+    [page, pageSize, updateUrl]
   );
 
   const table = useReactTable({
@@ -897,7 +891,18 @@ function ApplicationsPageContent() {
               type="search"
               placeholder="Company, title, or link…"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setSearchQuery(next);
+                // Native clear (×) empties the field without Enter
+                if (next === "") commitSearchQuery("");
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  commitSearchQuery(e.currentTarget.value);
+                }
+              }}
               className="h-8 max-w-sm"
             />
             <DataTableToolbar table={table} className="flex-1 p-0" />

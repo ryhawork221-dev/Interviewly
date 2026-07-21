@@ -895,32 +895,36 @@ export async function updateApplication(id: string, input: ApplicationInput) {
   );
 }
 
-export async function updateApplicationStatus(
-  id: string,
+export async function updateApplicationsStatus(
+  ids: string[],
   vars: { status?: string; bot?: boolean }
 ) {
   await runMutation(
     gql`
-      mutation UpdateApplicationStatus($id: ID!, $status: ApplicationStatus, $bot: Boolean) {
-        updateApplicationStatus(id: $id, status: $status, bot: $bot) {
+      mutation UpdateApplicationsStatus(
+        $ids: [ID!]!
+        $status: ApplicationStatus
+        $bot: Boolean
+      ) {
+        updateApplicationsStatus(ids: $ids, status: $status, bot: $bot) {
           ok
         }
       }
     `,
-    { id, ...vars }
+    { ids, ...vars }
   );
 }
 
-export async function deleteApplication(id: string) {
+export async function deleteApplications(ids: string[]) {
   await runMutation(
     gql`
-      mutation DeleteApplication($id: ID!) {
-        deleteApplication(id: $id) {
+      mutation DeleteApplications($ids: [ID!]!) {
+        deleteApplications(ids: $ids) {
           ok
         }
       }
     `,
-    { id }
+    { ids }
   );
 }
 

@@ -48,6 +48,35 @@ async function loadAppAccess(ctx: GraphQLContext) {
   return { profileIds };
 }
 
+const MAX_APPLICATION_BATCH = 200;
+
+function parseApplicationObjectIds(ids: string[] | undefined): ObjectId[] {
+  if (!ids?.length) return [];
+  if (ids.length > MAX_APPLICATION_BATCH) {
+    throw badRequest(`At most ${MAX_APPLICATION_BATCH} applications per batch`);
+  }
+  const oids: ObjectId[] = [];
+  const seen = new Set<string>();
+  for (const id of ids) {
+    if (typeof id !== "string" || !ObjectId.isValid(id) || seen.has(id)) continue;
+    seen.add(id);
+    oids.push(new ObjectId(id));
+  }
+  return oids;
+}
+
+function accessibleApplicationsFilter(
+  oids: ObjectId[],
+  isAdmin: boolean,
+  profileIds: ObjectId[]
+): Document {
+  const filter: Document = { _id: { $in: oids } };
+  if (!isAdmin) {
+    filter.associatedProfile = { $in: profileIds };
+  }
+  return filter;
+}
+
 export const applicationQueryResolvers = {
   applications: requireAuth(
     async (
@@ -393,21 +422,14 @@ export const applicationMutationResolvers = {
     }
   ),
 
-  updateApplicationStatus: requireAuth(
+  updateApplicationsStatus: requireAuth(
     async (
       _p: unknown,
-      args: { id: string; status?: string; bot?: boolean },
+      args: { ids: string[]; status?: string; bot?: boolean },
       ctx: GraphQLContext
     ) => {
-      if (!ObjectId.isValid(args.id)) throw badRequest("Invalid ID");
-      const oid = new ObjectId(args.id);
-      const { profileIds } = await loadAppAccess(ctx);
-      const application = await ctx.db.collection(collections.applications).findOne({ _id: oid });
-      if (!application) throw notFound("Application not found");
-      const profileId = application.associatedProfile as ObjectId;
-      if (!ctx.isAdmin && !profileIds.some((pid) => pid.toString() === profileId.toString())) {
-        throw forbidden();
-      }
+      const oids = parseApplicationObjectIds(args.ids);
+      if (!oids.length) throw badRequest("No valid IDs");
 
       const update: { updatedAt: Date; status?: ApplicationStatus; bot?: boolean } = {
         updatedAt: new Date(),
@@ -425,24 +447,37 @@ export const applicationMutationResolvers = {
         throw badRequest("Nothing to update");
       }
 
-      await ctx.db.collection(collections.applications).updateOne({ _id: oid }, { $set: update });
+      const { profileIds } = await loadAppAccess(ctx);
+      const filter = accessibleApplicationsFilter(oids, ctx.isAdmin, profileIds);
+      const result = await ctx.db
+        .collection(collections.applications)
+        .updateMany(filter, { $set: update });
+      if (result.matchedCount === 0) throw notFound("Application not found");
       return { ok: true };
     }
   ),
 
-  deleteApplication: requireAuth(
-    async (_p: unknown, args: { id: string }, ctx: GraphQLContext) => {
-      if (!ObjectId.isValid(args.id)) throw badRequest("Invalid ID");
-      const oid = new ObjectId(args.id);
+  deleteApplications: requireAuth(
+    async (_p: unknown, args: { ids: string[] }, ctx: GraphQLContext) => {
+      const oids = parseApplicationObjectIds(args.ids);
+      if (!oids.length) throw badRequest("No valid IDs");
+
       const { profileIds } = await loadAppAccess(ctx);
-      const application = await ctx.db.collection(collections.applications).findOne({ _id: oid });
-      if (!application) throw notFound("Application not found");
-      const profileId = application.associatedProfile as ObjectId;
-      if (!ctx.isAdmin && !profileIds.some((pid) => pid.toString() === profileId.toString())) {
-        throw forbidden();
-      }
-      await ctx.db.collection(collections.interviews).deleteMany({ associatedApplication: oid });
-      await ctx.db.collection(collections.applications).deleteOne({ _id: oid });
+      const filter = accessibleApplicationsFilter(oids, ctx.isAdmin, profileIds);
+      const apps = await ctx.db
+        .collection(collections.applications)
+        .find(filter)
+        .project({ _id: 1 })
+        .toArray();
+      if (apps.length === 0) throw notFound("Application not found");
+
+      const accessibleOids = apps.map((a) => a._id as ObjectId);
+      await ctx.db
+        .collection(collections.interviews)
+        .deleteMany({ associatedApplication: { $in: accessibleOids } });
+      await ctx.db
+        .collection(collections.applications)
+        .deleteMany({ _id: { $in: accessibleOids } });
       return { ok: true };
     }
   ),

@@ -22,14 +22,14 @@ import type {
 import type { AssociatedJob, InterviewDetails, InterviewWorkflowStatus, ScheduleQueueMode } from "@/types";
 import {
   createInterview,
-  deleteApplication,
+  deleteApplications,
   loadApplication,
   loadInterview,
   loadInterviewerOptions,
   loadInterviews,
   loadProfileOptions,
   loadTemplatesWithContent,
-  updateApplicationStatus,
+  updateApplicationsStatus,
   updateInterview,
 } from "@/lib/graphql/api";
 import { toastPromise } from "@/lib/toast";
@@ -226,7 +226,7 @@ export default function InterviewDetailPage() {
     if (!application) return;
     if (!confirm("Delete this application? All interviews for it will be removed.")) return;
     try {
-      await deleteApplication(application._id);
+      await deleteApplications([application._id]);
       router.push("/applications");
     } catch {
       // ignore
@@ -238,7 +238,7 @@ export default function InterviewDetailPage() {
     const prev = application;
     setApplication({ ...application, status });
     try {
-      await updateApplicationStatus(application._id, { status });
+      await updateApplicationsStatus([application._id], { status });
     } catch {
       setApplication(prev);
     }
@@ -249,7 +249,7 @@ export default function InterviewDetailPage() {
     const prev = application;
     setApplication({ ...application, bot });
     try {
-      await updateApplicationStatus(application._id, { bot });
+      await updateApplicationsStatus([application._id], { bot });
     } catch {
       setApplication(prev);
     }
