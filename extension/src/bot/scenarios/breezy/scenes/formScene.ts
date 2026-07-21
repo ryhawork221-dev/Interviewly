@@ -14,7 +14,7 @@ import {
   isSubmitButtonEnabled,
   resumeIsSatisfied,
 } from "../dom";
-import { extractForm, fillForm, validateForm } from "../form";
+import { extractForm, fillForm, validateForm, applyTemplateAnswers } from "../form";
 
 const VALIDATE_DELAY_MS = 2500;
 
@@ -44,7 +44,7 @@ export class BreezyFormScene implements BotSceneHandler {
 
     let answers = { ...loadPageAnswers() };
 
-    const fields = await extractForm({ onlyInvalid: true });
+    const fields = await extractForm({ onlyInvalid: true, loadSelectOptions: true });
     if (fields.length === 0) {
       console.log("[bot] no invalid fields to fill");
       ensureSalaryPeriodDefault();
@@ -52,6 +52,8 @@ export class BreezyFormScene implements BotSceneHandler {
       return;
     }
     console.log("[bot] invalid fields to fill", fields);
+
+    answers = applyTemplateAnswers(fields, config.profileDetail, answers);
 
     const questionFields = fields.filter(
       (field) => field.source === "question" && answers[field.id] == null

@@ -11,6 +11,7 @@ import {
   customQuestions,
   extractCheckboxOptions,
   extractRadioOptions,
+  extractSelectOptions,
   fieldIsFilledByName,
   fillCheckboxGroup,
   fillRadio,
@@ -28,6 +29,7 @@ import {
   BREEZY_PROFILE_FIELDS,
   isProfileInputName,
   profileLabelForName,
+  templateAnswerForQuestion,
 } from "./profileMap";
 
 function customQuestionFieldType(question: CustomQuestion): BotFormField["type"] {
@@ -49,6 +51,22 @@ function findCustomQuestionById(id: string): CustomQuestion | null {
   const form = getForm();
   if (!form) return null;
   return customQuestions(form).find((q) => q.id === id) ?? null;
+}
+
+/** Apply local/template answers (ack checkboxes, state, LinkedIn/GitHub) before ChatGPT. */
+export function applyTemplateAnswers(
+  fields: BotFormField[],
+  profileDetail: BotProfileDetail,
+  answers: Record<string, string | string[]>
+): Record<string, string | string[]> {
+  const next = { ...answers };
+  for (const field of fields) {
+    if (field.source !== "question") continue;
+    if (next[field.id] != null) continue;
+    const templated = templateAnswerForQuestion(field, profileDetail);
+    if (templated != null) next[field.id] = templated;
+  }
+  return next;
 }
 
 /** Extract ONLY required fields, classified as profile vs question. */
@@ -96,6 +114,8 @@ export async function extractForm(options: {
         fieldOptions = extractRadioOptions(question.element);
       } else if (question.control === "checkbox") {
         fieldOptions = extractCheckboxOptions(question.element);
+      } else if (question.control === "select") {
+        fieldOptions = extractSelectOptions(question.element);
       }
     }
 

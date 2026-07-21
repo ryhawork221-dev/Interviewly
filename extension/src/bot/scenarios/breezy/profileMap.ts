@@ -146,3 +146,24 @@ export function pickDisabilityOption(options: string[]): string {
     ""
   );
 }
+
+/**
+ * Local answers that should not go to ChatGPT (e.g. acknowledgment checkboxes).
+ */
+export function templateAnswerForQuestion(
+  field: { label: string; type: string; options?: string[] },
+  _profile: BotProfileDetail
+): string | string[] | null {
+  const options = field.options ?? [];
+
+  // Single / multi "I understand" acknowledgments
+  if (
+    field.type === "multiselect" &&
+    options.length > 0 &&
+    options.every((o) => /i understand/i.test(o))
+  ) {
+    return options;
+  }
+
+  return null;
+}

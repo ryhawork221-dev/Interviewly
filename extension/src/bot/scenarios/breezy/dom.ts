@@ -529,11 +529,18 @@ export function textInputHasValue(container: Element): boolean {
 export function selectHasValue(container: Element): boolean {
   const el = container.querySelector<HTMLSelectElement>("select");
   if (!el) return false;
-  const value = (el.value ?? "").trim();
-  if (!value) return false;
   const opt = el.selectedOptions[0];
-  const text = (opt?.textContent ?? "").trim().toLowerCase();
-  return !/^select/.test(text);
+  if (!opt || isPlaceholderOption(opt)) return false;
+  return true;
+}
+
+function isPlaceholderOption(o: HTMLOptionElement): boolean {
+  const value = (o.value ?? "").trim();
+  const text = (o.textContent ?? "").replace(/\s+/g, " ").trim();
+  if (!value && !text) return true;
+  if (/\?\s*undefined/i.test(value)) return true;
+  if (/^select(\b|$)/i.test(text)) return true;
+  return false;
 }
 
 export function customQuestionHasValue(question: CustomQuestion): boolean {
@@ -573,9 +580,16 @@ function radioOptionLabel(input: HTMLInputElement): string {
     }
   }
 
-  const sibling = input.parentElement?.querySelector("label");
-  if (sibling) {
-    const text = (sibling.textContent ?? "").replace(/\s+/g, " ").trim();
+  const siblingLabel = input.parentElement?.querySelector(":scope > label");
+  if (siblingLabel) {
+    const text = (siblingLabel.textContent ?? "").replace(/\s+/g, " ").trim();
+    if (text) return text;
+  }
+
+  // Breezy checkboxes: <li class="option"><input><span>Label</span></li>
+  const siblingSpan = input.parentElement?.querySelector(":scope > span");
+  if (siblingSpan) {
+    const text = (siblingSpan.textContent ?? "").replace(/\s+/g, " ").trim();
     if (text) return text;
   }
 
@@ -591,6 +605,15 @@ export function extractRadioOptions(container: Element): string[] {
 export function extractCheckboxOptions(container: Element): string[] {
   return Array.from(container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
     .map((input) => radioOptionLabel(input) || input.value)
+    .filter(Boolean);
+}
+
+export function extractSelectOptions(container: Element): string[] {
+  const el = container.querySelector<HTMLSelectElement>("select");
+  if (!el) return [];
+  return Array.from(el.options)
+    .filter((o) => !isPlaceholderOption(o))
+    .map((o) => (o.textContent ?? o.value).replace(/\s+/g, " ").trim())
     .filter(Boolean);
 }
 
@@ -699,15 +722,20 @@ export function ensureSalaryPeriodDefault(container?: Element | null): void {
 
 export function fillSelectInContainer(container: Element, value: string): boolean {
   if (!value.trim()) return false;
-  if (selectHasValue(container) && normalizeChoice(container.querySelector("select")!.value) === normalizeChoice(value)) {
-    return true;
-  }
 
   const el = container.querySelector<HTMLSelectElement>("select");
   if (!el) return false;
 
+  if (selectHasValue(container)) {
+    const current = el.selectedOptions[0];
+    const currentText = normalizeChoice(current?.textContent ?? el.value);
+    if (currentText === normalizeChoice(value) || normalizeChoice(el.value) === normalizeChoice(value)) {
+      return true;
+    }
+  }
+
   const wanted = normalizeChoice(value);
-  const options = Array.from(el.options);
+  const options = Array.from(el.options).filter((o) => !isPlaceholderOption(o));
   const match =
     options.find((o) => normalizeChoice(o.value) === wanted) ??
     options.find((o) => {
@@ -717,7 +745,36 @@ export function fillSelectInContainer(container: Element, value: string): boolea
   if (!match) return false;
 
   el.value = match.value;
+  // AngularJS ng-options / ng-model need a proper change cycle.
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
   triggerAngular(el);
+
+  // Force ng-model when Angular is present.
+  try {
+    const angular = (
+      window as unknown as {
+        angular?: {
+          element: (el: Element) => {
+            controller?: (name: string) => { $setViewValue?: (v: string) => void; $render?: () => void } | undefined;
+            scope?: () => { $apply?: (fn?: () => void) => void } | undefined;
+          };
+        };
+      }
+    ).angular;
+    if (angular?.element) {
+      const jq = angular.element(el);
+      const ngModel = jq.controller?.("ngModel");
+      if (ngModel?.$setViewValue) {
+        ngModel.$setViewValue(match.value);
+        ngModel.$render?.();
+        jq.scope?.()?.$apply?.();
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+
   return selectHasValue(container);
 }
 
