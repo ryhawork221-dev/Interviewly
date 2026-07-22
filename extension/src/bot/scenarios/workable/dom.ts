@@ -510,6 +510,25 @@ function clickComboboxOption(option: Element): void {
   clickTarget.click();
 }
 
+/**
+ * Close an open Workable combobox without Escape — Evergreen's apply dialog
+ * treats bubbling Escape as modal dismiss.
+ */
+async function closeWorkableCombobox(container: Element): Promise<void> {
+  const combobox = workableComboboxInContainer(container);
+  const trigger = workableComboboxTrigger(container);
+  if (!combobox || !trigger) return;
+  if (combobox.getAttribute("data-open") !== "true") return;
+
+  trigger.click();
+  await sleep(100);
+  if (combobox.getAttribute("data-open") === "true") {
+    trigger.focus();
+    trigger.click();
+    await sleep(100);
+  }
+}
+
 function detectControl(container: Element): CustomQuestionControl | null {
   if (workableComboboxInContainer(container)) return "select";
   if (container.querySelector('fieldset[role="radiogroup"], [role="radiogroup"]')) return "radio";
@@ -995,8 +1014,7 @@ export async function extractSelectOptions(container: Element): Promise<string[]
   }
 
   if (!wasOpen && combobox.getAttribute("data-open") === "true") {
-    trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    await sleep(100);
+    await closeWorkableCombobox(container);
   }
 
   return options;
@@ -1169,8 +1187,7 @@ async function fillWorkableCombobox(container: Element, value: string): Promise<
   }
 
   if (combobox.getAttribute("data-open") === "true") {
-    trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    await sleep(100);
+    await closeWorkableCombobox(container);
   }
 
   return workableComboboxMatchesAnswer(container, value);
