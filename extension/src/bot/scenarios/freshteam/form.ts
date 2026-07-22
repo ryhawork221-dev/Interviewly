@@ -32,6 +32,8 @@ function fieldType(group: Element): BotFormField["type"] {
   switch (type) {
     case "select":
       return "select";
+    case "textarea":
+      return "textarea";
     case "file":
     case "cover-letter":
     case "resume-file":

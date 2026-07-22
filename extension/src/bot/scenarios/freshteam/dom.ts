@@ -111,21 +111,25 @@ export function isRequiredGroup(group: Element): boolean {
   return label.querySelector(".required") != null;
 }
 
-type GroupControl = "text" | "select" | "file" | "cover-letter" | "resume-file";
+type GroupControl = "text" | "textarea" | "select" | "file" | "cover-letter" | "resume-file";
 
 function textInput(group: Element): HTMLInputElement | null {
   return group.querySelector<HTMLInputElement>(
-    'input[type="text"]:not([type="hidden"]), input[type="number"]:not([type="hidden"]), input[type="email"]:not([type="hidden"]), input[type="tel"]:not([type="hidden"]), input:not([type="hidden"]):not([type="file"]):not([type="submit"])'
+    'input[type="text"]:not([type="hidden"]), input[type="number"]:not([type="hidden"]), input[type="email"]:not([type="hidden"]), input[type="tel"]:not([type="hidden"]), input:not([type="hidden"]):not([type="file"]):not([type="submit"]):not([type="checkbox"]):not([type="radio"])'
   );
 }
 
-/** id attribute of the group's fillable control (input or select). */
+function textControl(group: Element): HTMLInputElement | HTMLTextAreaElement | null {
+  return group.querySelector<HTMLTextAreaElement>("textarea") ?? textInput(group);
+}
+
+/** id attribute of the group's fillable control (input, textarea, or select). */
 export function groupControlId(group: Element): string {
   if (isCoverLetterGroup(group)) return FRESHTEAM_COVER_LETTER_FIELD;
   if (isResumeFileGroup(group)) return "resume";
   if (group.classList.contains("resume-upload")) return "resume_upload";
   if (group.querySelector('input[type="file"]#uploadFile')) return "resume_upload";
-  const control = group.querySelector<HTMLElement>("select") ?? textInput(group);
+  const control = group.querySelector<HTMLElement>("select") ?? textControl(group);
   return control?.id ?? "";
 }
 
@@ -173,6 +177,7 @@ export function controlType(group: Element): GroupControl | null {
     return "file";
   }
   if (group.querySelector("select")) return "select";
+  if (group.querySelector("textarea")) return "textarea";
   if (textInput(group)) return "text";
   return null;
 }
@@ -223,7 +228,7 @@ export function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value
 }
 
 export function fillTextInput(group: Element, value: string): boolean {
-  const el = textInput(group);
+  const el = textControl(group);
   if (!el) return false;
   if ((el.value ?? "").trim().length > 0) return true;
   const normalized = isPhoneFieldId(el.id) ? normalizePhoneNumber(value) : value;
@@ -281,7 +286,7 @@ export function selectHasValue(group: Element): boolean {
 }
 
 export function nativeInputHasValue(group: Element): boolean {
-  const el = textInput(group);
+  const el = textControl(group);
   return (el?.value ?? "").trim().length > 0;
 }
 
@@ -359,6 +364,7 @@ export function groupIsFilled(group: Element, form: HTMLFormElement): boolean {
   const type = controlType(group);
   switch (type) {
     case "text":
+    case "textarea":
       return nativeInputHasValue(group);
     case "select":
       return selectHasValue(group);
