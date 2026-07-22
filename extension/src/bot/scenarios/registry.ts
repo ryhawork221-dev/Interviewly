@@ -5,6 +5,7 @@ import { ashbyScenario } from "./ashby";
 import { bamboohrScenario } from "./bamboohr";
 import { breezyScenario } from "./breezy";
 import { careersPageScenario } from "./careerspage";
+import { dayforceScenario } from "./dayforce";
 import { doverScenario } from "./dover";
 import { freshteamScenario } from "./freshteam";
 import { gemScenario } from "./gem";
@@ -32,6 +33,7 @@ export const SCENARIOS: BotScenario[] = [
   bamboohrScenario,
   breezyScenario,
   careersPageScenario,
+  dayforceScenario,
   doverScenario,
   freshteamScenario,
   gemScenario,

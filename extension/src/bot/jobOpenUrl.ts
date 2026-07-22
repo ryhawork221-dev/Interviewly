@@ -6,6 +6,7 @@ const LEVER_APPLY_SUFFIX = "/apply";
 const WORKABLE_APPLY_SUFFIX = "/apply";
 const CAREERSPAGE_APPLY_SUFFIX = "/apply";
 const JOBVITE_APPLY_SUFFIX = "/apply";
+const DAYFORCE_APPLY_SUFFIX = "/apply";
 
 /** Normalize a job URL before opening the tab (side panel only). */
 export function resolveBotJobOpenUrl(url: string): string {
@@ -17,6 +18,7 @@ export function resolveBotJobOpenUrl(url: string): string {
   if (/jobs\.workable\.com|apply\.workable\.com/i.test(url)) return resolveWorkableUrl(url);
   if (/careers-page\.com/i.test(url)) return resolveCareersPageUrl(url);
   if (/jobs\.jobvite\.com/i.test(url)) return resolveJobviteUrl(url);
+  if (/jobs\.dayforcehcm\.com/i.test(url)) return resolveDayforceUrl(url);
   return url;
 }
 
@@ -132,6 +134,29 @@ function resolveJobviteUrl(url: string): string {
     // Only bare job pages — leave /apply, confirmation, duplicate, careers, etc.
     if (!/^\/[^/]+\/job\/[^/]+$/i.test(path)) return url;
     u.pathname = `${path}${JOBVITE_APPLY_SUFFIX}`;
+    return u.href;
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * Dayforce job URLs
+ * (`jobs.dayforcehcm.com/[locale?]/[org]/[orgId]/jobs/[jobId]`) need `/apply`.
+ */
+function resolveDayforceUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    const parts = u.pathname.replace(/\/$/, "").split("/").filter(Boolean);
+    let i = 0;
+    if (parts[0] && /^[a-z]{2}-[A-Za-z]{2}$/i.test(parts[0])) i = 1;
+    if (parts[i + 2]?.toLowerCase() !== "jobs" || !parts[i + 3]) return url;
+
+    const tail = parts.slice(i + 4);
+    if (tail[0]?.toLowerCase() === "apply") return url;
+
+    const base = parts.slice(0, i + 4).join("/");
+    u.pathname = `/${base}${DAYFORCE_APPLY_SUFFIX}`;
     return u.href;
   } catch {
     return url;

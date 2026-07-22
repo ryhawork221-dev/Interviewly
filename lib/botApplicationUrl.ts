@@ -11,6 +11,7 @@ export const BOT_APPLICATION_HOST_SUFFIXES = [
   "greenhouse.io",
   "jobdiva.com",
   "jobs.ashbyhq.com",
+  "jobs.dayforcehcm.com",
   "jobs.gem.com",
   "jobs.gusto.com",
   "jobs.jobvite.com",

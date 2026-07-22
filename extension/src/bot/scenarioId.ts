@@ -44,6 +44,23 @@ const SCENARIO_URL_MATCHERS: { id: string; test: (url: string) => boolean }[] = 
     },
   },
   {
+    id: "dayforce",
+    test: (url) => {
+      try {
+        const parsed = new URL(url);
+        if (!/^jobs\.dayforcehcm\.com$/i.test(parsed.hostname)) return false;
+        const parts = parsed.pathname.replace(/\/$/, "").split("/").filter(Boolean);
+        let i = 0;
+        if (parts[0] && /^[a-z]{2}-[A-Za-z]{2}$/i.test(parts[0])) i = 1;
+        return parts[i + 2]?.toLowerCase() === "jobs" && Boolean(parts[i + 3]);
+      } catch {
+        return /jobs\.dayforcehcm\.com\/(?:[a-z]{2}-[A-Za-z]{2}\/)?[^/]+\/[^/]+\/jobs\/[^/?#]+/i.test(
+          url
+        );
+      }
+    },
+  },
+  {
     id: "dover",
     test: (url) => {
       try {
