@@ -242,7 +242,11 @@ function precedingHeading(el: Element): HTMLElement | null {
     if (node instanceof HTMLElement && /^H[1-6]$/i.test(node.tagName)) return node;
     node = node.previousElementSibling;
   }
-  return el.closest(".section, .question, .multiplechoice, .desired-salary")?.querySelector("h3, h2") ?? null;
+  return (
+    el.closest(
+      ".section, .question, .multiplechoice, .desired-salary, .preferred-location"
+    )?.querySelector("h3, h2") ?? null
+  );
 }
 
 function headingLooksRequired(heading: Element | null): boolean {
@@ -437,7 +441,8 @@ function questionLabel(root: Element): string {
 /** Required custom/posting questions (not profile, resume, or EEOC). */
 export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
   const questions: CustomQuestion[] = [];
-  const seen = new Set<string>();
+  const seenLabels = new Set<string>();
+  const seenControlNames = new Set<string>();
 
   const roots = Array.from(
     form.querySelectorAll<HTMLElement>("li.question, .questionnaire-section .question")
@@ -458,12 +463,12 @@ export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
     const control = detectControl(root);
     if (!control) continue;
 
-    const id = label;
-    if (seen.has(id)) continue;
-    seen.add(id);
+    if (seenLabels.has(label)) continue;
+    seenLabels.add(label);
+    if (name) seenControlNames.add(name);
 
     questions.push({
-      id,
+      id: label,
       label,
       control,
       element: root,
@@ -471,30 +476,67 @@ export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
     });
   }
 
-  // Required free-text fields that aren't profile (summary, cover letter, salary, etc.)
+  // Every other required named control that isn't a specified profile field.
   for (const el of Array.from(
-    form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("textarea[name], input[name]")
+    form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
+      'textarea[name], select[name], input[name]:not([type="hidden"]):not([type="file"]):not([type="submit"]):not([type="button"])'
+    )
   )) {
     if (isNgHidden(el)) continue;
     if (el.closest('[data-section="eeoc"]')) continue;
-    if (isHoneypotInput(el as HTMLInputElement)) continue;
+    // Already covered by questionnaire roots above.
+    if (el.closest("li.question, .questionnaire-section .question")) continue;
+    if (el instanceof HTMLInputElement && isHoneypotInput(el)) continue;
+
     const name = el.name;
     if (!name || isProfileInputName(name) || name === BREEZY_PROFILE_FIELDS.resume) continue;
+    // Auto-handled / non-answer controls.
     if (/^smsConsent$/i.test(name) || /^salaryCurrency$/i.test(name)) continue;
+    if (el instanceof HTMLSelectElement && el.classList.contains("salary-details")) continue;
     if (!controlIsRequired(el)) continue;
 
-    const label = cleanLabelText(precedingHeading(el)?.textContent ?? name);
-    if (!label || seen.has(label)) continue;
-    seen.add(label);
+    const type = el instanceof HTMLSelectElement ? "select" : el.type;
+    // One question per radio/checkbox group name.
+    if ((type === "radio" || type === "checkbox") && seenControlNames.has(name)) continue;
+    if (type !== "radio" && type !== "checkbox" && seenControlNames.has(name)) continue;
 
-    const control: CustomQuestionControl =
-      el instanceof HTMLTextAreaElement ? "textarea" : el.type === "checkbox" ? "checkbox" : "text";
+    const label = cleanLabelText(precedingHeading(el)?.textContent ?? name);
+    if (!label || seenLabels.has(label)) continue;
+    seenLabels.add(label);
+    seenControlNames.add(name);
+
+    let control: CustomQuestionControl;
+    let element: Element;
+    if (type === "radio") {
+      control = "radio";
+      element =
+        el.closest(".section, .multiplechoice, li, fieldset") ?? el.parentElement ?? el;
+    } else if (type === "checkbox") {
+      control = "checkbox";
+      element =
+        el.closest(".section, .multiplechoice, .gdpr-accept, li, fieldset, label") ??
+        el.parentElement ??
+        el;
+    } else if (el instanceof HTMLSelectElement) {
+      control = "select";
+      element =
+        el.closest(".preferred-location, .section, .desired-salary, li") ??
+        el.parentElement ??
+        el;
+    } else if (el instanceof HTMLTextAreaElement) {
+      control = "textarea";
+      element = el.closest(".section, li") ?? el.parentElement ?? el;
+    } else {
+      control = "text";
+      element =
+        el.closest(".section, .desired-salary, li") ?? el.parentElement ?? el;
+    }
 
     questions.push({
       id: label,
       label,
       control,
-      element: el.closest(".section, .desired-salary, li") ?? el.parentElement ?? el,
+      element,
       name,
     });
   }
@@ -538,6 +580,8 @@ function isPlaceholderOption(o: HTMLOptionElement): boolean {
   const value = (o.value ?? "").trim();
   const text = (o.textContent ?? "").replace(/\s+/g, " ").trim();
   if (!value && !text) return true;
+  // Angular empty / ng-options placeholders: "?", "? undefined:undefined ?"
+  if (/^\?/.test(value)) return true;
   if (/\?\s*undefined/i.test(value)) return true;
   if (/^select(\b|$)/i.test(text)) return true;
   return false;
@@ -745,6 +789,7 @@ export function fillSelectInContainer(container: Element, value: string): boolea
   if (!match) return false;
 
   el.value = match.value;
+  match.selected = true;
   // AngularJS ng-options / ng-model need a proper change cycle.
   el.dispatchEvent(new Event("input", { bubbles: true }));
   el.dispatchEvent(new Event("change", { bubbles: true }));
@@ -756,7 +801,9 @@ export function fillSelectInContainer(container: Element, value: string): boolea
       window as unknown as {
         angular?: {
           element: (el: Element) => {
-            controller?: (name: string) => { $setViewValue?: (v: string) => void; $render?: () => void } | undefined;
+            controller?: (name: string) =>
+              | { $setViewValue?: (v: unknown) => void; $render?: () => void }
+              | undefined;
             scope?: () => { $apply?: (fn?: () => void) => void } | undefined;
           };
         };
@@ -765,9 +812,17 @@ export function fillSelectInContainer(container: Element, value: string): boolea
     if (angular?.element) {
       const jq = angular.element(el);
       const ngModel = jq.controller?.("ngModel");
+      const hasNgOptions =
+        el.hasAttribute("ng-options") || el.hasAttribute("data-ng-options");
       if (ngModel?.$setViewValue) {
-        ngModel.$setViewValue(match.value);
-        ngModel.$render?.();
+        // ng-options maps option values (indices) via the change handler — don't
+        // push the raw "0"/"1" string as the model (it expects the location object).
+        if (!hasNgOptions) {
+          ngModel.$setViewValue(match.value);
+          ngModel.$render?.();
+        }
+        jq.scope?.()?.$apply?.();
+      } else {
         jq.scope?.()?.$apply?.();
       }
     }
