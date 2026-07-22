@@ -17,6 +17,7 @@ export const BOT_APPLICATION_HOST_SUFFIXES = [
   "jobs.lever.co",
   "myworkdayjobs.com",
   "recruitee.com",
+  "recruiterflow.com",
   "smartrecruiters.com",
   "workforcenow.adp.com",
 ] as const;

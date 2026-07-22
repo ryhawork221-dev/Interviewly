@@ -1,0 +1,1310 @@
+// Recruiterflow ATS (recruiterflow.com) DOM helpers.
+
+import type { BotApplicationResume, BotProfileDetail } from "../../types";
+import {
+  RECRUITERFLOW_PROFILE_COUNTRY,
+  RECRUITERFLOW_PROFILE_FIELDS,
+  buildProfileValuesByName,
+  isCurrentRole,
+  isProfileInputName,
+  primaryExperience,
+  toPickerDate,
+} from "./profileMap";
+
+export function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export function bodyText(): string {
+  return document.body?.innerText ?? "";
+}
+
+export function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+  const proto =
+    el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+  setter?.call(el, value);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+export function dispatchMouseClick(el: Element): void {
+  ["mousedown", "mouseup", "click"].forEach((type) => {
+    el.dispatchEvent(
+      new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        view: window,
+        buttons: 1,
+      })
+    );
+  });
+}
+
+// --- Form ------------------------------------------------------------------
+
+export function getForm(): HTMLFormElement | null {
+  return document.querySelector<HTMLFormElement>("form");
+}
+
+export function hasApplyForm(): boolean {
+  if (hasApplySuccess()) return false;
+  if (isClosedPage()) return false;
+  const form = getForm();
+  if (!form) return false;
+  return (
+    form.querySelector("#submit-application-button") != null ||
+    form.querySelector("#rf-application-form-first-name") != null ||
+    form.querySelector("#fileInput") != null
+  );
+}
+
+/**
+ * Success confirmation after submit:
+ * `.rf-careers-application-form-success-wrapper` with
+ * "Thank you for applying. We will contact you shortly."
+ */
+export function hasApplySuccess(): boolean {
+  const wrapper = document.querySelector(".rf-careers-application-form-success-wrapper");
+  if (!wrapper) return false;
+
+  const title = wrapper.querySelector(".application-form-success-title");
+  const text = (title?.textContent ?? wrapper.textContent ?? "").replace(/\s+/g, " ").trim();
+  return /thank you for applying/i.test(text);
+}
+
+export function isSuccessPage(): boolean {
+  return hasApplySuccess();
+}
+
+export function isClosedPage(): boolean {
+  const text = bodyText();
+  return (
+    /no longer accepting applications/i.test(text) ||
+    /this (job|posting|position) (is )?(closed|no longer available)/i.test(text) ||
+    /job (not found|no longer available)/i.test(text) ||
+    /position has been filled/i.test(text)
+  );
+}
+
+function cleanLabelText(text: string): string {
+  return text.replace(/\*/g, "").replace(/\s+/g, " ").trim();
+}
+
+function labelLooksRequired(label: Element | null): boolean {
+  if (!label) return false;
+  if (label.querySelector("span.required, .required")) return true;
+  return /\*/.test(label.textContent ?? "");
+}
+
+function formLabelNear(el: Element): Element | null {
+  let node: Element | null = el;
+  while (node && node !== document.body) {
+    const local = node.querySelector(":scope > .form-label, :scope > p.form-label");
+    if (local) return local;
+
+    // Full-name / location wrappers nest labels above the input wrappers.
+    if (
+      node.matches(
+        ".full-name-input-wrapper, .email-input-wrapper, .phone-number-input-wrapper, .location-input-wrapper, .text-input-wrapper, .experience-input-wrapper, .form-dnd-container"
+      )
+    ) {
+      const label = node.querySelector(".form-label, p.form-label");
+      if (label) return label;
+    }
+
+    node = node.parentElement;
+  }
+  return null;
+}
+
+function inputIsRequired(input: HTMLInputElement | HTMLTextAreaElement): boolean {
+  if (input.required || input.getAttribute("required") != null) return true;
+  return labelLooksRequired(formLabelNear(input));
+}
+
+function inputByName(name: string): HTMLInputElement | HTMLTextAreaElement | null {
+  const form = getForm();
+  if (!form) return null;
+  return (
+    form.querySelector<HTMLTextAreaElement>(`textarea[name="${CSS.escape(name)}"]`) ??
+    form.querySelector<HTMLInputElement>(`input[name="${CSS.escape(name)}"]`)
+  );
+}
+
+export function nativeInputHasValue(name: string): boolean {
+  const input = inputByName(name);
+  return (input?.value ?? "").trim().length > 0;
+}
+
+export function fillTextInputByName(name: string, value: string): boolean {
+  if (!value.trim()) return false;
+  if (nativeInputHasValue(name)) return true;
+
+  const input = inputByName(name);
+  if (!input) return false;
+
+  setNativeValue(input, value.trim());
+  return nativeInputHasValue(name);
+}
+
+export function fieldIsFilledByName(name: string): boolean {
+  return nativeInputHasValue(name);
+}
+
+// --- Resume ----------------------------------------------------------------
+
+function resumeDndWrapper(): Element | null {
+  const form = getForm();
+  if (!form) return null;
+  return (
+    form.querySelector(".rf-careers-dnd-file-container-handler-wrapper") ??
+    form.querySelector(".form-dnd-container")
+  );
+}
+
+export function resumeInput(): HTMLInputElement | null {
+  const form = getForm();
+  if (!form) return null;
+  return (
+    form.querySelector<HTMLInputElement>(
+      `input[type="file"][name="${CSS.escape(RECRUITERFLOW_PROFILE_FIELDS.resume)}"]`
+    ) ??
+    form.querySelector<HTMLInputElement>('input[type="file"]#fileInput') ??
+    form.querySelector<HTMLInputElement>('input[type="file"]')
+  );
+}
+
+export function isResumeRequired(): boolean {
+  const input = resumeInput();
+  if (!input) return false;
+  const dnd = resumeDndWrapper();
+  if (dnd && labelLooksRequired(dnd.closest(".form-dnd-container")?.querySelector(".form-label") ?? null)) {
+    return true;
+  }
+  return inputIsRequired(input);
+}
+
+function resumeUploading(): boolean {
+  const wrapper = resumeDndWrapper();
+  if (!wrapper) return false;
+  return (
+    wrapper.classList.contains("loading") ||
+    wrapper.querySelector(".spinner-icon, .fa-spinner, .fa-spin") != null
+  );
+}
+
+/** Resume attached — file list shows a filename (not still uploading). */
+export function resumeUploadComplete(): boolean {
+  if (resumeUploading()) return false;
+
+  const wrapper = resumeDndWrapper();
+  if (wrapper?.querySelector(".file-list-item")) return true;
+
+  const input = resumeInput();
+  return input instanceof HTMLInputElement && (input.files?.length ?? 0) > 0;
+}
+
+export function resumeIsSatisfied(): boolean {
+  if (!isResumeRequired()) return true;
+  return resumeUploadComplete();
+}
+
+export function attachResumeFile(dataBase64: string, filename: string): boolean {
+  if (resumeUploadComplete() || resumeUploading()) return true;
+
+  const input = resumeInput();
+  if (!(input instanceof HTMLInputElement)) return false;
+
+  try {
+    const bytes = Uint8Array.from(atob(dataBase64), (c) => c.charCodeAt(0));
+    const file = new File([bytes], filename || "resume.pdf", { type: "application/pdf" });
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    input.files = dt.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// --- Required profile fields -----------------------------------------------
+
+const PROFILE_NAMES_IN_ORDER = [
+  RECRUITERFLOW_PROFILE_FIELDS.firstName,
+  RECRUITERFLOW_PROFILE_FIELDS.lastName,
+  RECRUITERFLOW_PROFILE_FIELDS.email,
+  RECRUITERFLOW_PROFILE_FIELDS.phone,
+  RECRUITERFLOW_PROFILE_FIELDS.city,
+  RECRUITERFLOW_PROFILE_FIELDS.state,
+  RECRUITERFLOW_PROFILE_FIELDS.postalCode,
+  RECRUITERFLOW_PROFILE_FIELDS.linkedin,
+] as const;
+
+/** Required named profile inputs present on the form. */
+export function requiredProfileFieldNames(form: HTMLFormElement): string[] {
+  const names: string[] = [];
+
+  for (const name of PROFILE_NAMES_IN_ORDER) {
+    const input = form.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+      `input[name="${CSS.escape(name)}"], textarea[name="${CSS.escape(name)}"]`
+    );
+    if (!input) continue;
+    if (!inputIsRequired(input)) continue;
+    if (!names.includes(name)) names.push(name);
+  }
+
+  return names;
+}
+
+// --- Country (react-select) ------------------------------------------------
+
+function countrySelectRoot(): Element | null {
+  const form = getForm();
+  if (!form) return null;
+  const hidden = form.querySelector<HTMLInputElement>('input[type="hidden"][name="country"]');
+  if (hidden) {
+    return (
+      hidden.closest(".css-fyq6mk-container") ??
+      hidden.closest("[class*='css-'][class*='-container']") ??
+      hidden.parentElement
+    );
+  }
+  return form.querySelector(".location-group.two > div");
+}
+
+function countryToggleSvg(): Element | null {
+  const root = countrySelectRoot();
+  if (!root) return null;
+  // Prefer the dropdown indicator, not the Clear control.
+  const indicators = root.querySelector(".css-1wy0on6");
+  if (indicators) {
+    const dropdown = Array.from(indicators.querySelectorAll("svg")).find(
+      (svg) => !svg.closest(".custom-clear-indicator")
+    );
+    if (dropdown) return dropdown;
+  }
+  return root.querySelector("[class*='indicatorContainer'] svg:not(.custom-clear-indicator svg)");
+}
+
+function countryComboboxInput(): HTMLInputElement | null {
+  const root = countrySelectRoot();
+  if (!root) return null;
+  return root.querySelector<HTMLInputElement>('input[role="combobox"], input[id^="react-select-"]');
+}
+
+function countryCurrentValue(): string {
+  const form = getForm();
+  if (!form) return "";
+  const hidden = form.querySelector<HTMLInputElement>('input[type="hidden"][name="country"]');
+  const hiddenVal = (hidden?.value ?? "").trim();
+  if (hiddenVal) return hiddenVal;
+
+  const root = countrySelectRoot();
+  if (!root) return "";
+  return (root.querySelector("[class*='singleValue']")?.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
+export function countryHasValue(): boolean {
+  return countryCurrentValue().length > 0;
+}
+
+function countryValueMatches(wanted: string): boolean {
+  const current = normalizeChoice(countryCurrentValue());
+  const target = normalizeChoice(wanted);
+  if (!current || !target) return false;
+  return current === target;
+}
+
+function clearCountrySelect(): void {
+  const root = countrySelectRoot();
+  if (!root) return;
+  const clear =
+    root.querySelector<HTMLElement>(".custom-clear-indicator") ??
+    root.querySelector<HTMLElement>("[class*='clearIndicator']") ??
+    root.querySelector<HTMLElement>("[aria-label='Clear']");
+  if (clear) {
+    dispatchMouseClick(clear);
+    return;
+  }
+
+  // Fallback: clear via the combobox + backspace / Escape.
+  const input = countryComboboxInput();
+  if (!input) return;
+  input.focus();
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true }));
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+}
+
+function countryMenuListbox(): HTMLElement | null {
+  const input = countryComboboxInput();
+  const controls = input?.getAttribute("aria-controls");
+  if (controls) {
+    const byId = document.getElementById(controls);
+    if (byId) return byId;
+  }
+  // Fall back to listboxes, but never the phone intl-tel listbox.
+  const boxes = Array.from(
+    document.querySelectorAll<HTMLElement>("[id^='react-select-'][id$='-listbox'][role='listbox']")
+  );
+  return boxes[0] ?? null;
+}
+
+function isCountryMenuOpen(): boolean {
+  const input = countryComboboxInput();
+  if (input?.getAttribute("aria-expanded") === "true") return true;
+  return countryMenuListbox() != null;
+}
+
+async function openCountryMenu(): Promise<boolean> {
+  if (isCountryMenuOpen()) return true;
+
+  const input = countryComboboxInput();
+  const svg = countryToggleSvg();
+  if (!input && !svg) return false;
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (input) {
+      input.focus();
+      dispatchMouseClick(input);
+    } else if (svg) {
+      dispatchMouseClick(svg);
+    }
+
+    for (let i = 0; i < 12; i++) {
+      await sleep(80);
+      if (isCountryMenuOpen()) return true;
+    }
+    // Toggle may have closed an already-open menu — retry.
+    if (svg) dispatchMouseClick(svg);
+    await sleep(80);
+  }
+  return isCountryMenuOpen();
+}
+
+function normalizeChoice(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function countryOptionLabel(option: Element): string {
+  return (
+    option.querySelector(".custom-single-select-option")?.textContent ??
+    option.textContent ??
+    ""
+  )
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Exact / tight match only — loose includes matched the wrong country before. */
+function findCountryOption(options: HTMLElement[], wanted: string): HTMLElement | null {
+  const target = normalizeChoice(wanted);
+  if (!target) return null;
+
+  const labels = options.map((o) => ({ el: o, label: countryOptionLabel(o) }));
+  const exact = labels.find((o) => normalizeChoice(o.label) === target);
+  if (exact) return exact.el;
+
+  // Allow "United States of America" when wanting "United States".
+  const prefixed = labels.find((o) => {
+    const n = normalizeChoice(o.label);
+    return n === target || n.startsWith(`${target} `) || n.startsWith(`${target},`);
+  });
+  return prefixed?.el ?? null;
+}
+
+async function typeIntoCountryCombobox(text: string): Promise<void> {
+  const input = countryComboboxInput();
+  if (!input) return;
+
+  input.focus();
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+
+  if (setter) setter.call(input, "");
+  else input.value = "";
+  input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+  await sleep(50);
+
+  let built = "";
+  for (const char of text) {
+    built += char;
+    if (setter) setter.call(input, built);
+    else input.value = built;
+    input.dispatchEvent(
+      new InputEvent("input", {
+        bubbles: true,
+        cancelable: true,
+        inputType: "insertText",
+        data: char,
+      })
+    );
+    await sleep(30);
+  }
+}
+
+/** Open country react-select and pick United States (or given label). */
+export async function fillCountrySelect(
+  wanted: string = RECRUITERFLOW_PROFILE_COUNTRY
+): Promise<boolean> {
+  if (!countrySelectRoot()) return true;
+  if (countryValueMatches(wanted)) return true;
+
+  // Wrong country already selected (e.g. Belarus) — clear before retrying.
+  if (countryHasValue()) {
+    clearCountrySelect();
+    await sleep(150);
+  }
+
+  const opened = await openCountryMenu();
+  if (!opened) return false;
+
+  // Filter the long list so United States is on-screen / unambiguous.
+  await typeIntoCountryCombobox(wanted);
+  await sleep(200);
+
+  let match: HTMLElement | null = null;
+  const deadline = Date.now() + 3000;
+  while (Date.now() < deadline) {
+    const listbox = countryMenuListbox();
+    if (listbox) {
+      const options = Array.from(listbox.querySelectorAll<HTMLElement>("[role='option']"));
+      match = findCountryOption(options, wanted);
+      if (match) break;
+    }
+    await sleep(100);
+  }
+
+  if (!match) {
+    // Close menu; leave unfilled for the next retry.
+    countryComboboxInput()?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+    );
+    return false;
+  }
+
+  match.scrollIntoView({ block: "nearest" });
+  dispatchMouseClick(match);
+  await sleep(200);
+
+  if (countryValueMatches(wanted)) return true;
+
+  // Still wrong — clear and report failure so the scene retries.
+  if (countryHasValue() && !countryValueMatches(wanted)) {
+    clearCountrySelect();
+  }
+  return countryValueMatches(wanted);
+}
+
+export function isCountryRequired(): boolean {
+  const form = getForm();
+  if (!form) return false;
+  const locationWrapper = form.querySelector(".location-input-wrapper");
+  if (!locationWrapper) return false;
+  return labelLooksRequired(locationWrapper.querySelector(".form-label"));
+}
+
+// --- Experience ------------------------------------------------------------
+
+function experienceSection(): Element | null {
+  const form = getForm();
+  if (!form) return null;
+  return form.querySelector(".experience-input-wrapper, .experience-inputs-container");
+}
+
+export function isExperienceRequired(): boolean {
+  const section = experienceSection();
+  if (!section) return false;
+  const label =
+    section.querySelector(".form-label") ??
+    section.closest(".experience-inputs-container")?.querySelector(".form-label") ??
+    null;
+  return labelLooksRequired(label);
+}
+
+export function experienceIsFilled(): boolean {
+  const company = inputByName(RECRUITERFLOW_PROFILE_FIELDS.company);
+  const title = inputByName(RECRUITERFLOW_PROFILE_FIELDS.title);
+  const hasCompany = (company?.value ?? "").trim().length > 0;
+  const hasTitle = (title?.value ?? "").trim().length > 0;
+  if (!hasCompany && !hasTitle) return false;
+
+  const section = experienceSection();
+  const start = section?.querySelector<HTMLInputElement>("input.start-date-picker");
+  if (start && !(start.value ?? "").trim()) return false;
+
+  const currentChecked = section?.querySelector<HTMLInputElement>(
+    ".is-current-custom-checkbox-container input[type='checkbox']"
+  )?.checked;
+  if (currentChecked) return true;
+
+  const end = section?.querySelector<HTMLInputElement>("input.end-date-picker");
+  if (end && !(end.value ?? "").trim()) return false;
+
+  return true;
+}
+
+function fillDatePicker(input: HTMLInputElement | null, value: string): boolean {
+  if (!input || !value.trim()) return false;
+  if ((input.value ?? "").trim()) return true;
+  setNativeValue(input, value.trim());
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  input.dispatchEvent(new Event("blur", { bubbles: true }));
+  return (input.value ?? "").trim().length > 0;
+}
+
+function setCurrentRoleCheckbox(checked: boolean): boolean {
+  const section = experienceSection();
+  if (!section) return false;
+  const container = section.querySelector(".is-current-custom-checkbox-container");
+  const input = container?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  if (!input) return !checked;
+
+  if (input.checked === checked) return true;
+
+  const label = container?.querySelector("label.current-checkbox-label");
+  if (label) dispatchMouseClick(label);
+  else dispatchMouseClick(container ?? input);
+
+  if (input.checked !== checked) {
+    try {
+      input.click();
+    } catch {
+      /* readonly checkbox may reject */
+    }
+  }
+  return input.checked === checked;
+}
+
+/** Fill the first experience row from the tailored resume. */
+export function fillExperienceFromResume(resume: BotApplicationResume | null | undefined): boolean {
+  if (!isExperienceRequired()) return true;
+  if (experienceIsFilled()) return true;
+
+  const exp = resume ? primaryExperience(resume) : null;
+  if (!exp) return false;
+
+  let ok = true;
+  if (exp.company?.trim()) {
+    ok = fillTextInputByName(RECRUITERFLOW_PROFILE_FIELDS.company, exp.company.trim()) && ok;
+  }
+  if (exp.title?.trim()) {
+    ok = fillTextInputByName(RECRUITERFLOW_PROFILE_FIELDS.title, exp.title.trim()) && ok;
+  }
+
+  const section = experienceSection();
+  const startInput = section?.querySelector<HTMLInputElement>("input.start-date-picker") ?? null;
+  const endInput = section?.querySelector<HTMLInputElement>("input.end-date-picker") ?? null;
+
+  const start = toPickerDate(exp.startDate);
+  if (start) fillDatePicker(startInput, start);
+
+  const current = isCurrentRole(exp.endDate);
+  if (current) {
+    setCurrentRoleCheckbox(true);
+  } else {
+    setCurrentRoleCheckbox(false);
+    const end = toPickerDate(exp.endDate);
+    if (end) fillDatePicker(endInput, end);
+  }
+
+  return experienceIsFilled();
+}
+
+// --- Custom questions ------------------------------------------------------
+
+export type CustomQuestionControl =
+  | "radio"
+  | "checkbox"
+  | "yesno"
+  | "textarea"
+  | "text"
+  | "select"
+  | "react-select"
+  | "react-multiselect";
+
+export interface CustomQuestion {
+  id: string;
+  label: string;
+  control: CustomQuestionControl;
+  element: Element;
+  name?: string;
+}
+
+const VISIBLE_TEXT_INPUT_SELECTOR =
+  'input:not([type="hidden"]):not([type="file"]):not([type="radio"]):not([type="checkbox"]):not([type="submit"]):not([type="button"]):not([role="combobox"]):not([id^="react-select-"])';
+
+function isVisibleElement(el: Element): boolean {
+  if (!(el instanceof HTMLElement)) return false;
+  if (el.hidden || el.getAttribute("aria-hidden") === "true") return false;
+  const style = getComputedStyle(el);
+  return style.display !== "none" && style.visibility !== "hidden";
+}
+
+function detectControl(container: Element): CustomQuestionControl | null {
+  if (
+    container.matches(".yes-no-input-wrapper") ||
+    container.querySelector(".yes-no-inputs, button.yes-input, button.no-input")
+  ) {
+    return "yesno";
+  }
+  if (
+    container.matches(".multi-select-input-wrapper") ||
+    container.querySelector(".multi-select-input-wrapper")
+  ) {
+    return "react-multiselect";
+  }
+  if (
+    container.matches(".single-select-input-wrapper") ||
+    container.querySelector('input[role="combobox"][id^="react-select-"]') ||
+    container.querySelector("[class*='-control'] input[role='combobox']")
+  ) {
+    // Prefer native select when present.
+    if (!container.querySelector("select") && container.querySelector("input[role='combobox']")) {
+      return "react-select";
+    }
+  }
+  if (container.querySelector('input[type="radio"]')) return "radio";
+  if (container.querySelector('input[type="checkbox"]')) return "checkbox";
+  if (container.querySelector("select")) return "select";
+  if (container.querySelector("textarea")) return "textarea";
+  if (container.querySelector(VISIBLE_TEXT_INPUT_SELECTOR)) return "text";
+  if (container.querySelector("input[role='combobox']")) return "react-select";
+  return null;
+}
+
+function primaryControlName(container: Element): string | null {
+  const el =
+    container.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
+      'textarea[name], select[name], input[type="radio"][name], input[type="checkbox"][name], input[name]:not([type="hidden"]):not([type="file"]):not([role="combobox"])'
+    ) ?? null;
+  return el?.name || null;
+}
+
+function questionLabelEl(container: Element): Element | null {
+  return container.querySelector(":scope > .form-label, :scope > p.form-label, .form-label, p.form-label");
+}
+
+/**
+ * Direct question blocks under Additional Questions.
+ * e.g. `.multi-select-input-wrapper`, `.text-input-wrapper`
+ */
+function additionalInfoContainers(form: HTMLFormElement): HTMLElement[] {
+  const root = form.querySelector(".additional-info-inputs-container");
+  if (!root || !isVisibleElement(root)) return [];
+
+  const direct = Array.from(root.children).filter(
+    (el): el is HTMLElement =>
+      el instanceof HTMLElement &&
+      isVisibleElement(el) &&
+      (el.matches(
+        ".yes-no-input-wrapper, .multi-select-input-wrapper, .single-select-input-wrapper, .text-input-wrapper, .radio-input-wrapper, .checkbox-input-wrapper, .select-input-wrapper, .textarea-input-wrapper, .common-input-wrapper"
+      ) ||
+        Boolean(el.querySelector(".form-label, p.form-label")))
+  );
+
+  if (direct.length > 0) return direct;
+
+  return Array.from(
+    root.querySelectorAll<HTMLElement>(
+      ".yes-no-input-wrapper, .multi-select-input-wrapper, .single-select-input-wrapper, .text-input-wrapper, .radio-input-wrapper, .checkbox-input-wrapper, .select-input-wrapper, .textarea-input-wrapper"
+    )
+  ).filter(isVisibleElement);
+}
+
+/** Required custom/posting questions (not profile, resume, or experience). */
+export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
+  const questions: CustomQuestion[] = [];
+  const seen = new Set<string>();
+
+  for (const container of additionalInfoContainers(form)) {
+    const labelEl = questionLabelEl(container);
+    if (!labelLooksRequired(labelEl)) continue;
+
+    const label = cleanLabelText(labelEl?.textContent ?? "");
+    if (!label) continue;
+
+    const name = primaryControlName(container);
+    if (name && isProfileInputName(name)) continue;
+    if (
+      name &&
+      (name === RECRUITERFLOW_PROFILE_FIELDS.company ||
+        name === RECRUITERFLOW_PROFILE_FIELDS.title ||
+        name.startsWith("candidate_profile.") ||
+        name.startsWith("personal_info."))
+    ) {
+      continue;
+    }
+
+    const control = detectControl(container);
+    if (!control) continue;
+    if (seen.has(label)) continue;
+    seen.add(label);
+
+    questions.push({
+      id: name || label,
+      label,
+      control,
+      element: container,
+      name: name ?? undefined,
+    });
+  }
+
+  return questions;
+}
+
+function reactSelectRoot(container: Element): Element | null {
+  return (
+    container.querySelector(".css-dktw4y-container, .css-fyq6mk-container") ??
+    container.querySelector("[class*='css-'][class*='-container']") ??
+    container
+  );
+}
+
+function reactSelectHasValue(container: Element, multi: boolean): boolean {
+  const root = reactSelectRoot(container);
+  if (!root) return false;
+
+  // Selected chips expose remove buttons: aria-label="Remove US citizen"
+  if (root.querySelector('[aria-label^="Remove "]')) return true;
+
+  // Clear / Clear All appears once at least one value is selected.
+  const clear = root.querySelector(".custom-clear-indicator");
+  if (clear && /clear/i.test(clear.textContent ?? "")) return true;
+
+  if (multi) {
+    const multiValues = root.querySelectorAll(
+      "[class*='multiValue'], [class*='MultiValue'], .custom-multi-select-option"
+    );
+    if (multiValues.length > 0) return true;
+  } else {
+    const single = root.querySelector("[class*='singleValue']");
+    if ((single?.textContent ?? "").trim()) return true;
+  }
+
+  // Hashed emotion classes: value container with chip(s) and no placeholder.
+  if (root.querySelector("[class*='placeholder']")) return false;
+  const control = root.querySelector("[class*='-control']");
+  if (!control) return false;
+  const input = control.querySelector("input[role='combobox']");
+  const chipCandidates = Array.from(control.querySelectorAll("div")).filter((el) => {
+    if (el === input || el.contains(input)) return false;
+    if (el.closest(".css-1wy0on6, [class*='indicatorContainer'], .custom-clear-indicator")) {
+      return false;
+    }
+    if (el.getAttribute("role") === "button") return false;
+    const text = (el.textContent ?? "").replace(/\s+/g, " ").trim();
+    return text.length > 0 && el.children.length === 0;
+  });
+  return chipCandidates.length > 0;
+}
+
+function yesNoButtons(container: Element): HTMLButtonElement[] {
+  const group = container.querySelector(".yes-no-inputs") ?? container;
+  return Array.from(
+    group.querySelectorAll<HTMLButtonElement>("button.yes-input, button.no-input, button")
+  ).filter((b) => /^(yes|no)$/i.test((b.textContent ?? "").trim()));
+}
+
+/**
+ * Recruiterflow Yes/No:
+ *   className includes `selected` when value is set;
+ *   Clear control appears as `.yes-no-clear-indicator`.
+ */
+export function yesNoHasValue(container: Element): boolean {
+  if (container.querySelector(".yes-no-clear-indicator")) return true;
+  return (
+    container.querySelector("button.yes-input.selected, button.no-input.selected, button.selected") !=
+    null
+  );
+}
+
+export function extractYesNoOptions(container: Element): string[] {
+  const labels = yesNoButtons(container)
+    .map((b) => (b.textContent ?? "").trim())
+    .filter(Boolean);
+  return labels.length > 0 ? labels : ["Yes", "No"];
+}
+
+/** Call the page React onClick prop when present (content-script .click() can miss it). */
+function invokeReactOnClick(el: Element): boolean {
+  const propsKey = Object.keys(el).find(
+    (k) => k.startsWith("__reactProps$") || k.startsWith("__reactEventHandlers$")
+  );
+  if (!propsKey) return false;
+  const props = (el as unknown as Record<string, { onClick?: (e: unknown) => void }>)[propsKey];
+  if (typeof props?.onClick !== "function") return false;
+
+  props.onClick({
+    preventDefault() {},
+    stopPropagation() {},
+    nativeEvent: new MouseEvent("click", { bubbles: true, cancelable: true, view: window }),
+    target: el,
+    currentTarget: el,
+    type: "click",
+    bubbles: true,
+    cancelable: true,
+    defaultPrevented: false,
+    isTrusted: false,
+  });
+  return true;
+}
+
+export async function fillYesNo(container: Element, value: string): Promise<boolean> {
+  if (yesNoHasValue(container)) return true;
+
+  const wanted = normalizeChoice(value);
+  const buttons = yesNoButtons(container);
+  const match =
+    buttons.find((b) => normalizeChoice(b.textContent ?? "") === wanted) ??
+    buttons.find((b) => {
+      const text = normalizeChoice(b.textContent ?? "");
+      return text.includes(wanted) || wanted.includes(text);
+    });
+  if (!match) return false;
+
+  // RF omits type — default is submit inside <form>. Avoid native submit.
+  if (!match.getAttribute("type")) match.setAttribute("type", "button");
+  // Drop stale bot markers from earlier broken fills.
+  for (const button of buttons) {
+    delete button.dataset.rfBotSelected;
+  }
+
+  if (!invokeReactOnClick(match)) {
+    dispatchMouseClick(match);
+  }
+
+  if (!yesNoHasValue(container)) {
+    dispatchMouseClick(match);
+    await sleep(50);
+  }
+
+  return yesNoHasValue(container);
+}
+
+export function customQuestionHasValue(question: CustomQuestion): boolean {
+  switch (question.control) {
+    case "radio":
+      return Array.from(question.element.querySelectorAll<HTMLInputElement>('input[type="radio"]')).some(
+        (i) => i.checked
+      );
+    case "checkbox":
+      return Array.from(
+        question.element.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')
+      ).some((i) => i.checked);
+    case "yesno":
+      return yesNoHasValue(question.element);
+    case "textarea":
+      return (
+        (question.element.querySelector<HTMLTextAreaElement>("textarea")?.value ?? "").trim().length > 0
+      );
+    case "select": {
+      const el = question.element.querySelector<HTMLSelectElement>("select");
+      return Boolean(el && el.value && el.selectedIndex > 0);
+    }
+    case "react-select":
+      return reactSelectHasValue(question.element, false);
+    case "react-multiselect":
+      return reactSelectHasValue(question.element, true);
+    default: {
+      const el = question.element.querySelector<HTMLInputElement>(VISIBLE_TEXT_INPUT_SELECTOR);
+      return (el?.value ?? "").trim().length > 0;
+    }
+  }
+}
+
+function radioOptionLabel(input: HTMLInputElement): string {
+  const id = input.id;
+  if (id) {
+    const byFor = document.querySelector(`label[for="${CSS.escape(id)}"]`);
+    if (byFor) return cleanLabelText(byFor.textContent ?? "");
+  }
+  const parentLabel = input.closest("label");
+  if (parentLabel) return cleanLabelText(parentLabel.textContent ?? "");
+  return (input.value ?? "").trim();
+}
+
+export function extractRadioOptions(container: Element): string[] {
+  return Array.from(container.querySelectorAll<HTMLInputElement>('input[type="radio"]'))
+    .map((i) => radioOptionLabel(i) || i.value)
+    .filter(Boolean);
+}
+
+export function extractCheckboxOptions(container: Element): string[] {
+  return Array.from(container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
+    .map((i) => radioOptionLabel(i) || i.value)
+    .filter(Boolean);
+}
+
+export function extractSelectOptions(container: Element): string[] {
+  const el = container.querySelector<HTMLSelectElement>("select");
+  if (!el) return [];
+  return Array.from(el.options)
+    .map((o) => (o.textContent ?? "").trim())
+    .filter((t) => t && !/^select/i.test(t));
+}
+
+function reactSelectToggle(container: Element): Element | null {
+  const root = reactSelectRoot(container);
+  if (!root) return null;
+  return (
+    root.querySelector(".css-1wy0on6 svg") ??
+    root.querySelector("[class*='indicatorContainer'] svg") ??
+    root.querySelector("input[role='combobox']") ??
+    root.querySelector("[class*='-control']")
+  );
+}
+
+function reactSelectCombobox(container: Element): HTMLInputElement | null {
+  const root = reactSelectRoot(container);
+  if (!root) return null;
+  return root.querySelector<HTMLInputElement>('input[role="combobox"], input[id^="react-select-"]');
+}
+
+/** True for intl-tel-input phone country lists — never treat as react-select. */
+function isPhoneCountryListbox(el: Element | null): boolean {
+  if (!el) return false;
+  if (el.id?.startsWith("iti-") || el.classList.contains("iti__country-list")) return true;
+  return el.closest(".iti, .iti__dropdown-content, .phone-number-input-wrapper") != null;
+}
+
+function isReactSelectListbox(el: Element | null): el is HTMLElement {
+  if (!(el instanceof HTMLElement)) return false;
+  if (isPhoneCountryListbox(el)) return false;
+  if (/^react-select-\d+-listbox$/i.test(el.id)) return true;
+  if (el.getAttribute("role") !== "listbox") return false;
+  // Portal menus from RF careers react-select.
+  return el.closest("[class*='-menu']") != null && !isPhoneCountryListbox(el);
+}
+
+/** Listbox owned by this question's combobox (via aria-controls), not the phone iti list. */
+function reactSelectListboxFor(container: Element): HTMLElement | null {
+  const input = reactSelectCombobox(container);
+  const controls = input?.getAttribute("aria-controls");
+  if (controls) {
+    const byId = document.getElementById(controls);
+    if (isReactSelectListbox(byId)) return byId;
+  }
+
+  // Only react-select-* listboxes — never bare [role=listbox] (matches hidden phone iti).
+  const boxes = Array.from(
+    document.querySelectorAll<HTMLElement>("[id^='react-select-'][id$='-listbox'][role='listbox']")
+  ).filter((el) => isReactSelectListbox(el));
+
+  if (boxes.length === 0) return null;
+  if (boxes.length === 1) return boxes[0];
+
+  // Prefer the listbox whose id matches this combobox (react-select-N-input → react-select-N-listbox).
+  const inputId = input?.id ?? "";
+  const prefix = inputId.replace(/-input$/i, "");
+  if (prefix) {
+    const scoped = boxes.find((el) => el.id === `${prefix}-listbox` || el.id.startsWith(`${prefix}-`));
+    if (scoped) return scoped;
+  }
+
+  return null;
+}
+
+function optionLabel(option: Element): string {
+  const custom = option.querySelector(".custom-single-select-option, .custom-multi-select-option");
+  if (custom) {
+    // Multi-select options embed a checkbox — take text nodes / skip the checkbox UI.
+    const clone = custom.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll("input, .custom-checkbox").forEach((el) => el.remove());
+    return (clone.textContent ?? "").replace(/\s+/g, " ").trim();
+  }
+  return (option.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
+async function openReactSelectMenu(container: Element): Promise<HTMLElement | null> {
+  const existing = reactSelectListboxFor(container);
+  const input = reactSelectCombobox(container);
+  if (existing && input?.getAttribute("aria-expanded") === "true") return existing;
+
+  const toggle = reactSelectToggle(container);
+  if (!toggle && !input) return null;
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (input) {
+      input.focus();
+      dispatchMouseClick(input);
+    } else if (toggle) {
+      dispatchMouseClick(toggle);
+    }
+
+    for (let i = 0; i < 15; i++) {
+      await sleep(80);
+      const listbox = reactSelectListboxFor(container);
+      if (listbox) return listbox;
+    }
+    // Toggle may have closed a transiently-open menu.
+    if (toggle) dispatchMouseClick(toggle);
+    await sleep(80);
+  }
+  return reactSelectListboxFor(container);
+}
+
+async function closeReactSelectMenu(container: Element): Promise<void> {
+  const input = reactSelectCombobox(container);
+  input?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await sleep(100);
+  if (reactSelectListboxFor(container)) {
+    const toggle = reactSelectToggle(container);
+    if (toggle) dispatchMouseClick(toggle);
+    await sleep(100);
+  }
+}
+
+/** Open react-select and return option labels (closes menu after). */
+export async function extractReactSelectOptions(container: Element): Promise<string[]> {
+  const listbox = await openReactSelectMenu(container);
+  if (!listbox) return [];
+
+  const waitMs = 3000;
+  const pollMs = 100;
+  const deadline = Date.now() + waitMs;
+  let options: string[] = [];
+  while (Date.now() < deadline) {
+    options = Array.from(listbox.querySelectorAll<HTMLElement>("[role='option']"))
+      .map(optionLabel)
+      .filter(Boolean);
+    // Reject phone-country shaped options if we somehow still got the wrong list.
+    if (options.length > 0 && !options.every((o) => /\+\d+$/.test(o.replace(/\s+/g, "")))) {
+      break;
+    }
+    if (options.length > 0 && options.every((o) => /\+\d+$/.test(o.replace(/\s+/g, "")))) {
+      // Wrong listbox (phone iti) — keep waiting / fail.
+      options = [];
+    }
+    await sleep(pollMs);
+  }
+
+  await closeReactSelectMenu(container);
+  return options;
+}
+
+function choiceMatches(label: string, wanted: string): boolean {
+  const a = normalizeChoice(label);
+  const b = normalizeChoice(wanted);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (a.includes(b) || b.includes(a)) return true;
+  return false;
+}
+
+/** Fill a react-select (single or multi) by clicking matching options. */
+export async function fillReactSelect(
+  container: Element,
+  value: string | string[],
+  multi: boolean
+): Promise<boolean> {
+  if (multi ? reactSelectHasValue(container, true) : reactSelectHasValue(container, false)) {
+    return true;
+  }
+
+  const wanted = (Array.isArray(value) ? value : [value])
+    .flatMap((entry) => String(entry).split(","))
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (wanted.length === 0) return false;
+
+  const listbox = await openReactSelectMenu(container);
+  if (!listbox) return false;
+
+  let selected = 0;
+
+  for (const choice of wanted) {
+    // Re-query options each time — multi-select may re-render.
+    const options = Array.from(listbox.querySelectorAll<HTMLElement>("[role='option']"));
+    const match =
+      options.find((o) => choiceMatches(optionLabel(o), choice)) ??
+      options.find((o) => normalizeChoice(optionLabel(o)).includes(normalizeChoice(choice)));
+    if (!match) continue;
+    // Click the option row (not the readonly checkbox).
+    dispatchMouseClick(match);
+    selected++;
+    await sleep(150);
+    if (!multi) break;
+  }
+
+  if (multi) {
+    await closeReactSelectMenu(container);
+  } else {
+    await sleep(100);
+  }
+
+  return selected > 0 && reactSelectHasValue(container, multi);
+}
+
+export function fillRadio(container: Element, value: string): boolean {
+  const wanted = normalizeChoice(value);
+  const inputs = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
+  const match =
+    inputs.find((input) => normalizeChoice(input.value) === wanted) ??
+    inputs.find((input) => {
+      const label = normalizeChoice(radioOptionLabel(input));
+      return label === wanted || label.includes(wanted) || wanted.includes(label);
+    });
+
+  if (!match) return false;
+  if (!match.checked) match.click();
+  return match.checked;
+}
+
+export function fillCheckboxGroup(container: Element, value: string | string[]): boolean {
+  const wanted = (Array.isArray(value) ? value : [value])
+    .flatMap((entry) => String(entry).split(","))
+    .map(normalizeChoice)
+    .filter(Boolean);
+  if (wanted.length === 0) return false;
+
+  const inputs = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
+  for (const choice of wanted) {
+    const match =
+      inputs.find((input) => normalizeChoice(input.value) === choice) ??
+      inputs.find((input) => {
+        const label = normalizeChoice(radioOptionLabel(input));
+        return label === choice || label.includes(choice) || choice.includes(label);
+      });
+    if (match && !match.checked) match.click();
+  }
+
+  return wanted.every((choice) =>
+    inputs.some(
+      (input) =>
+        input.checked &&
+        (normalizeChoice(input.value) === choice ||
+          normalizeChoice(radioOptionLabel(input)).includes(choice))
+    )
+  );
+}
+
+export function fillTextareaInContainer(container: Element, value: string): boolean {
+  if (!value.trim()) return false;
+  const el = container.querySelector<HTMLTextAreaElement>("textarea");
+  if (!el) return false;
+  if ((el.value ?? "").trim()) return true;
+  setNativeValue(el, value.trim());
+  return (el.value ?? "").trim().length > 0;
+}
+
+export function fillTextInContainer(container: Element, value: string): boolean {
+  if (!value.trim()) return false;
+  const el = container.querySelector<HTMLInputElement>(VISIBLE_TEXT_INPUT_SELECTOR);
+  if (!el) return false;
+  if ((el.value ?? "").trim()) return true;
+  setNativeValue(el, value.trim());
+  return (el.value ?? "").trim().length > 0;
+}
+
+export function fillSelectInContainer(container: Element, value: string): boolean {
+  if (!value.trim()) return false;
+  const el = container.querySelector<HTMLSelectElement>("select");
+  if (!el) return false;
+
+  const wanted = normalizeChoice(value);
+  const options = Array.from(el.options);
+  const match =
+    options.find((o) => normalizeChoice(o.value) === wanted) ??
+    options.find((o) => {
+      const text = normalizeChoice(o.textContent ?? "");
+      return text === wanted || text.includes(wanted) || wanted.includes(text);
+    });
+  if (!match) return false;
+
+  el.value = match.value;
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+  return Boolean(el.value);
+}
+
+// --- Profile fill / submit -------------------------------------------------
+
+/** Bottom-of-form policy / acknowledgment checkbox (not the experience "current role" box). */
+function dataPolicyContainer(): HTMLElement | null {
+  const form = getForm();
+  if (!form) return null;
+  return form.querySelector<HTMLElement>(".data-policy-checkbox");
+}
+
+export function isDataPolicyPresent(): boolean {
+  return dataPolicyContainer() != null;
+}
+
+export function dataPolicyIsChecked(): boolean {
+  const root = dataPolicyContainer();
+  if (!root) return true;
+  const input = root.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  if (input?.checked) return true;
+  return (
+    root.querySelector(".custom-checkbox-container.checked, .custom-checkbox-container.active") !=
+    null
+  );
+}
+
+/** Check the policy agreement — input is often readonly, so click the container. */
+export function checkDataPolicy(): boolean {
+  const root = dataPolicyContainer();
+  if (!root) return true;
+  if (dataPolicyIsChecked()) return true;
+
+  const input = root.querySelector<HTMLInputElement>('input[type="checkbox"].policy-checkbox, input[type="checkbox"]');
+  const clickTarget =
+    root.querySelector(".custom-checkbox-container") ?? input ?? root;
+
+  dispatchMouseClick(clickTarget);
+  if (dataPolicyIsChecked()) return true;
+
+  if (input && !input.checked) {
+    try {
+      input.click();
+    } catch {
+      /* readonly */
+    }
+  }
+  return dataPolicyIsChecked();
+}
+
+export async function fillProfileFields(profile: BotProfileDetail): Promise<void> {
+  const values = buildProfileValuesByName(profile);
+  const form = getForm();
+  if (!form) return;
+
+  for (const name of requiredProfileFieldNames(form)) {
+    const value = values[name];
+    if (!value) continue;
+    fillTextInputByName(name, value);
+  }
+
+  // Country is often unmarked but still expected; fill US when the select exists.
+  if (countrySelectRoot() && (isCountryRequired() || !countryHasValue())) {
+    await fillCountrySelect(RECRUITERFLOW_PROFILE_COUNTRY);
+  }
+
+  checkDataPolicy();
+}
+
+function findSubmitButton(): HTMLButtonElement | null {
+  const form = getForm();
+  if (!form) return null;
+  return (
+    form.querySelector<HTMLButtonElement>("#submit-application-button") ??
+    Array.from(form.querySelectorAll<HTMLButtonElement>("button")).find((btn) =>
+      /submit application/i.test(btn.textContent ?? "")
+    ) ??
+    null
+  );
+}
+
+export function clickSubmit(): boolean {
+  const btn = findSubmitButton();
+  if (!btn || btn.disabled) return false;
+  btn.click();
+  return true;
+}
+
+export function isSubmitButtonEnabled(): boolean {
+  const btn = findSubmitButton();
+  return btn != null && !btn.disabled;
+}

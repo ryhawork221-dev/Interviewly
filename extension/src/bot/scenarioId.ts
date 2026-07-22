@@ -123,6 +123,18 @@ const SCENARIO_URL_MATCHERS: { id: string; test: (url: string) => boolean }[] = 
       }
     },
   },
+  {
+    id: "recruiterflow",
+    test: (url) => {
+      try {
+        const parsed = new URL(url);
+        if (!/^(?:www\.)?recruiterflow\.com$/i.test(parsed.hostname)) return false;
+        return /^\/[^/]+\/jobs\/[^/]+\/?$/i.test(parsed.pathname);
+      } catch {
+        return /recruiterflow\.com\/[^/]+\/jobs\/[^/?#]+/i.test(url);
+      }
+    },
+  },
   { id: "rippling", test: (url) => /ats\.rippling\.com\/[^/]+\/jobs(\/|\?|$)/i.test(url) },
   {
     id: "smartrecruiters",
