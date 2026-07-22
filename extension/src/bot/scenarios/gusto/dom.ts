@@ -4,7 +4,6 @@ import type { BotProfileDetail } from "../../types";
 import {
   buildProfileValuesByName,
   GUSTO_PROFILE_FIELDS,
-  isProfileInputName,
 } from "./profileMap";
 
 export function sleep(ms: number): Promise<void> {
