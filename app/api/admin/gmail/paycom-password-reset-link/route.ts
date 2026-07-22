@@ -1,0 +1,39 @@
+import { NextResponse } from "next/server";
+import { getAdminSession } from "@/lib/google/adminSession";
+import { loadStoredAccount } from "@/lib/google/gmail";
+import { findPaycomPasswordResetLink } from "@/lib/google/paycomPasswordResetLink";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function GET(request: Request): Promise<Response> {
+  const { isAdmin } = await getAdminSession();
+  if (!isAdmin) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const account = await loadStoredAccount();
+  if (!account) {
+    return NextResponse.json({ ok: false, error: "Gmail not connected" }, { status: 503 });
+  }
+
+  const { searchParams } = new URL(request.url);
+  const email = searchParams.get("email")?.trim();
+  const afterRaw = searchParams.get("after")?.trim();
+  const afterSeconds = afterRaw ? Number.parseInt(afterRaw, 10) : undefined;
+
+  if (!email) {
+    return NextResponse.json({ ok: false, error: "email is required" }, { status: 400 });
+  }
+
+  try {
+    const link = await findPaycomPasswordResetLink(
+      email,
+      afterSeconds != null && Number.isFinite(afterSeconds) ? afterSeconds : undefined
+    );
+    return NextResponse.json({ ok: true, link });
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "Failed to search Gmail";
+    return NextResponse.json({ ok: false, error: message }, { status: 502 });
+  }
+}

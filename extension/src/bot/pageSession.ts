@@ -6,6 +6,8 @@ const QUESTIONS_KEY = "botApply.questions";
 const COVER_LETTER_BLOBS_KEY = "botApply.coverLetterBlobs";
 const STOP_KEY = "botApply.stop";
 const REPORTED_KEY = "botApply.reported";
+/** Original job posting URL (e.g. return after password reset). */
+const JOB_URL_KEY = "botApply.jobUrl";
 
 type TerminalReport = {
   applicationId: string;
@@ -193,6 +195,24 @@ export function clearTerminalReported(): void {
   }
 }
 
+/** Persist the job posting URL so auth side-flows can return to it. */
+export function saveJobUrl(url: string = location.href): void {
+  try {
+    window.sessionStorage.setItem(JOB_URL_KEY, url);
+    console.log("[bot] session jobUrl saved", { url });
+  } catch {
+    /* ignore */
+  }
+}
+
+export function loadJobUrl(): string | null {
+  try {
+    return window.sessionStorage.getItem(JOB_URL_KEY);
+  } catch {
+    return null;
+  }
+}
+
 export function clearPageBotState(): void {
   try {
     window.sessionStorage.removeItem(CONFIG_KEY);
@@ -200,6 +220,7 @@ export function clearPageBotState(): void {
     window.sessionStorage.removeItem(QUESTIONS_KEY);
     window.sessionStorage.removeItem(COVER_LETTER_BLOBS_KEY);
     window.sessionStorage.removeItem(STOP_KEY);
+    window.sessionStorage.removeItem(JOB_URL_KEY);
   } catch {
     /* ignore */
   }

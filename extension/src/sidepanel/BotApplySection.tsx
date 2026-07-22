@@ -160,6 +160,7 @@ async function sendBotStart(tabId: number, config: BotStartConfig): Promise<void
 type EmailPollKind =
   | "workdayVerification"
   | "workdayPasswordReset"
+  | "paycomPasswordReset"
   | "greenhouseCode"
   | "adpVerification";
 
@@ -742,6 +743,37 @@ export default function BotApplySection() {
             sendResponse({
               ok: false,
               error: e instanceof Error ? e.message : "Gmail password reset lookup failed",
+            })
+          );
+        return true;
+      }
+      if (msg?.action === "botRequestPaycomPasswordResetLink") {
+        const email = (msg as { email?: string }).email ?? "";
+        const applicationId = (msg as { applicationId?: string }).applicationId ?? "";
+        const afterSeconds = ensureEmailPollAfterSeconds(
+          emailPollAfterRef.current,
+          applicationId,
+          "paycomPasswordReset"
+        );
+        void fetchWithAuth(
+          `/api/admin/gmail/paycom-password-reset-link?email=${encodeURIComponent(email)}&after=${encodeURIComponent(String(afterSeconds))}`,
+          { cache: "no-store" }
+        )
+          .then(async (res) => {
+            const data = (await res.json()) as { ok?: boolean; link?: string | null; error?: string };
+            if (!res.ok || !data.ok) {
+              sendResponse({
+                ok: false,
+                error: data.error ?? "Gmail Paycom password reset lookup failed",
+              });
+              return;
+            }
+            sendResponse({ ok: true, link: data.link ?? null });
+          })
+          .catch((e) =>
+            sendResponse({
+              ok: false,
+              error: e instanceof Error ? e.message : "Gmail Paycom password reset lookup failed",
             })
           );
         return true;

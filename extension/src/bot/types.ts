@@ -133,6 +133,11 @@ export type BotCoordinatorRequest =
       email: string;
     }
   | {
+      action: "botRequestPaycomPasswordResetLink";
+      applicationId: string;
+      email: string;
+    }
+  | {
       action: "botRequestAdpVerificationCode";
       applicationId: string;
       email: string;
@@ -182,6 +187,12 @@ export interface BotWorkdayVerificationLinkResponse {
 }
 
 export interface BotWorkdayPasswordResetLinkResponse {
+  ok: boolean;
+  link?: string | null;
+  error?: string;
+}
+
+export interface BotPaycomPasswordResetLinkResponse {
   ok: boolean;
   link?: string | null;
   error?: string;

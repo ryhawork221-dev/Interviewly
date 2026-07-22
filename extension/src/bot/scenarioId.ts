@@ -97,6 +97,22 @@ const SCENARIO_URL_MATCHERS: { id: string; test: (url: string) => boolean }[] = 
   },
   { id: "lever", test: (url) => /jobs\.lever\.co\/[^/]+\/[^/?#]+/i.test(url) },
   {
+    id: "paycom",
+    test: (url) => {
+      try {
+        const parsed = new URL(url);
+        if (!/^(?:www\.)?paycomonline\.net$/i.test(parsed.hostname)) return false;
+        return /^\/v4\/ats\/web\.php\/portal\/[^/]+\/(?:jobs\/[^/]+|applications|password-reset\/[^/]+)\/?$/i.test(
+          parsed.pathname
+        );
+      } catch {
+        return /paycomonline\.net\/v4\/ats\/web\.php\/portal\/[^/]+\/(?:jobs\/[^/?#]+|applications|password-reset\/[^/?#]+)/i.test(
+          url
+        );
+      }
+    },
+  },
+  {
     id: "recruitee",
     test: (url) => {
       try {

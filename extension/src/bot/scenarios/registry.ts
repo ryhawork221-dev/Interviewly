@@ -13,6 +13,7 @@ import { gustoScenario } from "./gusto";
 import { jobdivaScenario } from "./jobdiva";
 import { jobviteScenario } from "./jobvite";
 import { leverScenario } from "./lever";
+import { paycomScenario } from "./paycom";
 import { recruiteeScenario } from "./recruitee";
 import { ripplingScenario } from "./rippling";
 import { smartrecruitersScenario } from "./smartrecruiters";
@@ -38,6 +39,7 @@ export const SCENARIOS: BotScenario[] = [
   jobdivaScenario,
   jobviteScenario,
   leverScenario,
+  paycomScenario,
   recruiteeScenario,
   ripplingScenario,
   smartrecruitersScenario,

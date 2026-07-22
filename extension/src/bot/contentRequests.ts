@@ -12,6 +12,7 @@ import type {
   BotAnswersResponse,
   BotFormField,
   BotGreenhouseCodeResponse,
+  BotPaycomPasswordResetLinkResponse,
   BotWorkdayVerificationLinkResponse,
   BotWorkdayPasswordResetLinkResponse,
 } from "./types";
@@ -121,6 +122,22 @@ export async function requestWorkdayPasswordResetLinkOnce(
   });
   if (!res?.ok) {
     throw new Error(res?.error ?? "Failed to fetch Workday password reset link");
+  }
+  return res.link ?? null;
+}
+
+/** Single attempt to fetch a Paycom password reset link via the side panel. */
+export async function requestPaycomPasswordResetLinkOnce(
+  applicationId: string,
+  email: string
+): Promise<string | null> {
+  const res = await sendCoordinator<BotPaycomPasswordResetLinkResponse>({
+    action: "botRequestPaycomPasswordResetLink",
+    applicationId,
+    email,
+  });
+  if (!res?.ok) {
+    throw new Error(res?.error ?? "Failed to fetch Paycom password reset link");
   }
   return res.link ?? null;
 }
