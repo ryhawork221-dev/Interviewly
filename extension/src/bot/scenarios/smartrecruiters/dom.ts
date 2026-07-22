@@ -156,12 +156,21 @@ function hasExpiredApplyButton(): boolean {
 export function isClosedPage(): boolean {
   if (hasExpiredApplyButton()) return true;
 
+  if (
+    document.querySelector("expiring-posting") != null ||
+    /\/expired(?:\?|$)/i.test(location.pathname + location.search)
+  ) {
+    return true;
+  }
+
   const text = bodyText();
   return (
     /sorry,\s*this job has expired/i.test(text) ||
+    /this job ad has expired/i.test(text) ||
+    /job ad has expired/i.test(text) ||
     /no longer accepting applications/i.test(text) ||
     /this (job|position|posting) (is )?(closed|no longer available)/i.test(text) ||
-    /job (not found|no longer available|has expired)/i.test(text)
+    /job (ad )?(not found|no longer available|has expired)/i.test(text)
   );
 }
 
