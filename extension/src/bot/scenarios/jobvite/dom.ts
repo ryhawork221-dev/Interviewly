@@ -322,9 +322,19 @@ export function fieldIsRequired(fieldRoot: Element): boolean {
   if ([...radios].some((r) => r.required || r.getAttribute("aria-required") === "true")) return true;
   const checkboxes = fieldRoot.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
   if ([...checkboxes].some((c) => c.required || c.getAttribute("aria-required") === "true")) return true;
-  const labelEl = fieldRoot.querySelector(".jv-form-field-label, legend, label.jv-input-group-row");
-  if (labelEl && /\*/.test(labelEl.textContent ?? "")) return true;
+  // Check all label candidates — iAgree fields often have an empty <legend> before the row text with "*".
+  const labelEls = fieldRoot.querySelectorAll(
+    ".jv-form-field-label, legend, label.jv-input-group-row"
+  );
+  for (const labelEl of labelEls) {
+    if (/\*/.test(labelEl.textContent ?? "")) return true;
+  }
   return false;
+}
+
+/** Single-option checkbox (certify / I agree) — always check rather than ask ChatGPT. */
+export function isSingleCheckboxField(fieldRoot: Element): boolean {
+  return fieldRoot.querySelectorAll('input[type="checkbox"]').length === 1;
 }
 
 function fieldControl(
@@ -540,34 +550,55 @@ function radioMatches(fieldRoot: Element, value: string): boolean {
   return got === wanted || got.includes(wanted) || wanted.includes(got);
 }
 
+function checkCheckboxRow(row: Element): void {
+  const input = row.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  if (!input || input.checked) return;
+  const icon = row.querySelector<HTMLElement>("i[role='checkbox'], i.icon-checkbox-blank, i.icon");
+  if (icon) icon.click();
+  if (!input.checked) row.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  if (!input.checked) input.click();
+  if (!input.checked) {
+    input.checked = true;
+    triggerAngular(input);
+  }
+}
+
 export function fillCheckboxField(fieldRoot: Element, value: string | string[]): boolean {
   const wantedList = (Array.isArray(value) ? value : [value])
     .map((v) => normalizeChoice(String(v)))
     .filter(Boolean);
 
-  // Agree / single required checkbox — check the first (or matching) option.
   const rows = Array.from(fieldRoot.querySelectorAll<HTMLLabelElement>("label.jv-input-group-row"));
-  if (rows.length === 0) return false;
+  const inputs = Array.from(fieldRoot.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
+  if (rows.length === 0 && inputs.length === 0) return false;
 
-  if (wantedList.length === 0 || wantedList.some((w) => /^(yes|true|agree|i agree)/.test(w))) {
-    const row = rows[0];
-    const input = row?.querySelector<HTMLInputElement>('input[type="checkbox"]');
-    if (row && input && !input.checked) {
-      row.click();
-      if (!input.checked) input.click();
+  // Single-option checkbox (e.g. "I certify...") — always check.
+  if (rows.length <= 1 && inputs.length === 1) {
+    const row = rows[0] ?? inputs[0]?.closest("label") ?? inputs[0];
+    if (row) checkCheckboxRow(row);
+    else {
+      const input = inputs[0];
+      if (input && !input.checked) {
+        input.click();
+        if (!input.checked) {
+          input.checked = true;
+          triggerAngular(input);
+        }
+      }
     }
+    return checkboxHasValue(fieldRoot);
+  }
+
+  if (wantedList.length === 0 || wantedList.some((w) => /^(yes|true|agree|i agree|i certify)/.test(w))) {
+    const row = rows[0];
+    if (row) checkCheckboxRow(row);
     return checkboxHasValue(fieldRoot);
   }
 
   for (const row of rows) {
     const label = normalizeChoice(row.textContent ?? "");
     const shouldCheck = wantedList.some((w) => label.includes(w) || w.includes(label));
-    const input = row.querySelector<HTMLInputElement>('input[type="checkbox"]');
-    if (!input) continue;
-    if (shouldCheck && !input.checked) {
-      row.click();
-      if (!input.checked) input.click();
-    }
+    if (shouldCheck) checkCheckboxRow(row);
   }
   return checkboxHasValue(fieldRoot);
 }

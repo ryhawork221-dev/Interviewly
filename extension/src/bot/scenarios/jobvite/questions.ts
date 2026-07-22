@@ -14,6 +14,7 @@ import {
   fillSelectField,
   fillTextField,
   findFieldById,
+  isSingleCheckboxField,
   prescreenElementLabel,
   visibleFormFields,
 } from "./dom";
@@ -41,8 +42,9 @@ function localAnswerForField(field: BotFormField): string | string[] | null {
   if (/^gender\b/.test(label)) return pickGenderOption(options);
   if (/^race\b/.test(label)) return pickRaceOption(options);
   if (/veteran/.test(label)) return pickVeteranOption(options);
-  if (/^i agree\b|^i acknowledge\b|nda|terms/.test(label)) return "Yes";
+  if (/^i agree\b|^i acknowledge\b|^i certify\b|nda|terms/.test(label)) return "Yes";
   if (field.type === "checkbox" && isLocalQuestionLabel(field.label)) return "Yes";
+  if (field.type === "checkbox" && field.source === "profile") return "Yes";
   return null;
 }
 
@@ -80,7 +82,8 @@ export function extractQuestions(options: {
     if (!label && kind !== "checkbox") continue;
 
     const required = fieldIsRequired(fieldRoot);
-    const local = isLocalQuestionLabel(label);
+    const singleCheckbox = kind === "checkbox" && isSingleCheckboxField(fieldRoot);
+    const local = isLocalQuestionLabel(label) || singleCheckbox;
     if (!required && !local) continue;
 
     const id = fieldId(fieldRoot);

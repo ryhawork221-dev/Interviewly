@@ -56,7 +56,11 @@ export function isLocalQuestionLabel(label: string): boolean {
   if (/^ethnicity\b|^race\b|hispanic|latino/.test(n)) return true;
   if (/what race/.test(n)) return true;
   if (/veteran/.test(n)) return true;
-  if (/^i agree\b|^i acknowledge\b|nda|terms and conditions|privacy policy/.test(n)) return true;
+  if (
+    /^i agree\b|^i acknowledge\b|^i certify\b|nda|terms and conditions|privacy policy/.test(n)
+  ) {
+    return true;
+  }
   return false;
 }
 
