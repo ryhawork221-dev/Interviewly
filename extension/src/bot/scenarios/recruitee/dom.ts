@@ -319,11 +319,58 @@ function openQuestionBlocks(form: HTMLFormElement): HTMLElement[] {
     .filter((el): el is HTMLElement => el instanceof HTMLElement);
 }
 
+function openQuestionIdValue(block: Element): string {
+  const hidden = block.querySelector<HTMLInputElement>(
+    'input[type="hidden"][name*="openQuestionAnswers"][name$=".openQuestionId"]'
+  );
+  return (hidden?.value ?? "").trim();
+}
+
+function labelledByText(el: Element): string {
+  const labelledBy = el.getAttribute("aria-labelledby");
+  if (!labelledBy) return "";
+  return labelledBy
+    .split(/\s+/)
+    .map((id) => cleanLabelText(document.getElementById(id)?.textContent ?? ""))
+    .filter(Boolean)
+    .join(" ");
+}
+
 function openQuestionLabel(block: Element): string {
   const legend = block.querySelector("fieldset legend, legend");
-  if (legend) return cleanLabelText(legend.textContent ?? "");
+  if (legend) {
+    const text = cleanLabelText(legend.textContent ?? "");
+    if (text) return text;
+  }
+
   const label = block.querySelector("label");
-  return cleanLabelText(label?.textContent ?? "");
+  if (label) {
+    const text = cleanLabelText(label.textContent ?? "");
+    if (text) return text;
+  }
+
+  // Legal agreements: checkbox labelled via aria-labelledby → consent paragraph (no <label>).
+  const checkbox = block.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  if (checkbox) {
+    const byAria = labelledByText(checkbox);
+    if (byAria) return byAria;
+  }
+
+  const paragraph = block.querySelector("p");
+  return cleanLabelText(paragraph?.textContent ?? "");
+}
+
+/** Single required checkbox (e.g. Legal Agreements) — auto-check without Q&A. */
+export function isSingleCheckboxQuestion(question: CustomQuestion): boolean {
+  if (question.control !== "checkbox") return false;
+  return question.element.querySelectorAll('input[type="checkbox"]').length === 1;
+}
+
+export function checkSingleCheckbox(container: Element): boolean {
+  const input = container.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  if (!input) return false;
+  if (!input.checked) input.click();
+  return input.checked;
 }
 
 function openQuestionIsRequired(block: Element): boolean {
@@ -395,16 +442,19 @@ export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
     if (!openQuestionIsRequired(block)) continue;
 
     const label = openQuestionLabel(block);
-    if (!label || seen.has(label)) continue;
+    const qid = openQuestionIdValue(block);
+    const id = qid ? `oq:${qid}` : label;
+    if (!id || !label || seen.has(id) || seen.has(label)) continue;
 
     const root = openQuestionRoot(block);
     const control = detectControl(block) ?? detectControl(root);
     if (!control) continue;
 
     // Video is reported so make()/validate can fail clearly; not auto-filled.
+    seen.add(id);
     seen.add(label);
     questions.push({
-      id: label,
+      id,
       label,
       control,
       element: root,

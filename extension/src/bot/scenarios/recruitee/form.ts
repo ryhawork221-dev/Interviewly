@@ -7,6 +7,7 @@ import { loadPageResume } from "../../pageSession";
 import {
   type CustomQuestion,
   attachResumeFile,
+  checkSingleCheckbox,
   customQuestionHasValue,
   customQuestions,
   extractCheckboxOptions,
@@ -21,6 +22,7 @@ import {
   fillTextareaInContainer,
   getForm,
   isResumeRequired,
+  isSingleCheckboxQuestion,
   requiredProfileFieldNames,
   resumeIsSatisfied,
   resumeUploadComplete,
@@ -111,8 +113,10 @@ export async function extractForm(options: {
   for (const question of customQuestions(form)) {
     if (onlyInvalid && customQuestionHasValue(question)) continue;
 
+    const autoCheck = isSingleCheckboxQuestion(question);
+
     let fieldOptions: string[] | undefined;
-    if (loadSelectOptions) {
+    if (loadSelectOptions && !autoCheck) {
       if (question.control === "radio") {
         fieldOptions = extractRadioOptions(question.element);
       } else if (question.control === "checkbox") {
@@ -127,7 +131,8 @@ export async function extractForm(options: {
       label: question.label,
       type: customQuestionFieldType(question),
       required: true,
-      source: "question",
+      // Single required checkboxes (Legal Agreements) are filled locally — not ChatGPT.
+      source: autoCheck ? "profile" : "question",
       options: fieldOptions?.length ? fieldOptions : undefined,
     });
   }
@@ -179,6 +184,13 @@ export async function fillForm(
 
       if (question.control === "video") {
         if (customQuestionHasValue(question)) filled.push(field.id);
+        else if (field.required) missingRequired.push(field.id);
+        continue;
+      }
+
+      if (isSingleCheckboxQuestion(question)) {
+        const ok = checkSingleCheckbox(question.element);
+        if (ok) filled.push(field.id);
         else if (field.required) missingRequired.push(field.id);
         continue;
       }
