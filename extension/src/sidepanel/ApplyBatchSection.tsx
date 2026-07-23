@@ -17,11 +17,17 @@ const APPLY_BATCH_STORAGE_KEY = "applyBatchState";
 
 interface ApplyBatchPersistedState {
   profileId: string;
-  jobs: ApplyBatchApplication[];
+  jobs: ApplyBatchJob[];
   selectedId: string | null;
   questions: string;
   targetPath: string;
   answer: string;
+}
+
+type ApplyBatchJob = ApplyBatchApplication & { pdfName: string };
+
+function withPdfNames(list: ApplyBatchApplication[]): ApplyBatchJob[] {
+  return list.map((job, i) => ({ ...job, pdfName: `${i + 1}.pdf` }));
 }
 
 function isApplyBatchApplication(value: unknown): value is ApplyBatchApplication {
@@ -33,7 +39,15 @@ function isApplyBatchApplication(value: unknown): value is ApplyBatchApplication
 function readPersistedApplyBatchState(raw: unknown): ApplyBatchPersistedState | null {
   if (!raw || typeof raw !== "object") return null;
   const data = raw as Partial<ApplyBatchPersistedState>;
-  const jobs = Array.isArray(data.jobs) ? data.jobs.filter(isApplyBatchApplication) : [];
+  const jobs = Array.isArray(data.jobs)
+    ? data.jobs.filter(isApplyBatchApplication).map((job, i) => {
+      const stored = job as ApplyBatchJob;
+      return {
+        ...job,
+        pdfName: typeof stored.pdfName === "string" && stored.pdfName ? stored.pdfName : `${i + 1}.pdf`,
+      };
+    })
+    : [];
   return {
     profileId: typeof data.profileId === "string" ? data.profileId : "",
     jobs,
@@ -42,11 +56,6 @@ function readPersistedApplyBatchState(raw: unknown): ApplyBatchPersistedState | 
     targetPath: typeof data.targetPath === "string" ? data.targetPath : "",
     answer: typeof data.answer === "string" ? data.answer : "",
   };
-}
-
-function safeResumeFilename(company: string): string {
-  const base = (company || "job").replace(/[^a-zA-Z0-9-_]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
-  return `resume-${base || "job"}.pdf`;
 }
 
 function MenuIcon({ children }: { children: ReactNode }) {
@@ -113,7 +122,7 @@ function JobMenuItem({
 export default function ApplyBatchSection() {
   const [profiles, setProfiles] = useState<ExtensionProfile[]>([]);
   const [profileId, setProfileId] = useState("");
-  const [jobs, setJobs] = useState<ApplyBatchApplication[]>([]);
+  const [jobs, setJobs] = useState<ApplyBatchJob[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [questions, setQuestions] = useState("");
   const [status, setStatus] = useState("");
@@ -251,7 +260,7 @@ export default function ApplyBatchSection() {
     return () => document.removeEventListener("mousedown", onPointerDown);
   }, [openMenuId]);
 
-  const selectFirst = useCallback((list: ApplyBatchApplication[]) => {
+  const selectFirst = useCallback((list: ApplyBatchJob[]) => {
     setSelectedId(list[0]?.applicationId ?? null);
   }, []);
 
@@ -278,7 +287,7 @@ export default function ApplyBatchSection() {
     setLoading(true);
     setStatus("Loading applications…");
     try {
-      const list = await gqlApplyBatchApplications(profileId);
+      const list = withPdfNames(await gqlApplyBatchApplications(profileId));
       setJobs(list);
       selectFirst(list);
       setStatus(list.length ? `Loaded ${list.length} job(s)` : "No applying jobs found for this profile");
@@ -295,6 +304,22 @@ export default function ApplyBatchSection() {
     }
   }, [selectFirst, profileId]);
 
+  const downloadResumeAs = useCallback(async (applicationId: string, filename: string) => {
+    const params = new URLSearchParams({ applicationId });
+    const res = await fetchWithAuth(`/api/file/download?${params}`);
+    if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(data.error ?? "Download failed");
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, []);
+
   const handleOpen = useCallback(async () => {
     const list = await loadJobs();
     void refreshRemainingCounts(profiles.map((p) => p._id));
@@ -306,28 +331,26 @@ export default function ApplyBatchSection() {
       if (url) await chrome.tabs.create({ url, active: false });
     }
 
-    setStatus("Generating resumes…");
+    setStatus("Downloading resumes…");
     try {
-      const applicationIds = list.map((job) => job.applicationId);
-      const filenames = list.map((_, i) => `${i + 1}.pdf`);
-      const res = await fetchWithAuth("/api/file/export", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ applicationIds, filenames, bot: false }),
-      });
-      const data = (await res.json()) as { success?: boolean; paths?: string[]; error?: string };
-      if (!res.ok || !data.success) {
-        throw new Error(data.error ?? "Resume export failed");
+      for (let i = 0; i < list.length; i++) {
+        const job = list[i]!;
+        setStatus(`Downloading ${job.pdfName}…`);
+        await downloadResumeAs(job.applicationId, job.pdfName);
+        // Brief gap so the browser does not coalesce/block successive downloads.
+        if (i < list.length - 1) await new Promise((r) => setTimeout(r, 250));
       }
-      setStatus(`Opened ${list.length} tab(s) · exported ${data.paths?.length ?? 0} resume(s)`);
+      setStatus(
+        `Opened ${list.length} tab(s) · downloaded ${list.length} resume(s) (${list[0]?.pdfName}–${list[list.length - 1]?.pdfName})`
+      );
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Resume export failed");
-      setStatus(`Opened ${list.length} tab(s) · resume export failed`);
+      setError(e instanceof Error ? e.message : "Resume download failed");
+      setStatus(`Opened ${list.length} tab(s) · resume download failed`);
     }
-  }, [loadJobs, profiles, refreshRemainingCounts]);
+  }, [loadJobs, profiles, refreshRemainingCounts, downloadResumeAs]);
 
   const handleMarkApplied = useCallback(
-    async (job: ApplyBatchApplication) => {
+    async (job: ApplyBatchJob) => {
       setOpenMenuId(null);
       setActingId(job.applicationId);
       setError("");
@@ -345,7 +368,7 @@ export default function ApplyBatchSection() {
   );
 
   const handleDelete = useCallback(
-    async (job: ApplyBatchApplication) => {
+    async (job: ApplyBatchJob) => {
       setOpenMenuId(null);
       setActingId(job.applicationId);
       setError("");
@@ -362,31 +385,22 @@ export default function ApplyBatchSection() {
     [removeJob]
   );
 
-  const handleDownloadResume = useCallback(async (job: ApplyBatchApplication) => {
-    setOpenMenuId(null);
-    setActingId(job.applicationId);
-    setError("");
-    try {
-      const params = new URLSearchParams({ applicationId: job.applicationId });
-      const res = await fetchWithAuth(`/api/file/download?${params}`);
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(data.error ?? "Download failed");
+  const handleDownloadResume = useCallback(
+    async (job: ApplyBatchJob) => {
+      setOpenMenuId(null);
+      setActingId(job.applicationId);
+      setError("");
+      try {
+        await downloadResumeAs(job.applicationId, job.pdfName);
+        setStatus(`Downloaded ${job.pdfName} · ${job.company || "job"}`);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Download failed");
+      } finally {
+        setActingId(null);
       }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = safeResumeFilename(job.company);
-      a.click();
-      URL.revokeObjectURL(url);
-      setStatus(`Downloaded resume · ${job.company || "job"}`);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Download failed");
-    } finally {
-      setActingId(null);
-    }
-  }, []);
+    },
+    [downloadResumeAs]
+  );
 
   const handleSendQuestions = useCallback(async () => {
     const text = questions.trim();
@@ -449,7 +463,8 @@ export default function ApplyBatchSection() {
     <div className="panel-section-content">
       <p style={{ margin: "0 0 6px", fontSize: "11px", color: "#71717a" }}>
         Loads the 5 earliest applying (non-bot) applications for the selected profile, opens their
-        original job links, and use the menu on each row to download a resume, mark applied, or delete.
+        job tabs, downloads resumes as 1.pdf–5.pdf (same order), and use the menu on each row to
+        download again, mark applied, or delete.
       </p>
       <div style={{ display: "flex", gap: "6px", marginBottom: "8px", alignItems: "stretch" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -524,19 +539,25 @@ export default function ApplyBatchSection() {
                         <div style={{ fontWeight: 600, marginBottom: "2px" }}>
                           {job.company || "Unknown company"} — {job.profileName}
                         </div>
-                        {jobUrl ? (
-                          <a
-                            href={jobUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={(e) => e.stopPropagation()}
-                            style={{ color: "#2563eb", textDecoration: "underline", wordBreak: "break-word" }}
-                          >
-                            {job.title || jobUrl}
-                          </a>
-                        ) : (
-                          <span>{job.title || "No title"}</span>
-                        )}
+                        <div style={{ wordBreak: "break-word" }}>
+                          {jobUrl ? (
+                            <a
+                              href={jobUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              style={{ color: "#2563eb", textDecoration: "underline" }}
+                            >
+                              {job.title || jobUrl}
+                            </a>
+                          ) : (
+                            <span>{job.title || "No title"}</span>
+                          )}
+                          {" · "}
+                          <span style={{ color: "#71717a", fontWeight: 500, marginRight: "4px" }}>
+                            {job.pdfName}
+                          </span>
+                        </div>
                       </div>
                     </div>
                   </label>
