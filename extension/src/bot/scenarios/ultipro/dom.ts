@@ -1877,8 +1877,8 @@ export function hasAttachmentsChangedModal(): boolean {
 /** Click Yes on `#AttachmentsChangedModal`. */
 export function clickAttachmentsChangedModalYes(): boolean {
   const modal = document.getElementById("AttachmentsChangedModal");
-  const btn =
-    modal?.querySelector<HTMLElement>('[data-automation="attachments-modal-yes"]') ??
+  const btn: HTMLElement | null =
+    modal?.querySelector('[data-automation="attachments-modal-yes"]') ??
     byAutomation("attachments-modal-yes");
   if (!btn || !isVisible(btn)) return false;
   btn.scrollIntoView({ block: "center", inline: "nearest" });
