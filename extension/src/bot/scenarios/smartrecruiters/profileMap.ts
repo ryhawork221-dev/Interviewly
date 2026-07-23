@@ -289,7 +289,8 @@ export function pickProfileOptionLabel(
       return options.find((o) => /\bno\b/i.test(o)) ?? last;
     case "veteran":
       return (
-        options.find((o) => /\bnot a veteran\b/i.test(o)) ??
+        options.find((o) => /not a (?:protected )?veteran/i.test(o)) ??
+        options.find((o) => /i am not|i'?m not|choose not to self|do not wish|decline|prefer not/i.test(o)) ??
         options.find((o) => /\bno\b/i.test(o)) ??
         last
       );
@@ -326,7 +327,11 @@ export function profileOptionLabelMatchesKind(
     case "hispanic":
       return /^no\b/i.test(text);
     case "veteran":
-      return /\bnot a veteran\b/i.test(text) || /^no\b/i.test(text);
+      return (
+        /not a (?:protected )?veteran/i.test(text) ||
+        /i am not|i'?m not a|choose not to self|do not wish|decline|prefer not/i.test(text) ||
+        /^no\b/i.test(text)
+      );
     case "disability":
       return /don'?t have|do not have/i.test(text) || /^no\b/i.test(text);
   }
