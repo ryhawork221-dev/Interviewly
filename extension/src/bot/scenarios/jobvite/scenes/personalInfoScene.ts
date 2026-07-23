@@ -69,7 +69,9 @@ export class JobvitePersonalInfoScene implements BotSceneHandler {
   }
 
   async validate(): Promise<boolean> {
-    if (hasResumeSection()) {
+    // Resume panel is often ng-hide after a successful upload — still require it when present.
+    const resumeHost = document.querySelector("#attachResume");
+    if (resumeHost) {
       if (resumeUploadPending()) {
         console.log("[bot] personal info not yet valid — resume upload in progress");
         return false;
@@ -82,8 +84,12 @@ export class JobvitePersonalInfoScene implements BotSceneHandler {
 
     const fields = extractForm({ loadSelectOptions: false });
     if (fields.length === 0) {
-      console.log("[bot] personal info not ready — no required fields extracted yet");
-      return false;
+      // Jobvite hides satisfied fields with ng-hide; empty extract means nothing left visible.
+      if (!findVisiblePrimaryAction()) {
+        console.log("[bot] personal info not ready — no required fields extracted yet");
+        return false;
+      }
+      return true;
     }
 
     const { valid, missing } = validateForm(fields);

@@ -18,7 +18,7 @@ import {
   prescreenElementLabel,
   visibleFormFields,
 } from "./dom";
-import { isLocalQuestionLabel, pickGenderOption, pickRaceOption, pickVeteranOption } from "./profileMap";
+import { isLocalQuestionLabel, localAnswerForJobviteField } from "./profileMap";
 
 function botFieldType(kind: ReturnType<typeof fieldKind>): BotFormField["type"] {
   if (kind === "select") return "select";
@@ -36,14 +36,8 @@ function questionOptions(fieldRoot: Element, kind: ReturnType<typeof fieldKind>)
 }
 
 function localAnswerForField(field: BotFormField): string | string[] | null {
-  const label = field.label.toLowerCase();
-  const options = field.options ?? [];
-
-  if (/^gender\b/.test(label)) return pickGenderOption(options);
-  if (/^race\b/.test(label)) return pickRaceOption(options);
-  if (/veteran/.test(label)) return pickVeteranOption(options);
-  if (/^i agree\b|^i acknowledge\b|^i certify\b|nda|terms/.test(label)) return "Yes";
-  if (field.type === "checkbox" && isLocalQuestionLabel(field.label)) return "Yes";
+  const local = localAnswerForJobviteField(field);
+  if (local != null) return local;
   if (field.type === "checkbox" && field.source === "profile") return "Yes";
   return null;
 }

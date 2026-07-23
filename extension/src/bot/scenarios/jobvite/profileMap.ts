@@ -56,12 +56,34 @@ export function isLocalQuestionLabel(label: string): boolean {
   if (/^ethnicity\b|^race\b|hispanic|latino/.test(n)) return true;
   if (/what race/.test(n)) return true;
   if (/veteran/.test(n)) return true;
+  if (/disability/.test(n)) return true;
   if (
     /^i agree\b|^i acknowledge\b|^i certify\b|nda|terms and conditions|privacy policy/.test(n)
   ) {
     return true;
   }
   return false;
+}
+
+/** Local answers for EEO / agree fields (personal-info or questions step). */
+export function localAnswerForJobviteField(field: {
+  label: string;
+  type: string;
+  options?: string[];
+}): string | string[] | null {
+  const label = field.label.toLowerCase();
+  const options = field.options ?? [];
+
+  if (/^gender\b/.test(label)) return pickGenderOption(options);
+  if (/hispanic|latino/.test(label) && !/^race\b/.test(label)) {
+    return pickHispanicOption(options);
+  }
+  if (/^race\b|race\/ethnicity|what race/.test(label)) return pickRaceOption(options);
+  if (/veteran/.test(label)) return pickVeteranOption(options);
+  if (/disability/.test(label)) return pickDisabilityOption(options);
+  if (/^i agree\b|^i acknowledge\b|^i certify\b|nda|terms/.test(label)) return "Yes";
+  if (field.type === "checkbox" && isLocalQuestionLabel(field.label)) return "Yes";
+  return null;
 }
 
 export function pickGenderOption(options: string[]): string {
@@ -89,9 +111,9 @@ export function pickHispanicOption(options: string[]): string {
 
 export function pickVeteranOption(options: string[]): string {
   return (
+    options.find((o) => /not a veteran/i.test(o)) ??
     options.find((o) => /not a protected veteran/i.test(o)) ??
     options.find((o) => /i am not a protected veteran/i.test(o)) ??
-    options.find((o) => /not a veteran/i.test(o)) ??
     options.find((o) => /decline/i.test(o)) ??
     options[options.length - 1] ??
     ""

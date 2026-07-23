@@ -23,7 +23,12 @@ import {
   resumeUploadPending,
   visibleFormFields,
 } from "./dom";
-import { isProfileAutocomplete, JOBVITE_RESUME_FIELD_ID } from "./profileMap";
+import {
+  isLocalQuestionLabel,
+  isProfileAutocomplete,
+  JOBVITE_RESUME_FIELD_ID,
+  localAnswerForJobviteField,
+} from "./profileMap";
 
 function botFieldType(kind: ReturnType<typeof fieldKind>): BotFormField["type"] {
   if (kind === "select") return "select";
@@ -43,6 +48,15 @@ function fieldOptions(
   if (kind === "radio") return extractRadioOptions(fieldRoot);
   if (kind === "checkbox") return extractCheckboxOptions(fieldRoot);
   return undefined;
+}
+
+function fillLocalOrStored(fieldRoot: Element, value: string | string[]): boolean {
+  const kind = fieldKind(fieldRoot);
+  const scalar = String(Array.isArray(value) ? value[0] : value);
+  if (kind === "select") return fillSelectField(fieldRoot, scalar);
+  if (kind === "radio") return fillRadioField(fieldRoot, scalar);
+  if (kind === "checkbox") return fillCheckboxField(fieldRoot, value);
+  return fillTextField(fieldRoot, scalar);
 }
 
 /** Extract required personal-info fields (step 1). Resume included when present. */
@@ -69,8 +83,6 @@ export function extractForm(options: {
   for (const fieldRoot of visibleFormFields()) {
     // Skip EEO / prescreen fields that can appear in DOM during transitions.
     if (fieldRoot.closest(".jv-prescreen-element")) continue;
-    const label = fieldLabel(fieldRoot).toLowerCase();
-    if (/^gender\b|^ethnicity\b|^race\b|veteran/.test(label)) continue;
 
     const kind = fieldKind(fieldRoot);
     if (kind === "static") continue;
@@ -79,14 +91,15 @@ export function extractForm(options: {
     const id = fieldId(fieldRoot);
     if (onlyInvalid && fieldIsFilled(fieldRoot)) continue;
 
+    const label = fieldLabel(fieldRoot) || id;
     const autocomplete = fieldAutocomplete(fieldRoot);
-    const source: BotFormField["source"] = isProfileAutocomplete(autocomplete)
-      ? "profile"
-      : "question";
+    const local = isLocalQuestionLabel(label);
+    const source: BotFormField["source"] =
+      isProfileAutocomplete(autocomplete) || local ? "profile" : "question";
 
     fields.push({
       id,
-      label: fieldLabel(fieldRoot) || id,
+      label,
       type: botFieldType(kind),
       required: true,
       source,
@@ -131,9 +144,24 @@ export async function fillForm(
       }
 
       if (field.source === "profile") {
-        const ok = fillProfileField(fieldRoot, profileDetail);
-        if (ok || fieldIsFilled(fieldRoot)) filled.push(field.id);
-        else if (field.required) missingRequired.push(field.id);
+        const autocomplete = fieldAutocomplete(fieldRoot);
+        if (isProfileAutocomplete(autocomplete)) {
+          const ok = fillProfileField(fieldRoot, profileDetail);
+          if (ok || fieldIsFilled(fieldRoot)) filled.push(field.id);
+          else if (field.required) missingRequired.push(field.id);
+          continue;
+        }
+
+        // Gender / race / veteran / disability embedded on personal-info step.
+        const local = localAnswerForJobviteField(field);
+        if (local != null && String(local).trim() !== "") {
+          const ok = fillLocalOrStored(fieldRoot, local);
+          if (ok || fieldIsFilled(fieldRoot)) filled.push(field.id);
+          else if (field.required) missingRequired.push(field.id);
+          continue;
+        }
+
+        if (field.required) missingRequired.push(field.id);
         continue;
       }
 
@@ -143,18 +171,7 @@ export async function fillForm(
         continue;
       }
 
-      const kind = fieldKind(fieldRoot);
-      let ok = false;
-      if (kind === "select") {
-        ok = fillSelectField(fieldRoot, String(Array.isArray(stored) ? stored[0] : stored));
-      } else if (kind === "radio") {
-        ok = fillRadioField(fieldRoot, String(Array.isArray(stored) ? stored[0] : stored));
-      } else if (kind === "checkbox") {
-        ok = fillCheckboxField(fieldRoot, stored);
-      } else {
-        ok = fillTextField(fieldRoot, String(Array.isArray(stored) ? stored[0] : stored));
-      }
-
+      const ok = fillLocalOrStored(fieldRoot, stored);
       if (ok || fieldIsFilled(fieldRoot)) filled.push(field.id);
       else if (field.required) missingRequired.push(field.id);
     } catch (e) {

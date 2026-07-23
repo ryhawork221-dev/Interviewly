@@ -628,7 +628,9 @@ export function hasResumeSection(): boolean {
 
 function resumeListItem(): Element | null {
   const item = document.querySelector("#attachResume .jv-file-list li");
-  if (!item || isNgHidden(item)) return null;
+  if (!item) return null;
+  // Resume error panel becomes ng-hide after upload; the file row can still be in the DOM.
+  if (item.classList.contains("ng-hide")) return null;
   return item;
 }
 
