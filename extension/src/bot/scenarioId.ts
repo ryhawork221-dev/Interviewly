@@ -165,6 +165,23 @@ const SCENARIO_URL_MATCHERS: { id: string; test: (url: string) => boolean }[] = 
       }
     },
   },
+  {
+    id: "ultipro",
+    test: (url) => {
+      try {
+        const parsed = new URL(url);
+        // Legacy UKG host + Auth0 regional hosts (signin-us.ultipro.com, …).
+        if (/^signin(?:-[a-z]+)?\.ultipro\.com$/i.test(parsed.hostname)) return true;
+        if (!/^recruiting2?\.ultipro\.com$/i.test(parsed.hostname)) return false;
+        return /\/JobBoard\/[^/]+/i.test(parsed.pathname) || /\/AuthCode\//i.test(parsed.pathname);
+      } catch {
+        return (
+          /signin(?:-[a-z]+)?\.ultipro\.com/i.test(url) ||
+          /recruiting2?\.ultipro\.com\/[^/]+\/(?:JobBoard\/[^/]+|AuthCode\/)/i.test(url)
+        );
+      }
+    },
+  },
   { id: "workday", test: (url) => /\.wd\d+\.myworkdayjobs\.com/i.test(url) },
   {
     id: "workable",

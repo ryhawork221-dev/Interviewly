@@ -19,6 +19,7 @@ import { recruiteeScenario } from "./recruitee";
 import { recruiterflowScenario } from "./recruiterflow";
 import { ripplingScenario } from "./rippling";
 import { smartrecruitersScenario } from "./smartrecruiters";
+import { ultiproScenario } from "./ultipro";
 import { workdayScenario } from "./workday";
 import { workableScenario } from "./workable";
 
@@ -47,6 +48,7 @@ export const SCENARIOS: BotScenario[] = [
   recruiterflowScenario,
   ripplingScenario,
   smartrecruitersScenario,
+  ultiproScenario,
   workdayScenario,
   workableScenario,
 ];

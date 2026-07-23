@@ -20,6 +20,7 @@ export const BOT_APPLICATION_HOST_SUFFIXES = [
   "recruitee.com",
   "recruiterflow.com",
   "smartrecruiters.com",
+  "ultipro.com",
   "workforcenow.adp.com",
 ] as const;
 

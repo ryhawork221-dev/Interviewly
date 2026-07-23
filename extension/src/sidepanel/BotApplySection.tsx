@@ -836,6 +836,7 @@ export default function BotApplySection() {
   // Re-inject bot.js after navigations/reloads; content script resumes via sessionStorage.
   // Also detect Lever company-site thank-you redirects (?LeverAppId=) — sessionStorage
   // does not survive the cross-origin navigation, so the content runner cannot resume.
+  // UltiPro hops recruiting[2].ultipro.com ↔ signin[-us].ultipro.com — re-seed botStart there.
   useEffect(() => {
     const onUpdated = (tabId: number, changeInfo: chrome.tabs.TabChangeInfo) => {
       if (!runningRef.current) return;
@@ -870,9 +871,18 @@ export default function BotApplySection() {
           }
           return;
         }
-        void injectContentScript(tabId, "bot.js").catch(() => {
-          /* tab may be gone or not injectable */
-        });
+        void (async () => {
+          try {
+            await injectContentScript(tabId, "bot.js");
+            const config = botConfigRef.current;
+            // Cross-origin UltiPro auth loses sessionStorage — re-send botStart.
+            if (config && /(?:^|\.)ultipro\.com$/i.test(new URL(url).hostname)) {
+              await sendBotStart(tabId, config);
+            }
+          } catch {
+            /* tab may be gone or not injectable */
+          }
+        })();
       }).catch(() => {
         /* tab may be gone */
       });
