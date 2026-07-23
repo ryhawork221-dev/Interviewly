@@ -361,6 +361,31 @@ function answerPrimaryName(block: Element): string | undefined {
   return el?.name || undefined;
 }
 
+/** Required companion note/text on a single_choice (or similar) answer block. */
+function requiredAnswerNoteInput(
+  block: Element
+): HTMLInputElement | HTMLTextAreaElement | null {
+  const candidates = Array.from(
+    block.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+      'input[name$="[text]"]:not([type="hidden"]), textarea[name$="[text]"]'
+    )
+  );
+  return candidates.find((el) => controlIsRequired(el)) ?? null;
+}
+
+function answerNoteFieldLabel(
+  noteInput: HTMLInputElement | HTMLTextAreaElement,
+  questionLabel: string
+): string {
+  if (questionLabel) return `${questionLabel} (written response)`;
+  const placeholder = (noteInput.getAttribute("placeholder") ?? "").replace(/\s+/g, " ").trim();
+  return placeholder || "Written response";
+}
+
+function isChoiceControl(control: CustomQuestionControl): boolean {
+  return control === "radio" || control === "checkbox" || control === "select";
+}
+
 /** Required custom/employer questions (not profile or resume). */
 export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
   const questions: CustomQuestion[] = [];
@@ -377,6 +402,9 @@ export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
     const control = detectControl(block);
     if (!control) continue;
 
+    // single_choice (etc.) can require both an option and a written note — emit two fields.
+    const noteInput = isChoiceControl(control) ? requiredAnswerNoteInput(block) : null;
+
     seen.add(id);
     questions.push({
       id,
@@ -384,6 +412,19 @@ export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
       control,
       element: block,
       name: answerPrimaryName(block),
+    });
+
+    if (!noteInput) continue;
+
+    const noteId = `${id}:note`;
+    if (seen.has(noteId)) continue;
+    seen.add(noteId);
+    questions.push({
+      id: noteId,
+      label: answerNoteFieldLabel(noteInput, label || id),
+      control: noteInput instanceof HTMLTextAreaElement ? "textarea" : "text",
+      element: block,
+      name: noteInput.name || undefined,
     });
   }
 
@@ -408,11 +449,12 @@ export function textareaHasValue(container: Element): boolean {
 }
 
 export function textInputHasValue(container: Element): boolean {
-  // Prefer the answer text field (not optional "Add note" on single_choice).
-  const answerText = container.querySelector<HTMLInputElement>(
-    'input[name$="[text]"]:not([type="hidden"])'
-  );
-  if (answerText && !container.querySelector('input[type="radio"]')) {
+  // Answer note / free-text (`[text]`) — including required notes on single_choice.
+  const answerText =
+    container.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+      'input[name$="[text]"]:not([type="hidden"]), textarea[name$="[text]"]'
+    ) ?? null;
+  if (answerText) {
     return (answerText.value ?? "").trim().length > 0;
   }
 
