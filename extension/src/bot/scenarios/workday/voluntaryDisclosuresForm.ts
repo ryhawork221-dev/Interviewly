@@ -1,25 +1,53 @@
-import { checkInputById, hasVisibleApplyFlowPage, inputCheckboxChecked } from "./dom";
-import { buttonSelectFilled, fillButtonListbox, type SelectLogContext } from "./select";
+import {
+  checkInputById,
+  hasVisibleApplyFlowPage,
+  inputCheckboxChecked,
+  multiselectHasValue,
+} from "./dom";
+import {
+  buttonSelectFilled,
+  fillButtonListbox,
+  openMultiselect,
+  pickFromAssociatedMenu,
+  type SelectLogContext,
+} from "./select";
 
 const LOG_PREFIX = "[bot] workday voluntaryDisclosures";
 
-const VETERAN_BUTTON_ID = "personalInfoUS--veteranStatus";
-const GENDER_BUTTON_ID = "personalInfoUS--gender";
-const HISPANIC_BUTTON_ID = "personalInfoUS--hispanicOrLatino";
-const RACE_BUTTON_ID = "personalInfoUS--ethnicity";
-const RACE_CHECKBOX_GROUP_ID = "personalInfoUS--ethnicityMulti";
-const TERMS_CHECKBOX_ID = "termsAndConditions--acceptTermsAndAgreements";
+/** Legacy US-locale IDs kept as fallbacks when formField lookup fails. */
+const LEGACY_IDS = {
+  veteranStatus: "personalInfoUS--veteranStatus",
+  gender: "personalInfoUS--gender",
+  hispanicOrLatino: "personalInfoUS--hispanicOrLatino",
+  ethnicity: "personalInfoUS--ethnicity",
+  ethnicityMulti: "personalInfoUS--ethnicityMulti",
+  terms: "termsAndConditions--acceptTermsAndAgreements",
+} as const;
+
+type ListboxControl = { kind: "listbox"; id: string; el: HTMLButtonElement };
+type MultiselectControl = { kind: "multiselect"; id: string; el: HTMLInputElement };
+type CheckboxGroupControl = { kind: "checkboxGroup"; id: string; el: Element };
+type CheckboxControl = { kind: "checkbox"; id: string; el: HTMLInputElement };
+type FieldControl = ListboxControl | MultiselectControl | CheckboxGroupControl | CheckboxControl;
 
 export function hasVoluntaryDisclosuresPage(): boolean {
   return hasVisibleApplyFlowPage("applyFlowVoluntaryDisclosuresPage");
 }
 
-function selectFilled(buttonId: string): boolean {
-  return buttonSelectFilled(buttonId, undefined, true);
+function getPageRoot(): Element | null {
+  return document.querySelector('[data-automation-id="applyFlowVoluntaryDisclosuresPage"]');
 }
 
 function formFieldEl(control: Element): Element | null {
   return control.closest('[data-automation-id^="formField-"]');
+}
+
+function formFieldBySuffix(suffix: string): Element | null {
+  const root = getPageRoot();
+  return (
+    root?.querySelector(`[data-automation-id="formField-${suffix}"]`) ??
+    document.querySelector(`[data-automation-id="formField-${suffix}"]`)
+  );
 }
 
 function fieldHasRequiredMarker(field: Element): boolean {
@@ -37,17 +65,16 @@ function isRequiredControl(control: Element | null): boolean {
   if (!control) return false;
   if (control.getAttribute("aria-required") === "true") return true;
 
+  const aria = control.getAttribute("aria-label") ?? "";
+  if (/\brequired\b/i.test(aria)) return true;
+
   const field = formFieldEl(control);
   if (!field) return false;
   return fieldHasRequiredMarker(field);
 }
 
-function listboxButtonRequired(buttonId: string): boolean {
-  const btn = document.getElementById(buttonId);
-  if (!btn) return false;
-  const aria = btn.getAttribute("aria-label") ?? "";
-  if (/\brequired\b/i.test(aria)) return true;
-  return isRequiredControl(btn);
+function selectFilled(buttonId: string): boolean {
+  return buttonSelectFilled(buttonId, undefined, true);
 }
 
 function checkboxGroupFilled(groupId: string): boolean {
@@ -60,6 +87,102 @@ function checkboxOptionLabel(group: Element, input: HTMLInputElement): string {
     group.querySelector(`label[for="${input.id}"]`) ??
     input.closest(".css-1utp272")?.querySelector("label");
   return (label?.textContent ?? "").trim();
+}
+
+function resolveListboxInField(field: Element | null, legacyId?: string): ListboxControl | null {
+  const btn =
+    field?.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]') ??
+    (legacyId ? document.getElementById(legacyId) : null);
+  if (!(btn instanceof HTMLButtonElement) || !btn.id) return null;
+  return { kind: "listbox", id: btn.id, el: btn };
+}
+
+function resolveMultiselectInField(
+  field: Element | null,
+  legacyId?: string
+): MultiselectControl | null {
+  const input =
+    field?.querySelector<HTMLInputElement>(
+      '[data-automation-id="multiSelectContainer"] input[id], [data-automation-id="responsiveMonikerPrompt"] input[id]'
+    ) ?? (legacyId ? document.getElementById(legacyId) : null);
+  if (!(input instanceof HTMLInputElement) || !input.id) return null;
+  if (
+    !input.closest(
+      '[data-automation-id="multiSelectContainer"], [data-automation-id="responsiveMonikerPrompt"]'
+    )
+  ) {
+    return null;
+  }
+  return { kind: "multiselect", id: input.id, el: input };
+}
+
+function resolveCheckboxGroupInField(
+  field: Element | null,
+  legacyId?: string
+): CheckboxGroupControl | null {
+  if (legacyId) {
+    const legacy = document.getElementById(legacyId);
+    if (legacy?.querySelector('input[type="checkbox"]')) {
+      return { kind: "checkboxGroup", id: legacy.id, el: legacy };
+    }
+  }
+  if (!field) return null;
+
+  const checkboxes = field.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+  if (checkboxes.length === 0) return null;
+
+  const withId =
+    [...field.querySelectorAll<HTMLElement>("[id]")].find((el) =>
+      el.querySelector('input[type="checkbox"]')
+    ) ?? null;
+  if (!withId?.id) return null;
+  return { kind: "checkboxGroup", id: withId.id, el: withId };
+}
+
+function resolveGender(): ListboxControl | null {
+  return resolveListboxInField(formFieldBySuffix("gender"), LEGACY_IDS.gender);
+}
+
+function resolveVeteran(): ListboxControl | null {
+  return resolveListboxInField(formFieldBySuffix("veteranStatus"), LEGACY_IDS.veteranStatus);
+}
+
+function resolveHispanic(): ListboxControl | null {
+  return resolveListboxInField(formFieldBySuffix("hispanicOrLatino"), LEGACY_IDS.hispanicOrLatino);
+}
+
+/** Race/Ethnicity may be a listbox, checkbox group, or multiselect depending on locale. */
+function resolveRace(): ListboxControl | MultiselectControl | CheckboxGroupControl | null {
+  const field =
+    formFieldBySuffix("ethnicity") ??
+    formFieldBySuffix("raceEthnicity") ??
+    formFieldBySuffix("race");
+  return (
+    resolveListboxInField(field, LEGACY_IDS.ethnicity) ??
+    resolveMultiselectInField(field) ??
+    resolveCheckboxGroupInField(field, LEGACY_IDS.ethnicityMulti)
+  );
+}
+
+function resolveDisability(): MultiselectControl | ListboxControl | CheckboxGroupControl | null {
+  const field =
+    formFieldBySuffix("disabilities") ??
+    formFieldBySuffix("disability") ??
+    formFieldBySuffix("personWithDisability");
+  return (
+    resolveMultiselectInField(field) ??
+    resolveListboxInField(field) ??
+    resolveCheckboxGroupInField(field)
+  );
+}
+
+function resolveTerms(): CheckboxControl | null {
+  const field = formFieldBySuffix("acceptTermsAndAgreements");
+  const input =
+    field?.querySelector<HTMLInputElement>('input[type="checkbox"]') ??
+    document.getElementById(LEGACY_IDS.terms);
+  if (!(input instanceof HTMLInputElement) || !input.id) return null;
+  return { kind: "checkbox", id: input.id, el: input };
 }
 
 export function pickVeteranOption(options: string[]): string {
@@ -88,7 +211,24 @@ export function pickHispanicOption(options: string[]): string {
 
 export function pickRaceOption(options: string[]): string {
   const found = options.find((o) => o.toLowerCase().includes("white"));
-  return found ?? options[options.length - 1] ?? "";
+  if (found) return found;
+  const preferNot = options.find((o) =>
+    /prefer not|decline to|do not wish|rather not|prefer not to answer/i.test(o)
+  );
+  if (preferNot) return preferNot;
+  return options[options.length - 1] ?? "";
+}
+
+export function pickDisabilityOption(options: string[]): string {
+  const preferNot = options.find((o) =>
+    /prefer not|decline to|do not wish|rather not|prefer not to answer/i.test(o)
+  );
+  if (preferNot) return preferNot;
+  const no = options.find((o) =>
+    /no(,| disability)|do not have a disability|not disabled|i do not have/i.test(o)
+  );
+  if (no) return no;
+  return options[options.length - 1] ?? "";
 }
 
 async function fillSelectIfNeeded(
@@ -99,6 +239,19 @@ async function fillSelectIfNeeded(
   if (selectFilled(buttonId)) return true;
   const ctx: SelectLogContext = { field, buttonId };
   return fillButtonListbox(buttonId, picker, false, ctx);
+}
+
+async function fillMultiselectIfNeeded(
+  inputId: string,
+  field: string,
+  picker: (options: string[]) => string
+): Promise<boolean> {
+  if (multiselectHasValue(inputId)) return true;
+  const ctx: SelectLogContext = { field, inputId };
+  const widgetId = await openMultiselect(inputId, ctx);
+  if (!widgetId) return false;
+  if (!(await pickFromAssociatedMenu(widgetId, picker, false, ctx))) return false;
+  return multiselectHasValue(inputId);
 }
 
 function fillRaceCheckboxGroup(groupId: string): boolean {
@@ -124,30 +277,65 @@ function fillRaceCheckboxGroup(groupId: string): boolean {
   return checkboxGroupFilled(groupId);
 }
 
+function controlFilled(control: FieldControl): boolean {
+  if (control.kind === "listbox") return selectFilled(control.id);
+  if (control.kind === "multiselect") return multiselectHasValue(control.id);
+  if (control.kind === "checkboxGroup") return checkboxGroupFilled(control.id);
+  return inputCheckboxChecked(control.id);
+}
+
+async function fillRequiredControl(
+  control: FieldControl,
+  field: string,
+  picker: (options: string[]) => string
+): Promise<void> {
+  if (!isRequiredControl(control.el)) return;
+  if (controlFilled(control)) return;
+
+  if (control.kind === "listbox") {
+    await fillSelectIfNeeded(control.id, field, picker);
+    return;
+  }
+  if (control.kind === "multiselect") {
+    await fillMultiselectIfNeeded(control.id, field, picker);
+    return;
+  }
+  if (control.kind === "checkboxGroup") {
+    fillRaceCheckboxGroup(control.id);
+  }
+}
+
 function buildValidationChecks(): Record<string, boolean> {
   const checks: Record<string, boolean> = {};
 
-  if (document.getElementById(VETERAN_BUTTON_ID) && listboxButtonRequired(VETERAN_BUTTON_ID)) {
-    checks.veteranStatus = selectFilled(VETERAN_BUTTON_ID);
-  }
-  if (document.getElementById(GENDER_BUTTON_ID) && listboxButtonRequired(GENDER_BUTTON_ID)) {
-    checks.gender = selectFilled(GENDER_BUTTON_ID);
-  }
-  if (document.getElementById(HISPANIC_BUTTON_ID) && listboxButtonRequired(HISPANIC_BUTTON_ID)) {
-    checks.hispanicOrLatino = selectFilled(HISPANIC_BUTTON_ID);
-  }
-  if (document.getElementById(RACE_BUTTON_ID) && listboxButtonRequired(RACE_BUTTON_ID)) {
-    checks.race = selectFilled(RACE_BUTTON_ID);
-  } else if (
-    document.getElementById(RACE_CHECKBOX_GROUP_ID) &&
-    isRequiredControl(document.getElementById(RACE_CHECKBOX_GROUP_ID))
-  ) {
-    checks.raceMulti = checkboxGroupFilled(RACE_CHECKBOX_GROUP_ID);
+  const veteran = resolveVeteran();
+  if (veteran && isRequiredControl(veteran.el)) {
+    checks.veteranStatus = controlFilled(veteran);
   }
 
-  const terms = document.getElementById(TERMS_CHECKBOX_ID);
-  if (terms && isRequiredControl(terms)) {
-    checks.terms = inputCheckboxChecked(TERMS_CHECKBOX_ID);
+  const gender = resolveGender();
+  if (gender && isRequiredControl(gender.el)) {
+    checks.gender = controlFilled(gender);
+  }
+
+  const hispanic = resolveHispanic();
+  if (hispanic && isRequiredControl(hispanic.el)) {
+    checks.hispanicOrLatino = controlFilled(hispanic);
+  }
+
+  const race = resolveRace();
+  if (race && isRequiredControl(race.el)) {
+    checks.race = controlFilled(race);
+  }
+
+  const disability = resolveDisability();
+  if (disability && isRequiredControl(disability.el)) {
+    checks.disability = controlFilled(disability);
+  }
+
+  const terms = resolveTerms();
+  if (terms && isRequiredControl(terms.el)) {
+    checks.terms = controlFilled(terms);
   }
 
   return checks;
@@ -156,24 +344,36 @@ function buildValidationChecks(): Record<string, boolean> {
 export async function fillVoluntaryDisclosuresForm(): Promise<void> {
   console.log(LOG_PREFIX, "fill form — start");
 
-  if (listboxButtonRequired(VETERAN_BUTTON_ID)) {
-    await fillSelectIfNeeded(VETERAN_BUTTON_ID, "Veteran status", pickVeteranOption);
-  }
-  if (listboxButtonRequired(GENDER_BUTTON_ID)) {
-    await fillSelectIfNeeded(GENDER_BUTTON_ID, "Gender", pickGenderOption);
-  }
-  if (listboxButtonRequired(HISPANIC_BUTTON_ID)) {
-    await fillSelectIfNeeded(HISPANIC_BUTTON_ID, "Hispanic or Latino", pickHispanicOption);
-  }
-  if (listboxButtonRequired(RACE_BUTTON_ID)) {
-    await fillSelectIfNeeded(RACE_BUTTON_ID, "Race", pickRaceOption);
-  } else if (isRequiredControl(document.getElementById(RACE_CHECKBOX_GROUP_ID))) {
-    fillRaceCheckboxGroup(RACE_CHECKBOX_GROUP_ID);
-  }
+  const gender = resolveGender();
+  const race = resolveRace();
+  const disability = resolveDisability();
+  console.log(LOG_PREFIX, "resolved fields", {
+    gender: gender ? { id: gender.id, kind: gender.kind, required: isRequiredControl(gender.el) } : null,
+    race: race ? { id: race.id, kind: race.kind, required: isRequiredControl(race.el) } : null,
+    disability: disability
+      ? { id: disability.id, kind: disability.kind, required: isRequiredControl(disability.el) }
+      : null,
+    veteran: (() => {
+      const v = resolveVeteran();
+      return v ? { id: v.id, required: isRequiredControl(v.el) } : null;
+    })(),
+  });
 
-  const terms = document.getElementById(TERMS_CHECKBOX_ID);
-  if (terms && isRequiredControl(terms) && !inputCheckboxChecked(TERMS_CHECKBOX_ID)) {
-    checkInputById(TERMS_CHECKBOX_ID);
+  const veteran = resolveVeteran();
+  if (veteran) await fillRequiredControl(veteran, "Veteran status", pickVeteranOption);
+
+  if (gender) await fillRequiredControl(gender, "Gender", pickGenderOption);
+
+  const hispanic = resolveHispanic();
+  if (hispanic) await fillRequiredControl(hispanic, "Hispanic or Latino", pickHispanicOption);
+
+  if (race) await fillRequiredControl(race, "Race/Ethnicity", pickRaceOption);
+
+  if (disability) await fillRequiredControl(disability, "Disability", pickDisabilityOption);
+
+  const terms = resolveTerms();
+  if (terms && isRequiredControl(terms.el) && !controlFilled(terms)) {
+    checkInputById(terms.id);
   }
 
   console.log(LOG_PREFIX, "fill form — done");
