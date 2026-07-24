@@ -37,7 +37,9 @@ import {
   profileSlotStyle,
   resolveProfileColor,
 } from "@/lib/profileTimelineColor";
+import { InterviewCalendarSlotHoverCard } from "@/components/InterviewCalendarSlotHoverCard";
 import { InterviewDescriptionSheet } from "@/components/InterviewDescriptionSheet";
+import type { ApplicationInterviewListRow } from "@/components/applicationDetailTypes";
 import { Badge } from "@/components/ui/badge";
 import { BubbleReactions } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
@@ -228,6 +230,8 @@ function InterviewTimelineSlot({
   profileMap,
   profileDetailLinks,
   profileColors,
+  whoLabel,
+  history,
   onOpenInterview,
   onDescriptionSaved,
   onBeforeOpen,
@@ -242,6 +246,8 @@ function InterviewTimelineSlot({
   profileMap: Record<string, string>;
   profileDetailLinks?: Record<string, string>;
   profileColors?: Record<string, string>;
+  whoLabel: (iv: InterviewDetails | null | undefined) => string;
+  history?: ApplicationInterviewListRow[];
   onOpenInterview: (row: TimelineInterviewRow) => void;
   onDescriptionSaved: (interviewId: string, description: string) => void;
   onBeforeOpen?: (row: TimelineInterviewRow, open: () => void) => boolean;
@@ -318,60 +324,62 @@ function InterviewTimelineSlot({
   }
 
   return (
-    <div
-      data-interview-slot={row._id}
-      className={wrapperClass}
-      style={style}
-      onClick={(e) => e.stopPropagation()}
-    >
-      <InterviewDescriptionSheet
-        row={row}
-        profileMap={profileMap}
-        profileDetailLinks={profileDetailLinks}
-        profileColors={profileColors}
-        onOpenInterview={() => onOpenInterview(row)}
-        onSaved={(description) => onDescriptionSaved(row._id, description)}
-        onBeforeOpen={
-          onBeforeOpen ? (open) => onBeforeOpen(row, open) : undefined
-        }
+    <InterviewCalendarSlotHoverCard row={row} whoLabel={whoLabel} history={history}>
+      <div
+        data-interview-slot={row._id}
+        className={wrapperClass}
+        style={style}
+        onClick={(e) => e.stopPropagation()}
       >
-        <button
-          type="button"
-          aria-haspopup="dialog"
-          aria-label={ariaLabel}
-          title={title}
-          className={slotClass}
-          style={colorStyle}
+        <InterviewDescriptionSheet
+          row={row}
+          profileMap={profileMap}
+          profileDetailLinks={profileDetailLinks}
+          profileColors={profileColors}
+          onOpenInterview={() => onOpenInterview(row)}
+          onSaved={(description) => onDescriptionSaved(row._id, description)}
+          onBeforeOpen={
+            onBeforeOpen ? (open) => onBeforeOpen(row, open) : undefined
+          }
         >
-          <span className="flex h-full w-full min-h-0 flex-col overflow-hidden">
-            <span
-              className={
-                isCanceled
-                  ? "relative z-1 flex w-full items-start justify-between gap-0.5"
-                  : "flex w-full items-start justify-between gap-0.5"
-              }
-            >
-              <span className={headlineClass}>{headline}</span>
-              {round ? <SlotRoundBadge round={round} variant={badgeVariant} /> : null}
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-label={ariaLabel}
+            title={title}
+            className={slotClass}
+            style={colorStyle}
+          >
+            <span className="flex h-full w-full min-h-0 flex-col overflow-hidden">
+              <span
+                className={
+                  isCanceled
+                    ? "relative z-1 flex w-full items-start justify-between gap-0.5"
+                    : "flex w-full items-start justify-between gap-0.5"
+                }
+              >
+                <span className={headlineClass}>{headline}</span>
+                {round ? <SlotRoundBadge round={round} variant={badgeVariant} /> : null}
+              </span>
+              {subtitle ? <span className={subtitleClass}>{subtitle}</span> : null}
             </span>
-            {subtitle ? <span className={subtitleClass}>{subtitle}</span> : null}
-          </span>
-        </button>
-      </InterviewDescriptionSheet>
-      {showStatusBubble && st ? (
-        <BubbleReactions
-          side="bottom"
-          align="end"
-          className={cn(
-            "pointer-events-none right-2.5 left-auto h-4 min-w-0 translate-y-1/2 px-1.5 text-[9px] font-semibold leading-none ring-1 ring-background",
-            pastStatusBubbleClass(st)
-          )}
-          aria-hidden
-        >
-          {pastStatusBubbleLabel(st)}
-        </BubbleReactions>
-      ) : null}
-    </div>
+          </button>
+        </InterviewDescriptionSheet>
+        {showStatusBubble && st ? (
+          <BubbleReactions
+            side="bottom"
+            align="end"
+            className={cn(
+              "pointer-events-none right-2.5 left-auto h-4 min-w-0 translate-y-1/2 px-1.5 text-[9px] font-semibold leading-none ring-1 ring-background",
+              pastStatusBubbleClass(st)
+            )}
+            aria-hidden
+          >
+            {pastStatusBubbleLabel(st)}
+          </BubbleReactions>
+        ) : null}
+      </div>
+    </InterviewCalendarSlotHoverCard>
   );
 }
 
@@ -383,6 +391,7 @@ export function InterviewCalendarTimeline({
   selectedDay,
   onSelectDay,
   interviews,
+  historyByApplication,
   profileMap,
   profileDetailLinks,
   profileColors,
@@ -401,6 +410,7 @@ export function InterviewCalendarTimeline({
   selectedDay: Date | null;
   onSelectDay: (d: Date) => void;
   interviews: TimelineInterviewRow[];
+  historyByApplication?: Record<string, ApplicationInterviewListRow[]>;
   profileMap: Record<string, string>;
   profileDetailLinks?: Record<string, string>;
   profileColors?: Record<string, string>;
@@ -647,6 +657,8 @@ export function InterviewCalendarTimeline({
                             profileMap={profileMap}
                             profileDetailLinks={profileDetailLinks}
                             profileColors={profileColors}
+                            whoLabel={whoLabel}
+                            history={historyByApplication?.[ev.row.associatedApplication]}
                             onOpenInterview={onOpenInterview}
                             onDescriptionSaved={onDescriptionSaved}
                             onBeforeOpen={onBeforeOpenSheet}

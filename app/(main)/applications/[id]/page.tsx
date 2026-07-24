@@ -90,7 +90,7 @@ export default function ApplicationDetailPage() {
 
   useEffect(() => {
     if (!id) return;
-    loadInterviews({ applicationId: id, pageSize: 50, page: 1 })
+    loadInterviews({ applicationIds: [id], pageSize: 50, page: 1 })
       .then((data) => {
         setInterviews((data.interviews ?? []) as unknown as ApplicationInterviewListRow[]);
       })

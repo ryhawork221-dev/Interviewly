@@ -193,6 +193,12 @@ export function InterviewHistoryTimeline({
                 </TimelineIndicator>
                 <div className="flex min-w-0 flex-col items-start gap-0 leading-none">
                   <div className="flex min-w-0 flex-wrap items-center gap-1.5 leading-none">
+                    {highlighted ? (
+                      <span
+                        aria-hidden
+                        className="size-1.5 shrink-0 rounded-full bg-emerald-500"
+                      />
+                    ) : null}
                     <TimelineTitle
                       className={cn(
                         "text-sm leading-none",

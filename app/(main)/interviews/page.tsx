@@ -11,6 +11,7 @@ import {
 } from "@/components/InterviewCalendarTimeline";
 import { InterviewCalendarSettingsDialog } from "@/components/InterviewCalendarSettingsDialog";
 import { InterviewMonthGrid, monthGridDateRange } from "@/components/InterviewMonthGrid";
+import type { ApplicationInterviewListRow } from "@/components/applicationDetailTypes";
 import { VideoInterviewRecordingReminderDialog } from "@/components/VideoInterviewRecordingReminderDialog";
 import { Button } from "@/components/ui/button";
 import { Calendar, CalendarDayButton } from "@/components/ui/calendar";
@@ -270,6 +271,9 @@ function InterviewsPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [interviews, setInterviews] = useState<InterviewRow[]>([]);
+  const [historyByApplication, setHistoryByApplication] = useState<
+    Record<string, ApplicationInterviewListRow[]>
+  >({});
   const [profiles, setProfiles] = useState<ProfileOption[]>([]);
   const [interviewers, setInterviewers] = useState<{ _id: string; name: string }[]>([]);
   const [slotsLoading, setSlotsLoading] = useState(true);
@@ -382,14 +386,48 @@ function InterviewsPageContent() {
       })
         .then((data) => {
           if (gen !== fetchGenRef.current) return;
-          setInterviews((data.interviews ?? []) as unknown as InterviewRow[]);
+          const rows = (data.interviews ?? []) as unknown as InterviewRow[];
+          setInterviews(rows);
+          setSlotsLoading(false);
+
+          const appIds = [
+            ...new Set(
+              rows
+                .map((r) => r.associatedApplication)
+                .filter((id): id is string => Boolean(id))
+            ),
+          ];
+          if (appIds.length === 0) {
+            setHistoryByApplication({});
+            return;
+          }
+
+          void loadInterviewsApi({
+            applicationIds: appIds,
+            pageSize: 5000,
+            page: 1,
+          })
+            .then((historyData) => {
+              if (gen !== fetchGenRef.current) return;
+              const historyRows =
+                (historyData.interviews ?? []) as unknown as ApplicationInterviewListRow[];
+              const byApp: Record<string, ApplicationInterviewListRow[]> = {};
+              for (const row of historyRows) {
+                const appId = row.associatedApplication;
+                if (!appId) continue;
+                (byApp[appId] ??= []).push(row);
+              }
+              setHistoryByApplication(byApp);
+            })
+            .catch(() => {
+              if (gen !== fetchGenRef.current) return;
+              setHistoryByApplication({});
+            });
         })
         .catch(() => {
           if (gen !== fetchGenRef.current) return;
           setInterviews([]);
-        })
-        .finally(() => {
-          if (gen !== fetchGenRef.current) return;
+          setHistoryByApplication({});
           setSlotsLoading(false);
         })
         .then(() => {
@@ -770,6 +808,7 @@ function InterviewsPageContent() {
                 selectedDay={selectedDay}
                 onSelectDay={onSelectDay}
                 interviews={listFilteredInterviews}
+                historyByApplication={historyByApplication}
                 profileMap={profileMap}
                 profileDetailLinks={profileDetailLinks}
                 profileColors={profileColors}
@@ -791,6 +830,7 @@ function InterviewsPageContent() {
                 selectedDay={selectedDay}
                 onSelectDay={onSelectDay}
                 interviews={listFilteredInterviews}
+                historyByApplication={historyByApplication}
                 profileMap={profileMap}
                 profileDetailLinks={profileDetailLinks}
                 profileColors={profileColors}

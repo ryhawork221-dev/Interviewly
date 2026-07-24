@@ -309,7 +309,7 @@ export const typeDefs = /* GraphQL */ `
     interviews(
       page: Int
       pageSize: Int
-      applicationId: ID
+      applicationIds: [ID!]
       scheduleOnly: Boolean
       interviewsTab: Boolean
       dateFrom: String

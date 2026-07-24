@@ -88,7 +88,7 @@ export default function InterviewDetailPage() {
       loadApplication(appId),
       loadTemplatesWithContent(),
       loadProfileOptions(),
-      loadInterviews({ applicationId: appId, pageSize: 50, page: 1 }),
+      loadInterviews({ applicationIds: [appId], pageSize: 50, page: 1 }),
     ]);
     if (!app) throw new Error("Failed to load application");
     setApplication(app as unknown as ApplicationDetailModel);

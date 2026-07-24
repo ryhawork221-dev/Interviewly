@@ -110,7 +110,7 @@ export const interviewQueryResolvers = {
       args: {
         page?: number;
         pageSize?: number;
-        applicationId?: string;
+        applicationIds?: string[];
         scheduleOnly?: boolean;
         interviewsTab?: boolean;
         dateFrom?: string;
@@ -119,12 +119,14 @@ export const interviewQueryResolvers = {
       ctx: GraphQLContext
     ) => {
       const page = Math.max(1, args.page ?? 1);
-      const applicationIdParam = (args.applicationId ?? "").trim();
+      const applicationIds = (args.applicationIds ?? [])
+        .map((id) => String(id).trim())
+        .filter((id) => ObjectId.isValid(id));
       const scheduleOnly = Boolean(args.scheduleOnly);
       const interviewsTab = Boolean(args.interviewsTab);
       const dateFrom = (args.dateFrom ?? "").trim();
       const dateTo = (args.dateTo ?? "").trim();
-      const pageSizeMax = interviewsTab ? 5000 : 100;
+      const pageSizeMax = interviewsTab || applicationIds.length > 0 ? 5000 : 100;
       const pageSize = Math.min(pageSizeMax, Math.max(1, args.pageSize ?? 20));
 
       const auth = await loadUserAccess(ctx);
@@ -139,8 +141,10 @@ export const interviewQueryResolvers = {
         : null;
 
       const match: Record<string, unknown> = {};
-      if (applicationIdParam && ObjectId.isValid(applicationIdParam)) {
-        match.associatedApplication = new ObjectId(applicationIdParam);
+      if (applicationIds.length > 0) {
+        match.associatedApplication = {
+          $in: applicationIds.map((id) => new ObjectId(id)),
+        };
       }
       if (scheduleOnly) {
         match.status = "scheduling";

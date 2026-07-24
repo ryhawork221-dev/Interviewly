@@ -993,7 +993,7 @@ export async function generateResume(input: {
 export async function loadInterviews(vars: {
   page?: number;
   pageSize?: number;
-  applicationId?: string;
+  applicationIds?: string[];
   scheduleOnly?: boolean;
   interviewsTab?: boolean;
   dateFrom?: string;
@@ -1006,7 +1006,7 @@ export async function loadInterviews(vars: {
       query Interviews(
         $page: Int
         $pageSize: Int
-        $applicationId: ID
+        $applicationIds: [ID!]
         $scheduleOnly: Boolean
         $interviewsTab: Boolean
         $dateFrom: String
@@ -1015,7 +1015,7 @@ export async function loadInterviews(vars: {
         interviews(
           page: $page
           pageSize: $pageSize
-          applicationId: $applicationId
+          applicationIds: $applicationIds
           scheduleOnly: $scheduleOnly
           interviewsTab: $interviewsTab
           dateFrom: $dateFrom
