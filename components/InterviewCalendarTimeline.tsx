@@ -6,6 +6,7 @@ import {
 } from "date-fns";
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
+  INTERVIEW_WORKFLOW_LABELS,
   type InterviewDetails,
   type InterviewWorkflowStatus,
 } from "@/types";
@@ -38,8 +39,34 @@ import {
 } from "@/lib/profileTimelineColor";
 import { InterviewDescriptionSheet } from "@/components/InterviewDescriptionSheet";
 import { Badge } from "@/components/ui/badge";
+import { BubbleReactions } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+
+/** Past-slot statuses that get a status bubble on the calendar. */
+const PAST_STATUS_BUBBLE = new Set<InterviewWorkflowStatus>([
+  "waiting_feedback",
+  "failed",
+  "pass",
+]);
+
+function pastStatusBubbleLabel(status: InterviewWorkflowStatus): string {
+  if (status === "waiting_feedback") return "Waiting";
+  return INTERVIEW_WORKFLOW_LABELS[status] ?? status;
+}
+
+function pastStatusBubbleClass(status: InterviewWorkflowStatus): string {
+  switch (status) {
+    case "pass":
+      return "bg-emerald-500 text-white";
+    case "failed":
+      return "bg-destructive text-white";
+    case "waiting_feedback":
+      return "bg-sky-500 text-white";
+    default:
+      return "bg-muted text-foreground";
+  }
+}
 
 /** Pixels per hour row; slot heights scale with this (e.g. 30 min = HOUR_PX / 2). */
 const HOUR_PX = 60;
@@ -224,9 +251,10 @@ function InterviewTimelineSlot({
   const selectedClass = selected
     ? "ring-2 ring-blue-500 ring-offset-1 dark:ring-blue-400"
     : "";
-  const pastClass = isPast ? "opacity-60" : "";
+  const showStatusBubble =
+    isPast && st != null && PAST_STATUS_BUBBLE.has(st);
 
-  let buttonClass: string;
+  let slotClass: string;
   let headlineClass: string;
   let subtitleClass: string;
   let badgeVariant: "outline" | "canceled" | "filled";
@@ -236,13 +264,15 @@ function InterviewTimelineSlot({
 
   const bottomShadowClass =
     "shadow-[0_1px_0_0_rgba(0,0,0,0.1),0_3px_6px_-2px_rgba(0,0,0,0.12)] dark:shadow-[0_1px_0_0_rgba(0,0,0,0.3),0_3px_6px_-2px_rgba(0,0,0,0.35)]";
+  const wrapperClass =
+    "absolute z-[var(--slot-z,10)] min-h-0 hover:z-[120]!";
 
   if (isRescheduled) {
-    buttonClass = cn(
-      "absolute z-[var(--slot-z,5)] min-h-0 cursor-pointer rounded-md border-2 bg-transparent px-0.5 text-left hover:z-9999! hover:ring-1 hover:ring-foreground",
+    slotClass = cn(
+      "flex h-full w-full min-h-0 cursor-pointer rounded-md border-2 bg-transparent px-0.5 text-left hover:ring-1 hover:ring-foreground",
       bottomShadowClass,
       selectedClass,
-      pastClass
+      isPast && "opacity-60"
     );
     colorStyle = profileOutlineBorderStyle(profileColor);
     headlineClass =
@@ -252,11 +282,11 @@ function InterviewTimelineSlot({
     ariaLabel = `Rescheduled: ${headline}${round ? `, round ${round}` : ""}`;
     title = `Rescheduled · ${headline}${round ? ` · Round ${round}` : ""}`;
   } else if (isCanceled) {
-    buttonClass = cn(
-      "absolute z-[var(--slot-z,5)] min-h-0 cursor-pointer rounded-md border-2 bg-transparent px-0.5 text-left hover:z-9999! hover:ring-1 hover:ring-foreground",
+    slotClass = cn(
+      "flex h-full w-full min-h-0 cursor-pointer rounded-md border-2 bg-transparent px-0.5 text-left hover:ring-1 hover:ring-foreground",
       bottomShadowClass,
       selectedClass,
-      pastClass
+      isPast && "opacity-60"
     );
     colorStyle = profileOutlineBorderStyle(profileColor);
     headlineClass =
@@ -267,10 +297,10 @@ function InterviewTimelineSlot({
     ariaLabel = `Canceled: ${headline}${round ? `, round ${round}` : ""}`;
     title = undefined;
   } else {
-    buttonClass = cn(
-      "absolute z-[var(--slot-z,5)] min-h-0 cursor-pointer rounded-md border px-0.5 text-left text-[10px] leading-tight text-white hover:z-9999! hover:ring-1 hover:ring-foreground",
+    slotClass = cn(
+      "flex h-full w-full min-h-0 cursor-pointer rounded-md border px-0.5 text-left text-[10px] leading-tight text-white hover:ring-1 hover:ring-foreground",
       bottomShadowClass,
-      isPast ? "opacity-60 hover:opacity-40" : "hover:opacity-90",
+      isPast ? "opacity-60" : "hover:opacity-90",
       selectedClass
     );
     colorStyle = profileSlotStyle(profileColor);
@@ -279,6 +309,10 @@ function InterviewTimelineSlot({
     badgeVariant = "filled";
     ariaLabel = `${headline}${round ? `, round ${round}` : ""}`;
     title = undefined;
+  }
+
+  if (showStatusBubble && st) {
+    ariaLabel = `${INTERVIEW_WORKFLOW_LABELS[st]}: ${ariaLabel}`;
   }
 
   return (
@@ -293,30 +327,48 @@ function InterviewTimelineSlot({
         onBeforeOpen ? (open) => onBeforeOpen(row, open) : undefined
       }
     >
-      <button
-        type="button"
+      <div
         data-interview-slot={row._id}
-        aria-haspopup="dialog"
-        aria-label={ariaLabel}
-        title={title}
-        className={buttonClass}
-        style={{ ...style, ...colorStyle }}
+        className={wrapperClass}
+        style={style}
         onClick={(e) => e.stopPropagation()}
       >
-        <span className="flex h-full min-h-0 flex-col overflow-hidden">
-          <span
-            className={
-              isCanceled
-                ? "relative z-1 flex items-start justify-between gap-0.5"
-                : "flex items-start justify-between gap-0.5"
-            }
-          >
-            <span className={headlineClass}>{headline}</span>
-            {round ? <SlotRoundBadge round={round} variant={badgeVariant} /> : null}
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          aria-label={ariaLabel}
+          title={title}
+          className={slotClass}
+          style={colorStyle}
+        >
+          <span className="flex h-full min-h-0 flex-col overflow-hidden">
+            <span
+              className={
+                isCanceled
+                  ? "relative z-1 flex items-start justify-between gap-0.5"
+                  : "flex items-start justify-between gap-0.5"
+              }
+            >
+              <span className={headlineClass}>{headline}</span>
+              {round ? <SlotRoundBadge round={round} variant={badgeVariant} /> : null}
+            </span>
+            {subtitle ? <span className={subtitleClass}>{subtitle}</span> : null}
           </span>
-          {subtitle ? <span className={subtitleClass}>{subtitle}</span> : null}
-        </span>
-      </button>
+        </button>
+        {showStatusBubble && st ? (
+          <BubbleReactions
+            side="bottom"
+            align="end"
+            className={cn(
+              "pointer-events-none right-2.5 left-auto h-4 min-w-0 translate-y-1/2 px-1.5 text-[9px] font-semibold leading-none ring-1 ring-background",
+              pastStatusBubbleClass(st)
+            )}
+            aria-hidden
+          >
+            {pastStatusBubbleLabel(st)}
+          </BubbleReactions>
+        ) : null}
+      </div>
     </InterviewDescriptionSheet>
   );
 }
@@ -470,12 +522,12 @@ export function InterviewCalendarTimeline({
         ].join(" ")}
       >
         <div className="min-w-3xl">
-          {/* Date bar — sticky on Y; corner + day headers stay visible while scrolling content */}
-          <div className="sticky top-0 z-30 flex border-b border-border bg-background">
-            <div className="sticky left-0 z-40 flex w-11 shrink-0 items-end justify-center border-r border-border bg-background pb-1 text-[10px] font-medium uppercase text-muted-foreground">
+          {/* Date bar — sticky on Y; must sit above all time slots (max ~106, hover 120). */}
+          <div className="sticky top-0 z-[200] flex border-b border-border bg-background">
+            <div className="sticky left-0 z-[210] flex w-11 shrink-0 items-end justify-center border-r border-border bg-background pb-1 text-[10px] font-medium uppercase text-muted-foreground">
               {tz}
             </div>
-            <div className={`grid min-w-0 flex-1 ${mode === "week" ? "grid-cols-7" : "grid-cols-1"}`}>
+            <div className={`grid min-w-0 flex-1 bg-background ${mode === "week" ? "grid-cols-7" : "grid-cols-1"}`}>
               {columnDays.map((day) => {
                 const sel = selectedDay != null && sameAppDay(day, selectedDay);
                 const today = dateMatchesDayKey(day, nowClock.dayKey);
@@ -487,10 +539,9 @@ export function InterviewCalendarTimeline({
                       onSelectDay(startOfDay(day));
                     }}
                     className={cn(
-                      "border-l border-border px-0.5 py-2 text-center transition-colors first:border-l-0",
-                      sel
-                        ? "bg-primary/10"
-                        : "bg-background hover:bg-muted/50"
+                      "border-l border-border bg-background px-0.5 py-2 text-center transition-colors first:border-l-0",
+                      sel && "bg-primary/10",
+                      !sel && "hover:bg-muted/50"
                     )}
                   >
                     <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -511,8 +562,8 @@ export function InterviewCalendarTimeline({
           </div>
 
           <div className="flex">
-            {/* Time axis — sticky on X */}
-            <div className="sticky left-0 z-20 w-11 shrink-0 border-r border-border bg-background">
+            {/* Time axis — sticky on X; above slots, below day header */}
+            <div className="sticky left-0 z-[150] w-11 shrink-0 border-r border-border bg-background">
               {hours.map((h) => (
                 <div
                   key={h}
@@ -570,9 +621,9 @@ export function InterviewCalendarTimeline({
                           left: `calc(${left}% + 1px)`,
                           width: `calc(${w}% - 2px)`,
                           boxSizing: "border-box",
-                          // Default stack (earlier above later); hover:z-9999! lifts above all.
+                          // Keep below sticky day header (z-200). Earlier slots still stack above later ones.
                           ["--slot-z" as string]: String(
-                            5 + Math.max(0, 1500 - Math.floor(ev.startMin))
+                            10 + Math.max(0, Math.floor((1440 - ev.startMin) / 15))
                           ),
                         };
 

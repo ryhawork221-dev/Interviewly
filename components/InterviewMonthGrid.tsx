@@ -210,6 +210,12 @@ export function InterviewMonthGrid({
                       const rescheduled = row.status === "rescheduled";
                       const outlineStatus = canceled || rescheduled;
                       const past = isInterviewPast(row.interview);
+                      const statusBubble =
+                        past &&
+                        row.status &&
+                        (row.status === "waiting_feedback" ||
+                          row.status === "failed" ||
+                          row.status === "pass");
                       const selected = selectedSlotId === row._id;
                       const color = resolveProfileColor(
                         row.associatedProfile,
@@ -235,12 +241,23 @@ export function InterviewMonthGrid({
                             <Button
                               type="button"
                               variant="ghost"
-                              title={`${timeLabel ? `${timeLabel} ` : ""}${title}`}
+                              title={`${timeLabel ? `${timeLabel} ` : ""}${title}${
+                                statusBubble && row.status
+                                  ? ` · ${
+                                      row.status === "waiting_feedback"
+                                        ? "Waiting"
+                                        : row.status === "pass"
+                                          ? "Pass"
+                                          : "Failed"
+                                    }`
+                                  : ""
+                              }`}
                               onClick={(e) => e.stopPropagation()}
                               style={outlineStatus ? profileOutlineBorderStyle(color) : undefined}
                               className={cn(
-                                eventRowClassName(inMonth, canceled, past),
+                                eventRowClassName(inMonth, canceled, past && !statusBubble),
                                 outlineStatus && "border-2 bg-transparent hover:bg-muted/40",
+                                statusBubble && past && "opacity-100",
                                 selected &&
                                   "ring-2 ring-blue-500 ring-offset-1 dark:ring-blue-400",
                               )}
@@ -251,11 +268,39 @@ export function InterviewMonthGrid({
                                 aria-hidden
                               />
                               {timeLabel ? (
-                                <span className="shrink-0 tabular-nums text-muted-foreground">
+                                <span
+                                  className={cn(
+                                    "shrink-0 tabular-nums text-muted-foreground",
+                                    past && statusBubble && "opacity-60"
+                                  )}
+                                >
                                   {timeLabel}
                                 </span>
                               ) : null}
-                              <span className="min-w-0 truncate">{title}</span>
+                              <span
+                                className={cn(
+                                  "min-w-0 truncate",
+                                  past && statusBubble && "opacity-60"
+                                )}
+                              >
+                                {title}
+                              </span>
+                              {statusBubble && row.status ? (
+                                <span
+                                  className={cn(
+                                    "ml-auto shrink-0 rounded-full px-1 py-px text-[9px] font-semibold leading-none text-white",
+                                    row.status === "pass" && "bg-emerald-500",
+                                    row.status === "failed" && "bg-destructive",
+                                    row.status === "waiting_feedback" && "bg-sky-500"
+                                  )}
+                                >
+                                  {row.status === "waiting_feedback"
+                                    ? "Waiting"
+                                    : row.status === "pass"
+                                      ? "Pass"
+                                      : "Failed"}
+                                </span>
+                              ) : null}
                             </Button>
                           </InterviewDescriptionSheet>
                         </li>
