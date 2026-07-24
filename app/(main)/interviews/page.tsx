@@ -44,6 +44,7 @@ import {
   profileCheckboxStyle,
   resolveProfileColor,
 } from "@/lib/profileTimelineColor";
+import { isInterviewPast } from "@/lib/interviewScheduledAt";
 import { isVideoInterviewPlatform } from "@/lib/videoInterviewRecordingReminder";
 import {
   loadInterviewerOptions,
@@ -558,7 +559,10 @@ function InterviewsPageContent() {
 
   const handleBeforeOpenSheet = useCallback(
     (row: TimelineInterviewRow, open: () => void) => {
-      if (isVideoInterviewPlatform(row.interview?.platform)) {
+      if (
+        isVideoInterviewPlatform(row.interview?.platform) &&
+        !isInterviewPast(row.interview)
+      ) {
         setVideoReminder({ row, proceed: open });
         return false;
       }
