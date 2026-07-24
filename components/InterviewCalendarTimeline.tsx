@@ -343,12 +343,12 @@ function InterviewTimelineSlot({
           className={slotClass}
           style={colorStyle}
         >
-          <span className="flex h-full min-h-0 flex-col overflow-hidden">
+          <span className="flex h-full w-full min-h-0 flex-col overflow-hidden">
             <span
               className={
                 isCanceled
-                  ? "relative z-1 flex items-start justify-between gap-0.5"
-                  : "flex items-start justify-between gap-0.5"
+                  ? "relative z-1 flex w-full items-start justify-between gap-0.5"
+                  : "flex w-full items-start justify-between gap-0.5"
               }
             >
               <span className={headlineClass}>{headline}</span>
