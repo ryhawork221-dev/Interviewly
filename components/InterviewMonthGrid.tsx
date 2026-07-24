@@ -15,7 +15,7 @@ import {
 import { endOfMonth } from "date-fns";
 import { parseInterviewClock } from "@/lib/interviewTimeline";
 import { isInterviewPast } from "@/lib/interviewScheduledAt";
-import { profileDotStyle, resolveProfileColor } from "@/lib/profileTimelineColor";
+import { profileDotStyle, profileOutlineBorderStyle, resolveProfileColor } from "@/lib/profileTimelineColor";
 import { InterviewDescriptionSheet } from "@/components/InterviewDescriptionSheet";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -207,6 +207,8 @@ export function InterviewMonthGrid({
                       const timeLabel = formatMonthEventTime(row.interview?.time);
                       const title = eventTitle(row);
                       const canceled = row.status === "canceled";
+                      const rescheduled = row.status === "rescheduled";
+                      const outlineStatus = canceled || rescheduled;
                       const past = isInterviewPast(row.interview);
                       const selected = selectedSlotId === row._id;
                       const color = resolveProfileColor(
@@ -235,8 +237,10 @@ export function InterviewMonthGrid({
                               variant="ghost"
                               title={`${timeLabel ? `${timeLabel} ` : ""}${title}`}
                               onClick={(e) => e.stopPropagation()}
+                              style={outlineStatus ? profileOutlineBorderStyle(color) : undefined}
                               className={cn(
                                 eventRowClassName(inMonth, canceled, past),
+                                outlineStatus && "border-2 bg-transparent hover:bg-muted/40",
                                 selected &&
                                   "ring-2 ring-blue-500 ring-offset-1 dark:ring-blue-400",
                               )}

@@ -46,10 +46,18 @@ export function profileSlotStyle(color: string): CSSProperties {
   };
 }
 
-export function profileRescheduledBorderStyle(color: string): CSSProperties {
+/** Transparent fill + strong profile-colored border (rescheduled / canceled slots). */
+export function profileOutlineBorderStyle(color: string): CSSProperties {
   return {
     borderColor: color,
+    borderWidth: 2,
+    borderStyle: "solid",
   };
+}
+
+/** @deprecated Use profileOutlineBorderStyle */
+export function profileRescheduledBorderStyle(color: string): CSSProperties {
+  return profileOutlineBorderStyle(color);
 }
 
 export function profileCheckboxStyle(color: string): CSSProperties {

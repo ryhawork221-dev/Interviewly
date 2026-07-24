@@ -32,7 +32,7 @@ import {
 } from "@/lib/interviewTimeline";
 import { isInterviewPast } from "@/lib/interviewScheduledAt";
 import {
-  profileRescheduledBorderStyle,
+  profileOutlineBorderStyle,
   profileSlotStyle,
   resolveProfileColor,
 } from "@/lib/profileTimelineColor";
@@ -234,13 +234,17 @@ function InterviewTimelineSlot({
   let title: string | undefined;
   let colorStyle: CSSProperties = {};
 
+  const bottomShadowClass =
+    "shadow-[0_1px_0_0_rgba(0,0,0,0.1),0_3px_6px_-2px_rgba(0,0,0,0.12)] dark:shadow-[0_1px_0_0_rgba(0,0,0,0.3),0_3px_6px_-2px_rgba(0,0,0,0.35)]";
+
   if (isRescheduled) {
     buttonClass = cn(
-      "absolute z-[5] min-h-0 cursor-pointer overflow-hidden rounded-md border border-dashed bg-transparent px-0.5 text-left shadow-none hover:z-10 hover:ring-1 hover:ring-foreground",
+      "absolute z-[var(--slot-z,5)] min-h-0 cursor-pointer rounded-md border-2 bg-transparent px-0.5 text-left hover:z-9999! hover:ring-1 hover:ring-foreground",
+      bottomShadowClass,
       selectedClass,
       pastClass
     );
-    colorStyle = profileRescheduledBorderStyle(profileColor);
+    colorStyle = profileOutlineBorderStyle(profileColor);
     headlineClass =
       "line-clamp-2 min-w-0 flex-1 text-[10px] font-semibold leading-tight text-foreground";
     subtitleClass = "block truncate text-[9px] text-muted-foreground";
@@ -249,20 +253,23 @@ function InterviewTimelineSlot({
     title = `Rescheduled · ${headline}${round ? ` · Round ${round}` : ""}`;
   } else if (isCanceled) {
     buttonClass = cn(
-      "absolute z-[5] min-h-0 cursor-pointer overflow-hidden rounded-md border border-border bg-transparent px-0.5 text-left shadow-none hover:z-10 hover:ring-1 hover:ring-foreground",
+      "absolute z-[var(--slot-z,5)] min-h-0 cursor-pointer rounded-md border-2 bg-transparent px-0.5 text-left hover:z-9999! hover:ring-1 hover:ring-foreground",
+      bottomShadowClass,
       selectedClass,
       pastClass
     );
+    colorStyle = profileOutlineBorderStyle(profileColor);
     headlineClass =
-      "line-clamp-2 min-w-0 flex-1 text-[10px] font-semibold leading-tight text-foreground line-through decoration-destructive";
+      "line-clamp-2 min-w-0 flex-1 text-[10px] font-semibold leading-tight text-foreground line-through";
     subtitleClass =
-      "relative z-[1] mt-0.5 block truncate text-[9px] text-muted-foreground line-through decoration-muted-foreground";
+      "relative z-[1] mt-0.5 block truncate text-[9px] text-muted-foreground line-through";
     badgeVariant = "canceled";
     ariaLabel = `Canceled: ${headline}${round ? `, round ${round}` : ""}`;
     title = undefined;
   } else {
     buttonClass = cn(
-      "absolute z-[5] min-h-0 cursor-pointer overflow-hidden rounded-md border px-0.5 text-left text-[10px] leading-tight text-white shadow-sm hover:z-10 hover:ring-1 hover:ring-foreground",
+      "absolute z-[var(--slot-z,5)] min-h-0 cursor-pointer rounded-md border px-0.5 text-left text-[10px] leading-tight text-white hover:z-9999! hover:ring-1 hover:ring-foreground",
+      bottomShadowClass,
       isPast ? "opacity-60 hover:opacity-40" : "hover:opacity-90",
       selectedClass
     );
@@ -296,17 +303,19 @@ function InterviewTimelineSlot({
         style={{ ...style, ...colorStyle }}
         onClick={(e) => e.stopPropagation()}
       >
-        <span
-          className={
-            isCanceled
-              ? "relative z-1 flex items-start justify-between gap-0.5"
-              : "flex items-start justify-between gap-0.5"
-          }
-        >
-          <span className={headlineClass}>{headline}</span>
-          {round ? <SlotRoundBadge round={round} variant={badgeVariant} /> : null}
+        <span className="flex h-full min-h-0 flex-col overflow-hidden">
+          <span
+            className={
+              isCanceled
+                ? "relative z-1 flex items-start justify-between gap-0.5"
+                : "flex items-start justify-between gap-0.5"
+            }
+          >
+            <span className={headlineClass}>{headline}</span>
+            {round ? <SlotRoundBadge round={round} variant={badgeVariant} /> : null}
+          </span>
+          {subtitle ? <span className={subtitleClass}>{subtitle}</span> : null}
         </span>
-        {subtitle ? <span className={subtitleClass}>{subtitle}</span> : null}
       </button>
     </InterviewDescriptionSheet>
   );
@@ -561,6 +570,10 @@ export function InterviewCalendarTimeline({
                           left: `calc(${left}% + 1px)`,
                           width: `calc(${w}% - 2px)`,
                           boxSizing: "border-box",
+                          // Default stack (earlier above later); hover:z-9999! lifts above all.
+                          ["--slot-z" as string]: String(
+                            5 + Math.max(0, 1500 - Math.floor(ev.startMin))
+                          ),
                         };
 
                         return (
