@@ -792,6 +792,19 @@ export async function deleteUser(id: string) {
   );
 }
 
+export async function updatePassword(currentPassword: string, newPassword: string) {
+  await runMutation(
+    gql`
+      mutation UpdatePassword($currentPassword: String!, $newPassword: String!) {
+        updatePassword(currentPassword: $currentPassword, newPassword: $newPassword) {
+          ok
+        }
+      }
+    `,
+    { currentPassword, newPassword }
+  );
+}
+
 // ----- Applications -----
 
 export async function loadApplications(vars: {

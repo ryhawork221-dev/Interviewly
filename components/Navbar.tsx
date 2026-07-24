@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { signOut } from "next-auth/react";
-import { useCallback, useEffect, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { signOut, useSession } from "next-auth/react";
+import { LogOut, Settings } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { BubbleReactions } from "@/components/ui/bubble";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,8 +17,16 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { formatNavbarClockLabel } from "@/lib/appTimezone";
 import { loadInterviewsTodayCount } from "@/lib/graphql/api";
 
@@ -27,10 +37,26 @@ const userNavItems = [
   { href: "/interviews", label: "Interviews" },
 ];
 
+function initialsFromEmail(email: string): string {
+  const local = email.split("@")[0]?.trim() ?? "";
+  if (!local) return "?";
+  const parts = local.split(/[._\-]+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return (parts[0][0] + parts[1][0]).toUpperCase();
+  }
+  return local.slice(0, 2).toUpperCase();
+}
+
 export function Navbar() {
   const pathname = usePathname();
+  const router = useRouter();
+  const { data: session } = useSession();
   const [todayInterviewCount, setTodayInterviewCount] = useState(0);
   const [clockNow, setClockNow] = useState<Date | null>(null);
+  const [signOutOpen, setSignOutOpen] = useState(false);
+
+  const email = session?.user?.email ?? "";
+  const initials = useMemo(() => initialsFromEmail(email), [email]);
 
   useEffect(() => {
     const tick = () => setClockNow(new Date());
@@ -114,14 +140,34 @@ export function Navbar() {
               </Button>
             );
           })}
-          <Dialog>
-            <DialogTrigger
-              render={
-                <Button type="button" variant="ghost" size="sm" className="ml-2" />
-              }
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              className="ml-2 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label="Account menu"
             >
-              Sign out
-            </DialogTrigger>
+              <Avatar className="cursor-pointer">
+                <AvatarFallback>{initials}</AvatarFallback>
+              </Avatar>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuGroup>
+                <DropdownMenuLabel className="truncate font-normal">
+                  {email}
+                </DropdownMenuLabel>
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => router.push("/settings")}>
+                <Settings />
+                Settings
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onClick={() => setSignOutOpen(true)}>
+                <LogOut />
+                Sign out
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Dialog open={signOutOpen} onOpenChange={setSignOutOpen}>
             <DialogContent>
               <DialogHeader>
                 <DialogTitle>Sign out?</DialogTitle>

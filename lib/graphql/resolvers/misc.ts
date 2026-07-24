@@ -1,3 +1,4 @@
+import bcrypt from "bcryptjs";
 import { ObjectId } from "mongodb";
 import { collections } from "@/lib/db";
 import { generateResumeContent } from "@/lib/openai";
@@ -30,6 +31,40 @@ export const miscQueryResolvers = {
 };
 
 export const miscMutationResolvers = {
+  updatePassword: requireAuth(
+    async (
+      _p: unknown,
+      args: { currentPassword: string; newPassword: string },
+      ctx: GraphQLContext
+    ) => {
+      const currentPassword =
+        typeof args.currentPassword === "string" ? args.currentPassword : "";
+      const newPassword = typeof args.newPassword === "string" ? args.newPassword : "";
+      if (!currentPassword || !newPassword) {
+        throw badRequest("Current password and new password are required");
+      }
+      if (newPassword.length < 8) {
+        throw badRequest("Password must be at least 8 characters");
+      }
+      const user = await ctx.loadUser();
+      if (!user?._id || typeof user.password !== "string") {
+        throw notFound("User not found");
+      }
+      const valid = await bcrypt.compare(currentPassword, user.password);
+      if (!valid) throw badRequest("Current password is incorrect");
+      await ctx.db.collection(collections.users).updateOne(
+        { _id: user._id },
+        {
+          $set: {
+            password: await bcrypt.hash(newPassword, 10),
+            updatedAt: new Date(),
+          },
+        }
+      );
+      return { ok: true };
+    }
+  ),
+
   setBannedCompanies: requireAdmin(
     async (_p: unknown, args: { companies: string[] }, ctx: GraphQLContext) => {
       const parsed = sanitizeBannedCompaniesBody({ companies: args.companies });
