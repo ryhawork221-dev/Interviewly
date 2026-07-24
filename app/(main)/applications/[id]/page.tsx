@@ -19,6 +19,7 @@ import {
   createInterview,
   deleteApplications,
   loadApplication,
+  loadInterviewerOptions,
   loadInterviews,
   loadProfileOptions,
   loadTemplatesWithContent,
@@ -43,6 +44,7 @@ export default function ApplicationDetailPage() {
   const [application, setApplication] = useState<ApplicationDetailModel | null>(null);
   const [templates, setTemplates] = useState<ResumeTemplateOption[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [interviewerMap, setInterviewerMap] = useState<Record<string, string>>({});
   const [interviews, setInterviews] = useState<ApplicationInterviewListRow[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
   const [activeTab, setActiveTab] = useState<ApplicationContentTab>("resume");
@@ -59,12 +61,22 @@ export default function ApplicationDetailPage() {
 
   useEffect(() => {
     if (!id) return;
-    Promise.all([loadApplication(id), loadTemplatesWithContent(), loadProfileOptions()])
-      .then(([app, tmpls, profs]) => {
+    Promise.all([
+      loadApplication(id),
+      loadTemplatesWithContent(),
+      loadProfileOptions(),
+      loadInterviewerOptions(),
+    ])
+      .then(([app, tmpls, profs, interviewers]) => {
         const appModel = app as unknown as ApplicationDetailModel;
         setApplication(appModel);
         setTemplates(tmpls as ResumeTemplateOption[]);
         setProfiles(profs);
+        setInterviewerMap(
+          Object.fromEntries(
+            (interviewers ?? []).map((p) => [p._id, p.name?.trim() || p._id])
+          )
+        );
         const tmplList = tmpls as ResumeTemplateOption[];
         if (appModel.templateId && tmplList.some((t) => t._id === appModel.templateId)) {
           setSelectedTemplateId(appModel.templateId);
@@ -147,6 +159,7 @@ export default function ApplicationDetailPage() {
           profileMap={profileMap}
           profileDetailLinks={profileDetailLinks}
           profileColors={profileColors}
+          interviewerMap={interviewerMap}
           interviews={interviews}
           onStartNewInterview={startNewInterview}
           onDeleteApplication={handleDelete}

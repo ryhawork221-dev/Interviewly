@@ -31,7 +31,14 @@ export interface ApplicationInterviewListRow {
   _id: string;
   associatedApplication: string;
   status: InterviewWorkflowStatus;
-  interview?: { date?: string; time?: string } | null;
+  interview?: {
+    date?: string;
+    time?: string;
+    durationMinutes?: number | null | string;
+    interviewerId?: string;
+    who?: string;
+    platform?: string;
+  } | null;
   createdAt?: string;
   updatedAt?: string;
 }

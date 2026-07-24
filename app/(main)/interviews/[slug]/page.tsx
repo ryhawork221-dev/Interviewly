@@ -300,6 +300,9 @@ export default function InterviewDetailPage() {
   const profileColors = Object.fromEntries(
     profiles.map((p) => [p._id, p.color ?? ""])
   );
+  const interviewerMap = Object.fromEntries(
+    interviewers.map((p) => [p._id, p.name?.trim() || p._id])
+  );
 
   return (
     <div className="mx-auto max-w-400 px-4 py-8">
@@ -342,6 +345,7 @@ export default function InterviewDetailPage() {
             profileMap={profileMap}
             profileDetailLinks={profileDetailLinks}
             profileColors={profileColors}
+            interviewerMap={interviewerMap}
             interviews={interviews}
             onStartNewInterview={startNewInterview}
             onDeleteApplication={handleDeleteApplication}

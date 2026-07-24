@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useCallback, useMemo } from "react";
 import { format } from "date-fns";
 import { ApplicationBotToggle } from "@/components/ApplicationBotToggle";
+import { InterviewHistoryTimeline } from "@/components/InterviewHistoryTimeline";
 import { JobTitleLink } from "@/components/JobTitleLink";
 import { ProfileNameLink } from "@/components/ProfileNameLink";
 import { Button } from "@/components/ui/button";
@@ -11,14 +13,13 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
-import { interviewDetailSlug } from "@/lib/interviewSlug";
-import { interviewScheduledAtMs } from "@/lib/interviewScheduledAt";
 import {
   APPLICATION_STATUSES,
   APPLICATION_STATUS_LABELS,
-  INTERVIEW_WORKFLOW_LABELS,
 } from "@/types";
 import type { ApplicationDetailModel, ApplicationInterviewListRow } from "@/components/applicationDetailTypes";
+
+type TimelineInterview = ApplicationInterviewListRow["interview"];
 
 interface ApplicationDetailsSidebarProps {
   application: ApplicationDetailModel;
@@ -28,6 +29,8 @@ interface ApplicationDetailsSidebarProps {
   profileDetailLinks?: Record<string, string>;
   /** Profile id → `#RRGGBB` accent color */
   profileColors?: Record<string, string>;
+  /** Interviewer id → display name */
+  interviewerMap?: Record<string, string>;
   interviews: ApplicationInterviewListRow[];
   onStartNewInterview: () => void;
   onDeleteApplication: () => void;
@@ -47,6 +50,7 @@ export function ApplicationDetailsSidebar({
   profileMap,
   profileDetailLinks,
   profileColors,
+  interviewerMap = {},
   interviews,
   onStartNewInterview,
   onDeleteApplication,
@@ -55,19 +59,22 @@ export function ApplicationDetailsSidebar({
   isAdmin = false,
   onToggleBot,
 }: ApplicationDetailsSidebarProps) {
-  /** Descending by scheduled date+time (latest slot first); rows without a date last (by updatedAt desc). */
-  const interviewsSorted = [...interviews].sort((a, b) => {
-    const ta = interviewScheduledAtMs(a.interview);
-    const tb = interviewScheduledAtMs(b.interview);
-    if (ta !== null && tb !== null && ta !== tb) return tb - ta;
-    if (ta !== null && tb === null) return -1;
-    if (ta === null && tb !== null) return 1;
-    const ua = Date.parse(a.updatedAt ?? "");
-    const ub = Date.parse(b.updatedAt ?? "");
-    const safeUa = Number.isFinite(ua) ? ua : 0;
-    const safeUb = Number.isFinite(ub) ? ub : 0;
-    return safeUb - safeUa;
-  });
+  const whoLabel = useCallback(
+    (iv: TimelineInterview): string => {
+      if (!iv) return "—";
+      if (iv.interviewerId && interviewerMap[iv.interviewerId]) {
+        return interviewerMap[iv.interviewerId]!;
+      }
+      if (iv.who?.trim()) return iv.who.trim();
+      return "—";
+    },
+    [interviewerMap]
+  );
+
+  const interviewCountLabel = useMemo(() => {
+    const n = interviews.length;
+    return n === 1 ? "1 interview" : `${n} interviews`;
+  }, [interviews.length]);
 
   return (
     <Card className="max-h-[calc(100dvh-7rem)] overflow-y-auto">
@@ -163,49 +170,20 @@ export function ApplicationDetailsSidebar({
 
         <div className="text-sm">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <Label className="text-base font-medium text-foreground">Interviews</Label>
+            <div>
+              <Label className="text-base font-medium text-foreground">Interviews</Label>
+              <p className="text-xs text-muted-foreground">{interviewCountLabel}</p>
+            </div>
             <Button type="button" size="xs" variant="secondary" onClick={() => onStartNewInterview()}>
               New / schedule
             </Button>
           </div>
-          <p className="mb-2 text-xs text-muted-foreground">
-            Each interview has its own workflow and round. Open one to set date, time, and interviewer.
-          </p>
-          {interviews.length === 0 ? (
-            <p className="text-xs text-muted-foreground">No interview rows yet.</p>
-          ) : (
-            <ul className="space-y-2">
-              {interviewsSorted.map((iv) => {
-                const href = `/interviews/${interviewDetailSlug(application._id, iv._id)}`;
-                const active = highlightInterviewId && iv._id === highlightInterviewId;
-                return (
-                  <li key={iv._id}>
-                    <Link
-                      href={href}
-                      className={cn(
-                        "block rounded-md border px-2 py-2 text-xs transition-colors",
-                        active
-                          ? "border-primary/50 bg-primary/10 font-medium text-primary"
-                          : iv.status === "rescheduled" || iv.status === "canceled"
-                            ? "border-border bg-muted/50 text-muted-foreground"
-                            : "border-border bg-muted/30 hover:bg-muted/60"
-                      )}
-                    >
-                      <span className="font-medium text-foreground">
-                        {INTERVIEW_WORKFLOW_LABELS[iv.status] ?? iv.status}
-                      </span>
-                      {iv.interview?.date ? (
-                        <span className="ml-2 text-muted-foreground">
-                          {iv.interview.date}
-                          {iv.interview.time ? ` · ${iv.interview.time}` : ""}
-                        </span>
-                      ) : null}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+          <InterviewHistoryTimeline
+            applicationId={application._id}
+            interviews={interviews}
+            highlightInterviewId={highlightInterviewId}
+            whoLabel={whoLabel}
+          />
         </div>
 
         <div className="flex gap-2">
