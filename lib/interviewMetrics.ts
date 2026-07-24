@@ -153,7 +153,7 @@ export function interviewInterviewerKey(
 }
 
 export function matchesInterviewTimingFilter(
-  interview: { date?: string; time?: string } | null | undefined,
+  interview: { date?: string; time?: string; durationMinutes?: number | null | string } | null | undefined,
   filter: InterviewTimingFilter,
   nowMs: number = Date.now()
 ): boolean {

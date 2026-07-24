@@ -1018,6 +1018,18 @@ export async function loadInterviews(vars: {
   return data.interviews;
 }
 
+/** Fire-and-forget safe: promotes past scheduled interviews to waiting_feedback. */
+export async function promotePastScheduledToWaitingFeedback(): Promise<number> {
+  const data = await runQuery<{ promotePastScheduledToWaitingFeedback: number }>(
+    gql`
+      query PromotePastScheduledToWaitingFeedback {
+        promotePastScheduledToWaitingFeedback
+      }
+    `
+  );
+  return data.promotePastScheduledToWaitingFeedback;
+}
+
 export async function loadInterview(slug: string) {
   const data = await runQuery<{ interview: Record<string, unknown> | null }>(
     gql`

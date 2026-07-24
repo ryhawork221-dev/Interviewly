@@ -30,6 +30,7 @@ import {
   TIMELINE_END_HOUR,
   TIMELINE_START_HOUR,
 } from "@/lib/interviewTimeline";
+import { isInterviewPast } from "@/lib/interviewScheduledAt";
 import {
   profileRescheduledBorderStyle,
   profileSlotStyle,
@@ -41,7 +42,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /** Pixels per hour row; slot heights scale with this (e.g. 30 min = HOUR_PX / 2). */
-const HOUR_PX = 48;
+const HOUR_PX = 60;
 const MIN_TOTAL_MIN = (TIMELINE_END_HOUR - TIMELINE_START_HOUR) * 60;
 const GRID_HEIGHT_PX = MIN_TOTAL_MIN * (HOUR_PX / 60);
 export interface TimelineInterviewRow {
@@ -219,9 +220,11 @@ function InterviewTimelineSlot({
   const st = row.status;
   const isRescheduled = st === "rescheduled";
   const isCanceled = st === "canceled";
+  const isPast = isInterviewPast(row.interview);
   const selectedClass = selected
     ? "ring-2 ring-blue-500 ring-offset-1 dark:ring-blue-400"
     : "";
+  const pastClass = isPast ? "opacity-60" : "";
 
   let buttonClass: string;
   let headlineClass: string;
@@ -232,7 +235,11 @@ function InterviewTimelineSlot({
   let colorStyle: CSSProperties = {};
 
   if (isRescheduled) {
-    buttonClass = `absolute z-[5] min-h-0 overflow-hidden rounded-md border border-dashed bg-transparent px-0.5 text-left shadow-none hover:z-10 ${selectedClass}`;
+    buttonClass = cn(
+      "absolute z-[5] min-h-0 cursor-pointer overflow-hidden rounded-md border border-dashed bg-transparent px-0.5 text-left shadow-none hover:z-10 hover:ring-1 hover:ring-foreground",
+      selectedClass,
+      pastClass
+    );
     colorStyle = profileRescheduledBorderStyle(profileColor);
     headlineClass =
       "line-clamp-2 min-w-0 flex-1 text-[10px] font-semibold leading-tight text-foreground";
@@ -241,7 +248,11 @@ function InterviewTimelineSlot({
     ariaLabel = `Rescheduled: ${headline}${round ? `, round ${round}` : ""}`;
     title = `Rescheduled · ${headline}${round ? ` · Round ${round}` : ""}`;
   } else if (isCanceled) {
-    buttonClass = `absolute z-[5] min-h-0 overflow-hidden rounded-md border border-border bg-transparent px-0.5 text-left shadow-none hover:z-10 ${selectedClass}`;
+    buttonClass = cn(
+      "absolute z-[5] min-h-0 cursor-pointer overflow-hidden rounded-md border border-border bg-transparent px-0.5 text-left shadow-none hover:z-10 hover:ring-1 hover:ring-foreground",
+      selectedClass,
+      pastClass
+    );
     headlineClass =
       "line-clamp-2 min-w-0 flex-1 text-[10px] font-semibold leading-tight text-foreground line-through decoration-destructive";
     subtitleClass =
@@ -250,7 +261,11 @@ function InterviewTimelineSlot({
     ariaLabel = `Canceled: ${headline}${round ? `, round ${round}` : ""}`;
     title = undefined;
   } else {
-    buttonClass = `absolute z-[5] min-h-0 overflow-hidden rounded-md border px-0.5 text-left text-[10px] leading-tight text-white shadow-sm hover:opacity-95 hover:z-10 ${selectedClass}`;
+    buttonClass = cn(
+      "absolute z-[5] min-h-0 cursor-pointer overflow-hidden rounded-md border px-0.5 text-left text-[10px] leading-tight text-white shadow-sm hover:z-10 hover:ring-1 hover:ring-foreground",
+      isPast ? "opacity-60 hover:opacity-40" : "hover:opacity-90",
+      selectedClass
+    );
     colorStyle = profileSlotStyle(profileColor);
     headlineClass = "line-clamp-2 min-w-0 flex-1 font-semibold text-white";
     subtitleClass = "block truncate text-white/85";

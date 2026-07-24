@@ -49,6 +49,7 @@ import {
   loadInterviewerOptions,
   loadInterviews as loadInterviewsApi,
   loadProfileOptions,
+  promotePastScheduledToWaitingFeedback,
   type ProfileOption,
 } from "@/lib/graphql/api";
 
@@ -358,6 +359,9 @@ function InterviewsPageContent() {
         .finally(() => {
           if (gen !== fetchGenRef.current) return;
           setSlotsLoading(false);
+        })
+        .then(() => {
+          void promotePastScheduledToWaitingFeedback().catch(() => {});
         });
     },
     [fetchRange.dateFrom, fetchRange.dateTo]

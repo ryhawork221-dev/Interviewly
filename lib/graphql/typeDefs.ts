@@ -317,6 +317,7 @@ export const typeDefs = /* GraphQL */ `
     ): InterviewsPage!
     interview(slug: String!): JSON
     interviewsTodayCount: TodayCount!
+    promotePastScheduledToWaitingFeedback: Int!
 
     dashboardStats(
       from: String

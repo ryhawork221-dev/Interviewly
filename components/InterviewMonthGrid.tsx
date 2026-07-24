@@ -14,6 +14,7 @@ import {
 } from "@/lib/appTimezone";
 import { endOfMonth } from "date-fns";
 import { parseInterviewClock } from "@/lib/interviewTimeline";
+import { isInterviewPast } from "@/lib/interviewScheduledAt";
 import { profileDotStyle, resolveProfileColor } from "@/lib/profileTimelineColor";
 import { InterviewDescriptionSheet } from "@/components/InterviewDescriptionSheet";
 import { Button } from "@/components/ui/button";
@@ -53,11 +54,12 @@ function eventSortKey(row: MonthGridInterviewRow): number {
   return p.h * 60 + p.m;
 }
 
-const eventRowClassName = (inMonth: boolean, canceled?: boolean) =>
+const eventRowClassName = (inMonth: boolean, canceled?: boolean, past?: boolean) =>
   cn(
     "h-auto w-full justify-start gap-1 rounded px-0.5 py-px text-left text-xs leading-tight font-normal",
     inMonth ? "text-foreground" : "text-muted-foreground",
-    canceled && "line-through opacity-70"
+    canceled && "line-through",
+    past ? "opacity-60" : canceled && "opacity-70"
   );
 
 export function monthGridDateRange(selectedDay: Date): { dateFrom: string; dateTo: string } {
@@ -205,6 +207,7 @@ export function InterviewMonthGrid({
                       const timeLabel = formatMonthEventTime(row.interview?.time);
                       const title = eventTitle(row);
                       const canceled = row.status === "canceled";
+                      const past = isInterviewPast(row.interview);
                       const selected = selectedSlotId === row._id;
                       const color = resolveProfileColor(
                         row.associatedProfile,
@@ -233,7 +236,7 @@ export function InterviewMonthGrid({
                               title={`${timeLabel ? `${timeLabel} ` : ""}${title}`}
                               onClick={(e) => e.stopPropagation()}
                               className={cn(
-                                eventRowClassName(inMonth, canceled),
+                                eventRowClassName(inMonth, canceled, past),
                                 selected &&
                                   "ring-2 ring-blue-500 ring-offset-1 dark:ring-blue-400",
                               )}

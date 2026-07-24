@@ -3,7 +3,7 @@ import { collections } from "@/lib/db";
 import { todayDayKey } from "@/lib/appTimezone";
 import { nextInterviewRoundForNewRow } from "@/lib/interviewHistory";
 import { interviewDetailSlug, parseInterviewDetailSlug } from "@/lib/interviewSlug";
-import { isInterviewPast } from "@/lib/interviewScheduledAt";
+import { interviewScheduledAtMs, isInterviewPast } from "@/lib/interviewScheduledAt";
 import { normalizeInterviewForStorage } from "@/lib/interviewNormalize";
 import { serializeInterviewForClient } from "@/lib/interviewSerialize";
 import {
@@ -67,12 +67,13 @@ function canAccessInterview(
 
 /**
  * Past scheduled slots should move to waiting_feedback once their Eastern wall-clock
- * time has passed. Runs when the Interviews tab loads so the list stays current.
+ * end time (start + duration) has passed.
+ * @returns number of interviews updated
  */
 async function promotePastScheduledToWaitingFeedback(
   ivColl: Collection<Document>,
   nowMs: number = Date.now()
-): Promise<void> {
+): Promise<number> {
   const scheduled = await ivColl
     .find({ status: "scheduled" as InterviewWorkflowStatus })
     .project({ _id: 1, interview: 1 })
@@ -80,13 +81,17 @@ async function promotePastScheduledToWaitingFeedback(
   const ids = scheduled
     .filter((doc) =>
       isInterviewPast(
-        doc.interview as { date?: string; time?: string } | null | undefined,
+        doc.interview as {
+          date?: string;
+          time?: string;
+          durationMinutes?: number | null | string;
+        } | null | undefined,
         nowMs
       )
     )
     .map((doc) => doc._id as ObjectId);
-  if (!ids.length) return;
-  await ivColl.updateMany(
+  if (!ids.length) return 0;
+  const result = await ivColl.updateMany(
     { _id: { $in: ids }, status: "scheduled" as InterviewWorkflowStatus },
     {
       $set: {
@@ -95,6 +100,7 @@ async function promotePastScheduledToWaitingFeedback(
       },
     }
   );
+  return result.modifiedCount;
 }
 
 export const interviewQueryResolvers = {
@@ -127,9 +133,6 @@ export const interviewQueryResolvers = {
       if (!isAdmin && !profileIds.length) return { interviews: [], total: 0 };
 
       const ivColl = ctx.db.collection(collections.interviews);
-      if (interviewsTab) {
-        await promotePastScheduledToWaitingFeedback(ivColl);
-      }
 
       const interviewerMatch = interviewsTab
         ? interviewInterviewerAccessMatch(interviewerAccess)
@@ -324,6 +327,7 @@ export const interviewQueryResolvers = {
     if (!isAdmin && !profileIds.length) return { count: 0, dayKey: todayDayKey() };
 
     const todayKey = todayDayKey();
+    const nowMs = Date.now();
     const interviewerMatch = interviewInterviewerAccessMatch(interviewerAccess);
     const profileMatch: Document[] =
       isAdmin || !profileIds.length
@@ -333,6 +337,7 @@ export const interviewQueryResolvers = {
     const pipeline: Document[] = [
       {
         $match: {
+          status: "scheduled" as InterviewWorkflowStatus,
           $expr: {
             $eq: [
               { $trim: { input: { $toString: { $ifNull: ["$interview.date", ""] } } } },
@@ -352,16 +357,32 @@ export const interviewQueryResolvers = {
       { $unwind: "$app" },
       ...profileMatch,
       ...(interviewerMatch ? [interviewerMatch] : []),
-      { $count: "c" },
+      { $project: { interview: 1 } },
     ];
 
     const rows = await ctx.db.collection(collections.interviews).aggregate(pipeline).toArray();
-    const count =
-      rows[0] && typeof (rows[0] as { c?: number }).c === "number"
-        ? (rows[0] as { c: number }).c
-        : 0;
+    const count = rows.filter((doc) => {
+      const interview = doc.interview as
+        | { date?: string; time?: string; durationMinutes?: number | null | string }
+        | null
+        | undefined;
+      const start = interviewScheduledAtMs(interview);
+      return start !== null && start >= nowMs;
+    }).length;
     return { count, dayKey: todayKey };
   }),
+
+  promotePastScheduledToWaitingFeedback: requireAuth(
+    async (_p: unknown, _args: unknown, ctx: GraphQLContext) => {
+      const auth = await loadUserAccess(ctx);
+      if (!auth) throw notFound("User not found");
+      const { isAdmin, profileIds } = auth;
+      if (!isAdmin && !profileIds.length) return 0;
+
+      const ivColl = ctx.db.collection(collections.interviews);
+      return promotePastScheduledToWaitingFeedback(ivColl);
+    }
+  ),
 };
 
 export const interviewMutationResolvers = {
