@@ -983,9 +983,30 @@ async function ensureEntryCount(
   return entries;
 }
 
+function experienceSummaryText(resume: BotApplicationResume): string {
+  const direct = resume.summary?.trim();
+  if (direct) return direct;
+
+  const bullets: string[] = [];
+  for (const exp of resume.experience ?? []) {
+    for (const line of exp.descriptionLines ?? []) {
+      const t = line.trim();
+      if (t) bullets.push(t);
+    }
+  }
+  return bullets.join("\n").trim();
+}
+
+function fillExperienceSummaryFromResume(resume: BotApplicationResume): void {
+  const form = getForm();
+  const ta = form?.querySelector<HTMLTextAreaElement>('textarea[name="cSummary"]');
+  if (!ta) return;
+  fillIfEmpty(ta, experienceSummaryText(resume) || undefined);
+}
+
 /**
  * After resume parse, Breezy often creates empty/partial work & education rows.
- * Fill any still-empty fields from applicationResume (by index).
+ * Fill any still-empty fields from applicationResume (by index), plus Experience Summary.
  */
 export async function fillWorkAndEducationFromResume(
   resume: BotApplicationResume | null | undefined
@@ -1016,6 +1037,8 @@ export async function fillWorkAndEducationFromResume(
       if (li) fillEducationEntry(li, educations[i]);
     }
   }
+
+  fillExperienceSummaryFromResume(resume);
 }
 
 // --- EEOC ------------------------------------------------------------------

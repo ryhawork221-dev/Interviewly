@@ -35,6 +35,7 @@ export interface BotProfileDetail {
 
 /** Tailored resume content from the application record. */
 export interface BotApplicationResume {
+  summary?: string;
   experience?: BotExperienceItem[];
   education?: BotEducationItem[];
 }

@@ -783,6 +783,7 @@ export interface BotProfileDetailResult {
 }
 
 export interface BotApplicationResumeResult {
+  summary?: string;
   experience?: {
     title?: string;
     company?: string;
@@ -842,6 +843,7 @@ export async function gqlBotApplicationResume(
         application(id: $id) {
           _id
           resume {
+            summary
             experience {
               title
               company
