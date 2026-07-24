@@ -1,7 +1,7 @@
 "use client";
 
 import { addMonths, startOfDay, subMonths } from "date-fns";
-import { Loader2Icon } from "lucide-react";
+import { Loader2Icon, Settings } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
@@ -9,6 +9,7 @@ import {
   type TimelineInterviewRow,
   weekColumnDays,
 } from "@/components/InterviewCalendarTimeline";
+import { InterviewCalendarSettingsDialog } from "@/components/InterviewCalendarSettingsDialog";
 import { InterviewMonthGrid, monthGridDateRange } from "@/components/InterviewMonthGrid";
 import { VideoInterviewRecordingReminderDialog } from "@/components/VideoInterviewRecordingReminderDialog";
 import { Button } from "@/components/ui/button";
@@ -38,6 +39,11 @@ import {
   todayDayKey,
   toDayKey,
 } from "@/lib/appTimezone";
+import {
+  loadInterviewCalendarSettings,
+  type InterviewCalendarSettings,
+  type InterviewCalendarViewport,
+} from "@/lib/interviewCalendarSettings";
 import { interviewInterviewerKey } from "@/lib/interviewMetrics";
 import {
   interviewerCheckboxClassNames,
@@ -65,7 +71,7 @@ interface InterviewRow {
   updatedAt: string;
 }
 
-type CalendarPanelView = "month" | "week" | "day";
+type CalendarPanelView = InterviewCalendarViewport;
 
 function isDayKey(raw: string | null | undefined): raw is string {
   return Boolean(raw && /^\d{4}-\d{2}-\d{2}$/.test(raw));
@@ -73,7 +79,7 @@ function isDayKey(raw: string | null | undefined): raw is string {
 
 function parseViewport(raw: string | null | undefined): CalendarPanelView {
   if (raw === "day" || raw === "week" || raw === "month") return raw;
-  return "week";
+  return loadInterviewCalendarSettings().defaultViewport;
 }
 
 function selectedDayFromRange(viewport: CalendarPanelView, from: string): Date {
@@ -95,6 +101,19 @@ function rangeForViewportAndDay(
   }
   const r = monthGridDateRange(day);
   return { from: r.dateFrom, to: r.dateTo };
+}
+
+/** API query window — day view loads the full week so sidebar counts stay populated. */
+function queryRangeForViewport(
+  viewport: CalendarPanelView,
+  dateFrom: string,
+  dateTo: string
+): { dateFrom: string; dateTo: string } {
+  if (viewport === "day") {
+    const start = startOfWeekDayKey(dateFrom);
+    return { dateFrom: start, dateTo: addDaysToDayKey(start, 6) };
+  }
+  return { dateFrom, dateTo };
 }
 
 const interviewToolbarShellClassName =
@@ -268,11 +287,18 @@ function InterviewsPageContent() {
   const calendarView = parseViewport(paramViewport);
 
   const fetchRange = useMemo(() => {
-    if (urlReady) return { dateFrom: paramFrom, dateTo: paramTo };
-    const today = todayDayKey();
-    const start = startOfWeekDayKey(today);
-    return { dateFrom: start, dateTo: addDaysToDayKey(start, 6) };
+    if (urlReady && isDayKey(paramFrom) && isDayKey(paramTo)) {
+      return { dateFrom: paramFrom, dateTo: paramTo };
+    }
+    const viewport = loadInterviewCalendarSettings().defaultViewport;
+    const r = rangeForViewportAndDay(viewport, dayKeyToReferenceDate(todayDayKey()));
+    return { dateFrom: r.from, dateTo: r.to };
   }, [urlReady, paramFrom, paramTo]);
+
+  const queryRange = useMemo(
+    () => queryRangeForViewport(calendarView, fetchRange.dateFrom, fetchRange.dateTo),
+    [calendarView, fetchRange.dateFrom, fetchRange.dateTo]
+  );
 
   const [selectedDay, setSelectedDay] = useState<Date>(() => {
     if (isDayKey(paramFrom)) return selectedDayFromRange(calendarView, paramFrom);
@@ -280,18 +306,23 @@ function InterviewsPageContent() {
   });
   const [hiddenInterviewerIds, setHiddenInterviewerIds] = useState<Set<string>>(() => new Set());
   const [hiddenProfileIds, setHiddenProfileIds] = useState<Set<string>>(() => new Set());
+  const [visibleStatuses, setVisibleStatuses] = useState<Set<InterviewWorkflowStatus>>(
+    () => new Set(loadInterviewCalendarSettings().visibleStatuses)
+  );
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [videoReminder, setVideoReminder] = useState<{
     row: TimelineInterviewRow;
     proceed: () => void;
   } | null>(null);
 
-  // Fill missing/invalid URL params once (defaults to current week).
+  // Fill missing/invalid URL params once (default period from saved settings).
   useEffect(() => {
     if (urlReady) return;
+    const viewport = loadInterviewCalendarSettings().defaultViewport;
     const today = todayDayKey();
-    const r = rangeForViewportAndDay("week", dayKeyToReferenceDate(today));
+    const r = rangeForViewportAndDay(viewport, dayKeyToReferenceDate(today));
     const params = new URLSearchParams();
-    params.set("viewport", "week");
+    params.set("viewport", viewport);
     params.set("from", r.from);
     params.set("to", r.to);
     router.replace(`/interviews?${params.toString()}`, { scroll: false });
@@ -337,8 +368,8 @@ function InterviewsPageContent() {
 
   const loadInterviews = useCallback(
     (opts?: { dateFrom?: string; dateTo?: string }) => {
-      const dateFrom = opts?.dateFrom ?? fetchRange.dateFrom;
-      const dateTo = opts?.dateTo ?? fetchRange.dateTo;
+      const dateFrom = opts?.dateFrom ?? queryRange.dateFrom;
+      const dateTo = opts?.dateTo ?? queryRange.dateTo;
       const gen = ++fetchGenRef.current;
       setSlotsLoading(true);
 
@@ -365,16 +396,16 @@ function InterviewsPageContent() {
           void promotePastScheduledToWaitingFeedback().catch(() => {});
         });
     },
-    [fetchRange.dateFrom, fetchRange.dateTo]
+    [queryRange.dateFrom, queryRange.dateTo]
   );
 
   useEffect(() => {
     if (!urlReady) return;
     void loadInterviews({
-      dateFrom: fetchRange.dateFrom,
-      dateTo: fetchRange.dateTo,
+      dateFrom: queryRange.dateFrom,
+      dateTo: queryRange.dateTo,
     });
-  }, [loadInterviews, fetchRange.dateFrom, fetchRange.dateTo, urlReady]);
+  }, [loadInterviews, queryRange.dateFrom, queryRange.dateTo, urlReady]);
 
   useEffect(() => {
     loadProfileOptions()
@@ -463,12 +494,17 @@ function InterviewsPageContent() {
 
   const listFilteredInterviews = useMemo(() => {
     return interviews.filter((row) => {
+      if (!visibleStatuses.has(row.status)) return false;
       const interviewerKey = interviewInterviewerKey(row.interview ?? undefined);
       if (interviewerKey && hiddenInterviewerIds.has(interviewerKey)) return false;
       if (hiddenProfileIds.has(row.associatedProfile)) return false;
       return true;
     });
-  }, [interviews, hiddenInterviewerIds, hiddenProfileIds]);
+  }, [interviews, hiddenInterviewerIds, hiddenProfileIds, visibleStatuses]);
+
+  const handleSettingsSaved = useCallback((settings: InterviewCalendarSettings) => {
+    setVisibleStatuses(new Set(settings.visibleStatuses));
+  }, []);
 
   const countsByDayKey = useMemo(() => {
     const m = new Map<string, number>();
@@ -672,21 +708,33 @@ function InterviewsPageContent() {
             <div className="min-w-0 flex-1 text-base font-semibold text-foreground sm:text-lg">
               {periodLabel}
             </div>
-            <div className={interviewToolbarShellClassName}>
-              <NativeSelect
-                size="sm"
-                aria-label="Calendar period"
-                className="min-w-24 border-0 bg-card shadow-sm"
-                value={calendarView}
-                onChange={(e) => {
-                  const view = e.target.value as CalendarPanelView;
-                  navigateCalendar(view, selectedDay);
-                }}
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                aria-label="Calendar settings"
+                title="Calendar settings"
+                onClick={() => setSettingsOpen(true)}
               >
-                <NativeSelectOption value="day">Day</NativeSelectOption>
-                <NativeSelectOption value="week">Week</NativeSelectOption>
-                <NativeSelectOption value="month">Month</NativeSelectOption>
-              </NativeSelect>
+                <Settings className="size-4" />
+              </Button>
+              <div className={interviewToolbarShellClassName}>
+                <NativeSelect
+                  size="sm"
+                  aria-label="Calendar period"
+                  className="min-w-24 border-0 bg-card shadow-sm"
+                  value={calendarView}
+                  onChange={(e) => {
+                    const view = e.target.value as CalendarPanelView;
+                    navigateCalendar(view, selectedDay);
+                  }}
+                >
+                  <NativeSelectOption value="day">Day</NativeSelectOption>
+                  <NativeSelectOption value="week">Week</NativeSelectOption>
+                  <NativeSelectOption value="month">Month</NativeSelectOption>
+                </NativeSelect>
+              </div>
             </div>
           </div>
           <div className="relative min-h-0 min-w-0 overflow-hidden">
@@ -762,6 +810,11 @@ function InterviewsPageContent() {
         open={videoReminder != null}
         onContinue={continueFromVideoReminder}
         onClose={closeVideoReminder}
+      />
+      <InterviewCalendarSettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        onSaved={handleSettingsSaved}
       />
     </div>
   );

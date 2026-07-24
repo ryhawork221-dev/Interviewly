@@ -176,9 +176,11 @@ function eventsForColumns(columns: Date[], interviews: TimelineInterviewRow[]): 
   return out;
 }
 
+/** Client-only clock so SSR and first paint match (avoids now-line hydration mismatch). */
 function useNowTick(ms: number) {
-  const [now, setNow] = useState(() => new Date());
+  const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
+    setNow(new Date());
     const t = setInterval(() => setNow(new Date()), ms);
     return () => clearInterval(t);
   }, [ms]);
@@ -316,22 +318,22 @@ function InterviewTimelineSlot({
   }
 
   return (
-    <InterviewDescriptionSheet
-      row={row}
-      profileMap={profileMap}
-      profileDetailLinks={profileDetailLinks}
-      profileColors={profileColors}
-      onOpenInterview={() => onOpenInterview(row)}
-      onSaved={(description) => onDescriptionSaved(row._id, description)}
-      onBeforeOpen={
-        onBeforeOpen ? (open) => onBeforeOpen(row, open) : undefined
-      }
+    <div
+      data-interview-slot={row._id}
+      className={wrapperClass}
+      style={style}
+      onClick={(e) => e.stopPropagation()}
     >
-      <div
-        data-interview-slot={row._id}
-        className={wrapperClass}
-        style={style}
-        onClick={(e) => e.stopPropagation()}
+      <InterviewDescriptionSheet
+        row={row}
+        profileMap={profileMap}
+        profileDetailLinks={profileDetailLinks}
+        profileColors={profileColors}
+        onOpenInterview={() => onOpenInterview(row)}
+        onSaved={(description) => onDescriptionSaved(row._id, description)}
+        onBeforeOpen={
+          onBeforeOpen ? (open) => onBeforeOpen(row, open) : undefined
+        }
       >
         <button
           type="button"
@@ -355,21 +357,21 @@ function InterviewTimelineSlot({
             {subtitle ? <span className={subtitleClass}>{subtitle}</span> : null}
           </span>
         </button>
-        {showStatusBubble && st ? (
-          <BubbleReactions
-            side="bottom"
-            align="end"
-            className={cn(
-              "pointer-events-none right-2.5 left-auto h-4 min-w-0 translate-y-1/2 px-1.5 text-[9px] font-semibold leading-none ring-1 ring-background",
-              pastStatusBubbleClass(st)
-            )}
-            aria-hidden
-          >
-            {pastStatusBubbleLabel(st)}
-          </BubbleReactions>
-        ) : null}
-      </div>
-    </InterviewDescriptionSheet>
+      </InterviewDescriptionSheet>
+      {showStatusBubble && st ? (
+        <BubbleReactions
+          side="bottom"
+          align="end"
+          className={cn(
+            "pointer-events-none right-2.5 left-auto h-4 min-w-0 translate-y-1/2 px-1.5 text-[9px] font-semibold leading-none ring-1 ring-background",
+            pastStatusBubbleClass(st)
+          )}
+          aria-hidden
+        >
+          {pastStatusBubbleLabel(st)}
+        </BubbleReactions>
+      ) : null}
+    </div>
   );
 }
 
@@ -426,15 +428,16 @@ export function InterviewCalendarTimeline({
     return h;
   }, []);
 
-  const nowClock = useMemo(() => appNowClock(), [now]);
+  const nowClock = useMemo(() => (now ? appNowClock() : null), [now]);
 
   const nowLine = useMemo(() => {
+    if (!nowClock) return null;
     const mins = nowClock.minutesFromMidnight;
     const startAbs = TIMELINE_START_HOUR * 60;
     const endAbs = TIMELINE_END_HOUR * 60;
     if (mins < startAbs || mins >= endAbs) return null;
     const rel = mins - startAbs;
-    const topPx = (rel / 60) * HOUR_PX;
+    const topPx = Math.round((rel / 60) * HOUR_PX * 100) / 100;
     return { topPx };
   }, [nowClock]);
 
@@ -523,14 +526,14 @@ export function InterviewCalendarTimeline({
       >
         <div className="min-w-3xl">
           {/* Date bar — sticky on Y; must sit above all time slots (max ~106, hover 120). */}
-          <div className="sticky top-0 z-[200] flex border-b border-border bg-background">
-            <div className="sticky left-0 z-[210] flex w-11 shrink-0 items-end justify-center border-r border-border bg-background pb-1 text-[10px] font-medium uppercase text-muted-foreground">
+          <div className="sticky top-0 z-200 flex border-b border-border bg-background">
+            <div className="sticky left-0 z-210 flex w-11 shrink-0 items-end justify-center border-r border-border bg-background pb-1 text-[10px] font-medium uppercase text-muted-foreground">
               {tz}
             </div>
             <div className={`grid min-w-0 flex-1 bg-background ${mode === "week" ? "grid-cols-7" : "grid-cols-1"}`}>
               {columnDays.map((day) => {
                 const sel = selectedDay != null && sameAppDay(day, selectedDay);
-                const today = dateMatchesDayKey(day, nowClock.dayKey);
+                const today = nowClock != null && dateMatchesDayKey(day, nowClock.dayKey);
                 return (
                   <button
                     key={dayKey(day)}
@@ -563,7 +566,7 @@ export function InterviewCalendarTimeline({
 
           <div className="flex">
             {/* Time axis — sticky on X; above slots, below day header */}
-            <div className="sticky left-0 z-[150] w-11 shrink-0 border-r border-border bg-background">
+            <div className="sticky left-0 z-150 w-11 shrink-0 border-r border-border bg-background">
               {hours.map((h) => (
                 <div
                   key={h}
@@ -581,7 +584,8 @@ export function InterviewCalendarTimeline({
                 style={{ minHeight: GRID_HEIGHT_PX }}
               >
                 {columnDays.map((day, colIdx) => {
-                  const isTodayCol = dateMatchesDayKey(day, nowClock.dayKey);
+                  const isTodayCol =
+                    nowClock != null && dateMatchesDayKey(day, nowClock.dayKey);
                   const showNowHere = isTodayCol && nowLine != null;
                   return (
                     <div

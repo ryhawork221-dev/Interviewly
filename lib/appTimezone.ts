@@ -113,7 +113,7 @@ export function appNowClock(): { dayKey: string; minutesFromMidnight: number } {
 
 /** Reference instant near noon on `dayKey` in Eastern (for date-fns addDays / formatting). */
 export function dayKeyToReferenceDate(dayKey: string): Date {
-  const m = dayKey.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const m = dayKey?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return new Date();
   const y = parseInt(m[1]!, 10);
   const mo = parseInt(m[2]!, 10);
