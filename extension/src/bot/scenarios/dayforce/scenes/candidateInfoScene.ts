@@ -1,4 +1,5 @@
 import { loadPageConfig, loadPageResume } from "../../../pageSession";
+import { WithheldError } from "../../../errors";
 import type { BotSceneHandler } from "../../base";
 import {
   attachCoverLetterFile,
@@ -10,6 +11,7 @@ import {
   isApplicationNextEnabled,
   isCandidateInfoPage,
   isCoverLetterRequired,
+  isReferencesRequired,
   missingRequiredCandidateFields,
   resumeIsSatisfied,
   resumeUploading,
@@ -32,6 +34,10 @@ export class DayforceCandidateInfoScene implements BotSceneHandler {
     if (!isCandidateInfoPage()) {
       console.log("[bot] candidate info make skipped — page not present");
       return;
+    }
+
+    if (isReferencesRequired()) {
+      throw new WithheldError("Dayforce application requires References");
     }
 
     if (!resumeIsSatisfied()) {
@@ -62,6 +68,10 @@ export class DayforceCandidateInfoScene implements BotSceneHandler {
     if (!isCandidateInfoPage()) {
       console.log("[bot] candidate info page not ready");
       return false;
+    }
+
+    if (isReferencesRequired()) {
+      throw new WithheldError("Dayforce application requires References");
     }
 
     if (!resumeIsSatisfied()) {
