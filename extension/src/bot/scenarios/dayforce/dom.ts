@@ -16,9 +16,11 @@ import {
   type DayforceFieldId,
   buildCandidateInfoValues,
   isCurrentRole,
+  isRemoteLikeCity,
   pickGenderOption,
   pickRaceOption,
   resolveStateOptionLabel,
+  resolveWorkHistoryLocation,
   toIsoDate,
 } from "./profileMap";
 
@@ -1811,12 +1813,16 @@ export function missingRequiredHistoryFields(): string[] {
 
 function fillHistoryText(
   el: HTMLInputElement | HTMLTextAreaElement | null,
-  value: string | undefined
+  value: string | undefined,
+  options?: { force?: boolean }
 ): boolean {
   if (!el || el.disabled) return false;
   if (!value?.trim()) return false;
-  if ((el.value ?? "").trim()) return false;
-  setNativeValue(el, value.trim());
+  const current = (el.value ?? "").trim();
+  const next = value.trim();
+  if (normalizeChoice(current) === normalizeChoice(next)) return false;
+  if (current && !options?.force && !isRemoteLikeCity(current)) return false;
+  setNativeValue(el, next);
   el.dispatchEvent(new Event("blur", { bubbles: true }));
   return (el.value ?? "").trim().length > 0;
 }
@@ -1860,16 +1866,6 @@ function historyLabeledControl(
     if (near) return near;
   }
   return null;
-}
-
-function parseLocationParts(location?: string): { city?: string; state?: string } {
-  const raw = (location ?? "").trim();
-  if (!raw) return {};
-  const parts = raw.split(",").map((p) => p.trim()).filter(Boolean);
-  if (parts.length === 0) return {};
-  if (parts.length === 1) return { city: parts[0] };
-  // "City, State" or "City, ST, Country"
-  return { city: parts[0], state: parts[1] };
 }
 
 function matchExperienceForForm(
@@ -1973,10 +1969,13 @@ async function fillWorkHistorySelectInForm(
       : region.querySelector<HTMLElement>('[test-id="state-province-selector"]');
   const select = wrapper?.querySelector<HTMLElement>(".ant-select") ?? null;
   if (!select || selectIsDisabled(select)) return false;
-  if (selectSelectedLabel(select)) return true;
+  const fallbacks = which === "country" ? ["United States"] : [];
+  // Only skip when already correct — Dayforce may prefill another job's state
+  // onto remote roles; fillAntSelect replaces mismatched selections.
+  if (labelMatchesAny(selectSelectedLabel(select), [wanted, ...fallbacks])) return true;
   return fillAntSelect(select, wanted, {
     search: wanted,
-    fallbacks: which === "country" ? ["United States"] : [],
+    fallbacks,
   });
 }
 
@@ -1988,10 +1987,12 @@ function clickHistoryUpdate(form: HTMLFormElement, testId: string): void {
 
 async function fillEditableWorkHistoryForm(
   form: HTMLFormElement,
-  exp: BotExperienceItem
+  exp: BotExperienceItem,
+  profile: BotProfileDetail
 ): Promise<boolean> {
   let changed = false;
-  const location = parseLocationParts(exp.location);
+  const location = resolveWorkHistoryLocation(exp.location, profile);
+  const forceLocation = location.fromProfile;
 
   changed =
     fillHistoryText(
@@ -2038,8 +2039,9 @@ async function fillEditableWorkHistoryForm(
   }
 
   changed =
-    fillHistoryText(historyInputByTestId(form, "work-history-city-text-input"), location.city) ||
-    changed;
+    fillHistoryText(historyInputByTestId(form, "work-history-city-text-input"), location.city, {
+      force: forceLocation,
+    }) || changed;
 
   // Division/Dept often mirrors company when empty.
   changed =
@@ -2105,7 +2107,8 @@ async function fillEditableEducationHistoryForm(
  * applicationResume, then click each record's Update.
  */
 export async function fillHistoryFromResume(
-  resume: BotApplicationResume | null | undefined
+  resume: BotApplicationResume | null | undefined,
+  profile: BotProfileDetail
 ): Promise<void> {
   if (!resume) return;
 
@@ -2119,7 +2122,7 @@ export async function fillHistoryFromResume(
   const usedExp = new Set<number>();
   for (const form of editableWorkHistoryForms()) {
     const exp = matchExperienceForForm(form, experiences, usedExp);
-    if (exp) await fillEditableWorkHistoryForm(form, exp);
+    if (exp) await fillEditableWorkHistoryForm(form, exp, profile);
   }
 
   const usedEdu = new Set<number>();
@@ -2221,7 +2224,7 @@ export async function fillCandidateInfoForm(
     );
   }
 
-  await fillHistoryFromResume(resume);
+  await fillHistoryFromResume(resume, profile);
   await fillWorkHoursAvailability();
 }
 

@@ -157,6 +157,49 @@ export function resolveStateOptionLabel(state?: string): string {
   return raw;
 }
 
+/** True when a work-history city is remote/WFH (not a real place). */
+export function isRemoteLikeCity(city?: string): boolean {
+  const raw = (city ?? "").trim();
+  if (!raw) return false;
+  return /^(remote|hybrid|wfh|work\s*from\s*home|n\/?a|none|worldwide|anywhere)$/i.test(raw);
+}
+
+/** Parse "City, ST" / "City, State, Country" resume location strings. */
+export function parseWorkHistoryLocationParts(location?: string): {
+  city?: string;
+  state?: string;
+} {
+  const raw = (location ?? "").trim();
+  if (!raw) return {};
+  const parts = raw.split(",").map((p) => p.trim()).filter(Boolean);
+  if (parts.length === 0) return {};
+  if (parts.length === 1) return { city: parts[0] };
+  return { city: parts[0], state: parts[1] };
+}
+
+/**
+ * Work-history city/state for Dayforce.
+ * When the experience has no real location (empty or remote-only), use the
+ * profile address — not another job's location that Dayforce may have copied.
+ */
+export function resolveWorkHistoryLocation(
+  expLocation: string | undefined,
+  profile: Pick<BotProfileDetail, "city" | "state">
+): { city?: string; state?: string; fromProfile: boolean } {
+  const parts = parseWorkHistoryLocationParts(expLocation);
+  const city = (parts.city ?? "").trim();
+  const state = (parts.state ?? "").trim();
+  const usable = Boolean(city && !isRemoteLikeCity(city));
+
+  if (usable) {
+    return { city, state: state || undefined, fromProfile: false };
+  }
+
+  const profileCity = profile.city?.trim() || undefined;
+  const profileState = profile.state?.trim() || undefined;
+  return { city: profileCity, state: profileState, fromProfile: true };
+}
+
 /** National phone digits (US +1). */
 export function formatPhoneNational(phone?: string): string {
   const digits = (phone ?? "").replace(/\D/g, "");
