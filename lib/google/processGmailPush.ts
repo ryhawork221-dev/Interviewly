@@ -93,60 +93,61 @@ export async function processGmailPushNotification(): Promise<ProcessPushResult>
         htmlBody: msg.htmlBody,
       };
 
-      if (msg.labelIds.some((id) => legacyAiLabelIds.has(id))) {
+      try {
+        if (msg.labelIds.some((id) => legacyAiLabelIds.has(id))) {
+          await markMessageProcessed(messageId, {
+            ...baseMeta,
+            labelName: "(existing)",
+          });
+          skipped += 1;
+          continue;
+        }
+
+        if (!messageMatchesClassifyFilters(msg, classifyFilters)) {
+          // No OpenAI, no Gmail label, no DB write.
+          skipped += 1;
+          continue;
+        }
+
+        const classification = await classifyEmailForLabel(
+          {
+            subject: msg.subject,
+            body: msg.textBody,
+          },
+          {
+            model: classifyFilters.model,
+            prompt: classifyFilters.prompt,
+          }
+        );
+
+        const { labelId, leaf } = await findOrCreateLabel(classification.label, {
+          to: msg.to,
+        });
+        await applyLabel(messageId, labelId);
         await markMessageProcessed(messageId, {
           ...baseMeta,
-          labelName: "(existing)",
+          labelName: leaf,
+          reason: classification.reason,
         });
-        skipped += 1;
-        continue;
-      }
-
-      if (!messageMatchesClassifyFilters(msg, classifyFilters)) {
-        // No OpenAI, no Gmail label, no DB write.
-        skipped += 1;
-        continue;
-      }
-
-      const classification = await classifyEmailForLabel(
-        {
-          subject: msg.subject,
-          body: msg.textBody,
-        },
-        {
-          model: classifyFilters.model,
-          prompt: classifyFilters.prompt,
+        processed += 1;
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e);
+        errors.push(`${messageId}: ${message}`);
+        console.warn("[gmail-ai] failed to label message", messageId, e);
+        try {
+          await markMessageProcessed(messageId, {
+            ...baseMeta,
+            labelName: "Classify Error",
+            reason: message,
+          });
+        } catch {
+          // ignore secondary write failures
         }
-      );
-
-      const { labelId, leaf } = await findOrCreateLabel(classification.label, {
-        to: msg.to,
-      });
-      await applyLabel(messageId, labelId);
-      await markMessageProcessed(messageId, {
-        ...baseMeta,
-        labelName: leaf,
-        reason: classification.reason,
-      });
-      processed += 1;
+      }
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       errors.push(`${messageId}: ${message}`);
-      console.warn("[gmail-ai] failed to label message", messageId, e);
-      try {
-        await markMessageProcessed(messageId, {
-          labelName: "Classify Error",
-          subject: "(processing failed)",
-          from: "",
-          to: "",
-          date: "",
-          snippet: message,
-          textBody: message,
-          htmlBody: `<pre>${message.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre>`,
-        });
-      } catch {
-        // ignore secondary write failures
-      }
+      console.warn("[gmail-ai] failed before classify", messageId, e);
     }
   }
 

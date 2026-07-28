@@ -562,29 +562,57 @@ export function sanitizeLabelLeaf(raw: string): string {
   return sanitizeLabelName(raw);
 }
 
+type GmailLabelListItem = { id?: string | null; name?: string | null };
+
+function findLabelByName(
+  labels: GmailLabelListItem[],
+  name: string
+): GmailLabelListItem | undefined {
+  const needle = name.toLowerCase();
+  return labels.find((l) => (l.name ?? "").toLowerCase() === needle);
+}
+
+/** Gmail returns 409 when create races or the name already exists. */
+function isLabelConflictError(e: unknown): boolean {
+  if (!e || typeof e !== "object") return false;
+  const err = e as { code?: number | string; status?: number; message?: string };
+  if (Number(err.code) === 409 || err.status === 409) return true;
+  return typeof err.message === "string" && /label name exists or conflicts/i.test(err.message);
+}
+
 async function ensureGmailLabel(
   gmail: GmailClient,
   name: string,
-  listed?: Array<{ id?: string | null; name?: string | null }>
+  listed?: GmailLabelListItem[]
 ): Promise<{ labelId: string; name: string }> {
   const labels =
     listed ??
     (await gmail.users.labels.list({ userId: "me" })).data.labels ??
     [];
-  const existing = labels.find((l) => (l.name ?? "").toLowerCase() === name.toLowerCase());
+  const existing = findLabelByName(labels, name);
   if (existing?.id) return { labelId: existing.id, name: existing.name ?? name };
 
-  const created = await gmail.users.labels.create({
-    userId: "me",
-    requestBody: {
-      name,
-      labelListVisibility: "labelShow",
-      messageListVisibility: "show",
-    },
-  });
-  const labelId = created.data.id;
-  if (!labelId) throw new Error(`Failed to create label ${name}`);
-  return { labelId, name };
+  try {
+    const created = await gmail.users.labels.create({
+      userId: "me",
+      requestBody: {
+        name,
+        labelListVisibility: "labelShow",
+        messageListVisibility: "show",
+      },
+    });
+    const labelId = created.data.id;
+    if (!labelId) throw new Error(`Failed to create label ${name}`);
+    return { labelId, name };
+  } catch (e) {
+    if (!isLabelConflictError(e)) throw e;
+    // Concurrent create or stale list — reuse the existing label.
+    const refreshed =
+      (await gmail.users.labels.list({ userId: "me" })).data.labels ?? [];
+    const found = findLabelByName(refreshed, name);
+    if (found?.id) return { labelId: found.id, name: found.name ?? name };
+    throw e;
+  }
 }
 
 /**
