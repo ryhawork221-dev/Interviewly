@@ -402,7 +402,22 @@ function openQuestionPrimaryName(block: Element): string | undefined {
 }
 
 function openQuestionRoot(block: Element): Element {
-  return block.querySelector("fieldset") ?? block.querySelector(":scope > div") ?? block;
+  const fieldset = block.querySelector("fieldset");
+  if (fieldset) return fieldset;
+
+  // Prefer a nested wrapper that hosts the control. Never use role=alert error
+  // containers — for plain text/number questions those are often the only
+  // `:scope > div`, which previously made fill/hasValue look at an empty root.
+  for (const child of Array.from(block.children)) {
+    if (!(child instanceof HTMLElement)) continue;
+    if (child.getAttribute("role") === "alert") continue;
+    if (child.tagName === "INPUT" || child.tagName === "LABEL" || child.tagName === "LEGEND") {
+      continue;
+    }
+    if (child.querySelector("fieldset, input, textarea, select")) return child;
+  }
+
+  return block;
 }
 
 function isVideoQuestionBlock(block: Element): boolean {
@@ -690,6 +705,23 @@ export function fillTextareaInContainer(container: Element, value: string): bool
   return textareaHasValue(container);
 }
 
+function sanitizeNumberInputValue(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (/^-?\d+(\.\d+)?$/.test(trimmed)) return trimmed;
+
+  // Phone-like answers (e.g. "+1 415 795 7779") into type=number: keep digits only.
+  const digitCount = (trimmed.match(/\d/g) ?? []).length;
+  const phoneLike =
+    /\+/.test(trimmed) ||
+    /\(\d/.test(trimmed) ||
+    (digitCount >= 7 && /\d[\d\s\-().]+\d/.test(trimmed));
+  if (phoneLike) return trimmed.replace(/\D/g, "");
+
+  // "5 years" / similar → first numeric token.
+  return trimmed.match(/-?\d+(?:\.\d+)?/)?.[0] ?? "";
+}
+
 export function fillTextInContainer(container: Element, value: string): boolean {
   if (!value.trim()) return false;
   if (textInputHasValue(container)) return true;
@@ -697,7 +729,10 @@ export function fillTextInContainer(container: Element, value: string): boolean 
   const el = container.querySelector<HTMLInputElement>(VISIBLE_TEXT_INPUT_SELECTOR);
   if (!el) return false;
 
-  setNativeValue(el, value.trim());
+  const nextValue = el.type === "number" ? sanitizeNumberInputValue(value) : value.trim();
+  if (!nextValue) return false;
+
+  setNativeValue(el, nextValue);
   return textInputHasValue(container);
 }
 
