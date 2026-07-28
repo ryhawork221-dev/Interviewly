@@ -13,7 +13,7 @@ export const SMARTRECRUITERS_PROFILE_FIELDS = {
   emailConfirm: "personal-info-email-confirm-input",
   city: "location-autocomplete",
   phone: "personal-info-phone",
-  resume: "apply-with-resume-container",
+  resume: "resume-upload",
   linkedin: "web-profiles-linkedin",
   facebook: "web-profiles-facebook",
   twitter: "web-profiles-twitter",
@@ -253,6 +253,8 @@ export function profileQuestionKind(
   const normalized = normalizeScreeningLabel(label);
   if (!normalized) return null;
 
+  // "gender pronouns" must not be treated as the EEO gender field (Male/Female).
+  if (/\bpronoun/.test(normalized)) return null;
   if (/\b(gender|sex)\b/.test(normalized)) return "gender";
   if (/hispanic or latino/.test(normalized)) return "hispanic";
   if (/\b(ethnic|race)\b/.test(normalized)) return "race";

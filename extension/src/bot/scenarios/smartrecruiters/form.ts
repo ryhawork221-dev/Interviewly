@@ -51,7 +51,9 @@ export function extractForm(options: { onlyInvalid?: boolean } = {}): BotFormFie
     });
   }
 
-  if (!onlyInvalid || (hasConsentSection() && !consentIsChecked())) {
+  // Only include consent when the real consent UI is present (bare <oc-consent>
+  // shells are common and must not block validation).
+  if (hasConsentSection() && (!onlyInvalid || !consentIsChecked())) {
     fields.push({
       id: SMARTRECRUITERS_CONSENT_FIELDS.consent,
       label: "Consent",

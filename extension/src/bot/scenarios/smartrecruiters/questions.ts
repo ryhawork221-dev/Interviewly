@@ -13,6 +13,7 @@ import {
   profileScreeningQuestionMatches,
   questionHasValue,
   questionMatchesAnswer,
+  questionTextMaxLength,
   sleep,
   type ScreeningQuestionDef,
 } from "./dom";
@@ -105,13 +106,20 @@ export function extractQuestions(options: {
       }
     }
 
+    const fieldType = questionFieldType(question);
+    const maxLength =
+      fieldType === "text" || fieldType === "textarea"
+        ? questionTextMaxLength(question.element, question.id)
+        : undefined;
+
     fields.push({
       id: question.id,
       label: question.label,
-      type: questionFieldType(question),
+      type: fieldType,
       required: question.required || source === "profile",
       source,
       options: question.options.length > 0 ? question.options : undefined,
+      ...(maxLength != null ? { maxLength } : {}),
     });
   }
 

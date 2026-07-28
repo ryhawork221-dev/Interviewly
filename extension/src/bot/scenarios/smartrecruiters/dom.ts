@@ -71,6 +71,36 @@ export function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value
   el.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
 }
 
+/** Fire events that pierce open shadow roots (Lit / Angular hosts). */
+function dispatchComposed(target: EventTarget, type: string): void {
+  target.dispatchEvent(new Event(type, { bubbles: true, composed: true }));
+}
+
+/**
+ * Walk out of shadow roots and sync custom-element host `value` so Angular
+ * reactive forms / Lit properties pick up a programmatic fill.
+ */
+function syncHostValue(from: Element, value: string, hostSelectors: string[]): void {
+  let el: Element | null = from;
+  while (el) {
+    if (hostSelectors.some((sel) => el!.matches(sel))) {
+      el.setAttribute("value", value);
+      try {
+        (el as HTMLElement & { value?: string }).value = value;
+      } catch {
+        // some hosts expose value as a non-writable property
+      }
+      dispatchComposed(el, "input");
+      dispatchComposed(el, "change");
+    }
+
+    const root = el.getRootNode();
+    el =
+      el.parentElement ??
+      (root instanceof ShadowRoot ? (root.host as Element) : null);
+  }
+}
+
 function normalizeChoice(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
 }
@@ -229,8 +259,12 @@ export function fillTextField(dataTest: string, value: string): boolean {
   const input = textInputInField(dataTest);
   if (!input) return false;
 
-  setNativeValue(input, value.trim());
-  input.dispatchEvent(new Event("blur", { bubbles: true }));
+  const trimmed = value.trim();
+  input.focus();
+  setNativeValue(input, trimmed);
+  dispatchComposed(input, "blur");
+  // oc-input / spl-input keep the Angular FormControl value on the host.
+  syncHostValue(input, trimmed, ["spl-input", "oc-input"]);
   return textFieldHasValue(dataTest);
 }
 
@@ -383,7 +417,20 @@ function autocompleteOptions(host: Element): HTMLElement[] {
   );
 }
 
+/** True for UUID / numeric / sentinel option values (not human labels). */
+function looksLikeOptionId(value: string): boolean {
+  const v = value.trim();
+  if (!v) return true;
+  if (v.startsWith("#")) return true;
+  if (/^\d+$/.test(v)) return true;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)) {
+    return true;
+  }
+  return false;
+}
+
 function optionText(option: Element): string {
+  // Prefer visible labels. Screening selects use UUID `value` attrs (e.g. LinkedIn).
   const truncate = option.querySelector("spl-truncate[title]");
   const title = truncate?.getAttribute("title")?.trim();
   if (title) return title;
@@ -391,7 +438,13 @@ function optionText(option: Element): string {
   const ariaLabel = option.getAttribute("aria-label")?.trim();
   if (ariaLabel) return ariaLabel;
 
-  return (option.textContent ?? "").replace(/\s+/g, " ").trim();
+  const text = (option.textContent ?? "").replace(/\s+/g, " ").trim();
+  if (text) return text;
+
+  const valueAttr = option.getAttribute("value")?.trim();
+  if (valueAttr && !looksLikeOptionId(valueAttr)) return valueAttr;
+
+  return valueAttr ?? "";
 }
 
 function selectMenuElement(host: Element): Element | null {
@@ -459,20 +512,26 @@ function findMatchingSelectOption(
 
 function clickSelectOption(option: HTMLElement): void {
   option.scrollIntoView({ block: "nearest" });
-  const roleOption = deepQuerySelector<HTMLElement>(option, '[role="option"]');
-  if (roleOption) {
-    roleOption.click();
-    return;
+  const target =
+    deepQuerySelector<HTMLElement>(option, '[role="option"]') ?? option;
+  for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"] as const) {
+    target.dispatchEvent(
+      new MouseEvent(type, { bubbles: true, cancelable: true, composed: true, view: window })
+    );
   }
-  option.click();
+}
+
+function resolveMultiselectHost(container: Element): Element | null {
+  if (container.matches("spl-multiselect-autocomplete")) return container;
+  return container.querySelector("spl-multiselect-autocomplete");
 }
 
 export function isMultiselectContainer(container: Element): boolean {
-  return container.querySelector("spl-multiselect-autocomplete") != null;
+  return resolveMultiselectHost(container) != null;
 }
 
 function multiselectSelectedLabels(container: Element): string[] {
-  const host = container.querySelector("spl-multiselect-autocomplete");
+  const host = resolveMultiselectHost(container);
   if (!host) return [];
 
   const labels: string[] = [];
@@ -562,6 +621,13 @@ function profileAutocompleteHostMatches(
   host: Element,
   kind: ProfileScreeningKind
 ): boolean {
+  const multiHost = resolveMultiselectHost(host);
+  if (multiHost) {
+    const labels = multiselectSelectedLabels(multiHost);
+    if (labels.length === 0) return false;
+    return labels.some((label) => profileOptionLabelMatchesKind(label, kind));
+  }
+
   if (!autocompleteHostHasValue(host)) return false;
 
   const label = autocompleteHostSelectedLabel(host);
@@ -669,8 +735,11 @@ function fillManualCity(city: string): boolean {
   const input = deepQuerySelector<HTMLInputElement>(host, "input.c-spl-input, input[type='text']");
   if (!input) return false;
 
-  setNativeValue(input, city.trim());
-  input.dispatchEvent(new Event("blur", { bubbles: true }));
+  const trimmed = city.trim();
+  input.focus();
+  setNativeValue(input, trimmed);
+  dispatchComposed(input, "blur");
+  syncHostValue(input, trimmed, ["spl-input", "oc-input", "spl-autocomplete"]);
   return manualLocationCityHasValue();
 }
 
@@ -763,9 +832,12 @@ export async function fillLocation(value: string, profile?: BotProfileDetail): P
   if (match) {
     match.click();
     await sleep(300);
+  } else {
+    // Keep typed query on hosts even if no suggestion matched.
+    syncHostValue(input, value.trim(), ["spl-input", "spl-autocomplete"]);
   }
 
-  input.dispatchEvent(new Event("blur", { bubbles: true }));
+  dispatchComposed(input, "blur");
   return locationHasValue();
 }
 
@@ -797,221 +869,85 @@ export function fillPhone(value: string): boolean {
   const input = phoneInput();
   if (!input) return false;
 
-  setNativeValue(input, value.trim());
-  input.dispatchEvent(new Event("blur", { bubbles: true }));
+  const trimmed = value.trim();
+  const digits = trimmed.replace(/\D/g, "");
+  input.focus();
+  setNativeValue(input, trimmed);
+  dispatchComposed(input, "blur");
+  syncHostValue(input, trimmed, ["spl-input"]);
+
+  const phoneRoot = phoneHost() ?? document.querySelector("oc-phone-number");
+  const phoneField = phoneRoot
+    ? deepQuerySelector(phoneRoot, "spl-phone-field")
+    : null;
+  if (phoneField) {
+    const existing = phoneField.getAttribute("value") ?? "";
+    let next = trimmed;
+    try {
+      const parsed =
+        existing.trim().startsWith("{") ? (JSON.parse(existing) as Record<string, unknown>) : null;
+      if (parsed && typeof parsed === "object") {
+        next = JSON.stringify({
+          ...parsed,
+          number: digits,
+          nationalNumber: digits,
+          phoneNumber: digits,
+        });
+      }
+    } catch {
+      // keep plain string
+    }
+    phoneField.setAttribute("value", next);
+    try {
+      (phoneField as HTMLElement & { value?: unknown }).value = next.startsWith("{")
+        ? JSON.parse(next)
+        : next;
+    } catch {
+      (phoneField as HTMLElement & { value?: string }).value = next;
+    }
+    dispatchComposed(phoneField, "input");
+    dispatchComposed(phoneField, "change");
+  }
+
   return phoneHasValue();
 }
 
 // --- resume upload ----------------------------------------------------------
+// Always use the form Resume section (`oc-resume-upload` / `resume-upload`),
+// never Easy Apply (`apply-with-resume-container`).
 
-const RESUME_PREFILL_TOAST_RE =
-  /prefilled\s+using\s+data\s+from\s+resume|application\s+has\s+been\s+prefilled/i;
-const RESUME_PREFILL_WAIT_MS = 12000;
-const RESUME_PREFILL_SETTLED_KEY = "botApply.smartrecruiters.resumePrefillSettled";
-
-/**
- * When experience/education aren't required, prefer the form Resume section
- * (`data-test="resume-upload"`) over Easy Apply (`apply-with-resume-container`).
- */
-function preferFormResumeUpload(): boolean {
-  return !isExperienceRequired() && !isEducationRequired();
+function resumeUploadSection(): Element | null {
+  return document.querySelector("oc-resume-upload");
 }
 
-function formResumeDropzone(): Element | null {
-  return (
-    document.querySelector('spl-dropzone[data-test="resume-upload"]') ??
-    document.querySelector('oc-resume spl-dropzone[data-test="resume-upload"]')
-  );
-}
-
-function easyApplyResumeDropzone(): Element | null {
-  return (
-    document.querySelector(
-      'oc-easy-apply oc-apply-with-resume spl-dropzone[data-test="apply-with-resume-container"]'
-    ) ??
-    document.querySelector('oc-easy-apply spl-dropzone[data-test="apply-with-resume-container"]') ??
-    document.querySelector("oc-easy-apply oc-apply-with-resume spl-dropzone")
-  );
-}
-
-/** Active resume dropzone — form section when exp/edu optional, else Easy Apply. */
 function resumeDropzone(): Element | null {
-  if (preferFormResumeUpload()) {
-    return formResumeDropzone() ?? easyApplyResumeDropzone();
-  }
-  return easyApplyResumeDropzone() ?? formResumeDropzone();
-}
-
-/** Easy Apply upload triggers form prefill; form Resume section does not. */
-export function resumeUploadTriggersPrefill(): boolean {
-  return resumeDropzone()?.getAttribute("data-test") === "apply-with-resume-container";
+  const section = resumeUploadSection();
+  if (!section) return null;
+  return (
+    section.querySelector('spl-dropzone[data-test="resume-upload"]') ??
+    section.querySelector("spl-dropzone")
+  );
 }
 
 function resumeDropzoneShadowRoot(): ShadowRoot | null {
   return resumeDropzone()?.shadowRoot ?? null;
 }
 
+function resumeDropzoneWrapper(): Element | null {
+  return resumeDropzoneShadowRoot()?.querySelector(".c-spl-dropzone-wrapper, .c-spl-dropzone") ?? null;
+}
+
 function resumeFileInput(): HTMLInputElement | null {
   const root = resumeDropzoneShadowRoot();
   if (!root) return null;
   return (
-    root.querySelector<HTMLInputElement>("#file-input") ??
-    root.querySelector<HTMLInputElement>("input[type='file']")
+    root.querySelector<HTMLInputElement>('input[type="file"]#file-input') ??
+    root.querySelector<HTMLInputElement>('input[type="file"]')
   );
 }
 
-function resumeDropzoneWrapper(): Element | null {
-  const root = resumeDropzoneShadowRoot();
-  if (!root) return null;
-  return root.querySelector(".c-spl-dropzone-wrapper, .c-spl-dropzone");
-}
-
-function resumeFilesAttr(): string {
-  return resumeDropzone()?.getAttribute("files") ?? "";
-}
-
-/** Toast shown after SmartRecruiters autofills the form from the uploaded resume. */
-export function resumePrefillToastVisible(): boolean {
-  for (const toast of document.querySelectorAll("spl-toast")) {
-    if (RESUME_PREFILL_TOAST_RE.test(toast.textContent ?? "")) return true;
-  }
-  return false;
-}
-
-export function resumePrefillSettled(): boolean {
-  try {
-    return window.sessionStorage.getItem(RESUME_PREFILL_SETTLED_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function markResumePrefillSettled(): void {
-  try {
-    window.sessionStorage.setItem(RESUME_PREFILL_SETTLED_KEY, "1");
-  } catch {
-    /* ignore */
-  }
-}
-
-/**
- * After resume upload completes, wait for the prefill toast (or timeout) so we
- * only manually fill fields that remain empty.
- * No-op when uploading to the form Resume section (no Easy Apply prefill).
- */
-export async function waitForResumePrefill(): Promise<boolean> {
-  if (resumePrefillSettled()) return true;
-  if (!resumeUploadTriggersPrefill()) {
-    markResumePrefillSettled();
-    return true;
-  }
-
-  const deadline = Date.now() + RESUME_PREFILL_WAIT_MS;
-  let completeAt: number | null = resumeUploadComplete() ? Date.now() : null;
-
-  while (Date.now() < deadline) {
-    if (completeAt == null && resumeUploadComplete()) completeAt = Date.now();
-
-    if (resumePrefillToastVisible()) {
-      // Give the form a moment to populate after the toast appears.
-      await sleep(800);
-      markResumePrefillSettled();
-      return true;
-    }
-
-    // Upload finished but toast never appeared — settle after a short grace period.
-    if (completeAt != null && Date.now() - completeAt >= 5000) {
-      markResumePrefillSettled();
-      return true;
-    }
-
-    await sleep(200);
-  }
-
-  if (completeAt != null || resumePrefillToastVisible()) {
-    markResumePrefillSettled();
-    return true;
-  }
-  return false;
-}
-
-function dispatchComposed(el: Element, type: string): void {
-  el.dispatchEvent(new Event(type, { bubbles: true, composed: true }));
-}
-
-function setNativeChecked(input: HTMLInputElement, checked: boolean): void {
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked")?.set;
-  if (setter) setter.call(input, checked);
-  else input.checked = checked;
-  dispatchComposed(input, "input");
-  dispatchComposed(input, "change");
-}
-
-function syncSplCheckboxHost(host: Element, checked: boolean): void {
-  host.setAttribute("value", checked ? "true" : "false");
-  if (checked) host.setAttribute("checked", "");
-  else host.removeAttribute("checked");
-  dispatchComposed(host, "input");
-  dispatchComposed(host, "change");
-}
-
-function splCheckboxHost(host: Element): Element {
-  if (host.matches("spl-checkbox")) return host;
-  const inner = host.querySelector("spl-checkbox");
-  return inner ?? host;
-}
-
-function clickSplCheckbox(host: Element): boolean {
-  const splHost = splCheckboxHost(host);
-  const input = deepQuerySelector<HTMLInputElement>(splHost, "input[type='checkbox']");
-  if (!input) return false;
-  if (input.checked) {
-    syncSplCheckboxHost(splHost, true);
-    return true;
-  }
-
-  // Drop host-only state from a prior attempt that did not check the input.
-  if (splHost.getAttribute("value") === "true") {
-    splHost.setAttribute("value", "false");
-    splHost.removeAttribute("checked");
-  }
-
-  const inputId = input.id?.trim();
-  const labelByFor = inputId
-    ? deepQuerySelector<HTMLElement>(splHost, `label[for="${CSS.escape(inputId)}"]`)
-    : null;
-  if (labelByFor) labelByFor.click();
-
-  if (!input.checked) {
-    const label = deepQuerySelector<HTMLElement>(splHost, "label.c-spl-form-field-label");
-    if (label) label.click();
-  }
-
-  if (!input.checked) {
-    const labelText = host.querySelector('[data-test="checkbox-label"]');
-    if (labelText instanceof HTMLElement) labelText.click();
-  }
-
-  if (!input.checked) {
-    const wrapper = deepQuerySelector<HTMLElement>(splHost, ".c-spl-checkbox-wrapper");
-    if (wrapper) wrapper.click();
-  }
-
-  if (!input.checked) {
-    input.click();
-  }
-
-  if (!input.checked) {
-    (splHost as HTMLElement).click();
-  }
-
-  if (!input.checked) {
-    setNativeChecked(input, true);
-    input.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
-  }
-
-  if (input.checked) syncSplCheckboxHost(splHost, true);
-  return input.checked;
+function resumeFilesAttr(): string | null {
+  return resumeDropzone()?.getAttribute("files") ?? null;
 }
 
 function setInputFiles(input: HTMLInputElement, files: FileList): void {
@@ -1232,53 +1168,169 @@ function autocompleteHasValue(host: Element): boolean {
   return (input?.value ?? "").trim().length > 0;
 }
 
-async function fillAutocompleteInHost(host: Element, dataTest: string, value: string): Promise<boolean> {
+/** True when typed text alone is not enough — Angular needs a list selection. */
+function autocompleteSelectionCommitted(host: Element): boolean {
+  if (!autocompleteHasValue(host)) return false;
+
+  const input = autocompleteInputIn(host);
+  if (input?.getAttribute("aria-invalid") === "true") return false;
+  if (input?.getAttribute("aria-expanded") === "true") return false;
+
+  const formField =
+    host.closest("spl-internal-form-field") ??
+    deepQuerySelector(host, "spl-internal-form-field") ??
+    host;
+  if (formField.hasAttribute("errorstate")) return false;
+  if (formField.classList.contains("c-spl-form-field--invalid")) return false;
+
+  const error = deepQuerySelector(
+    formField,
+    '.c-spl-form-field-error, [slot="error-msg"][role="alert"]'
+  );
+  if (error && (error.textContent ?? "").trim().length > 0) return false;
+
+  return true;
+}
+
+function waitAutocompleteOptions(host: Element): HTMLElement[] {
+  let options = selectMenuOptions(host);
+  if (options.length === 0) options = autocompleteOptions(host);
+  // Prefer selectable host nodes over nested role=option clones.
+  const selectOpts = options.filter((o) => o.tagName.toLowerCase() === "spl-select-option");
+  return selectOpts.length > 0 ? selectOpts : options;
+}
+
+async function selectAutocompleteOption(
+  host: Element,
+  input: HTMLInputElement,
+  value: string,
+  preferFirst: boolean
+): Promise<boolean> {
+  const deadline = Date.now() + 5000;
+  let options: HTMLElement[] = [];
+  while (Date.now() < deadline) {
+    await sleep(250);
+    options = waitAutocompleteOptions(host);
+    if (options.length > 0) break;
+  }
+
+  if (options.length === 0) {
+    const menu = await openAutocompleteMenu(host);
+    if (menu) {
+      await sleep(250);
+      options = waitAutocompleteOptions(host);
+    }
+  }
+
+  if (options.length === 0) return false;
+
+  const wanted = normalizeChoice(value);
+  const match = preferFirst
+    ? (options.find((o) => optionText(o).trim().length > 0) ?? options[0] ?? null)
+    : (findMatchingSelectOption(options, value) ??
+      options.find((o) => {
+        const text = normalizeChoice(optionText(o));
+        return text.includes(wanted) || wanted.includes(text);
+      }) ??
+      options.find((o) => optionText(o).trim().length > 0) ??
+      null);
+
+  if (!match) return false;
+
+  clickSelectOption(match);
+  await sleep(350);
+
+  if (autocompleteSelectionCommitted(host)) return true;
+
+  // Keyboard selection is more reliable for some spl-autocomplete hosts.
+  input.focus();
+  input.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, composed: true })
+  );
+  await sleep(100);
+  input.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Enter", bubbles: true, composed: true })
+  );
+  await sleep(350);
+  return autocompleteSelectionCommitted(host) || autocompleteHasValue(host);
+}
+
+async function fillAutocompleteInHost(
+  host: Element,
+  dataTest: string,
+  value: string,
+  opts: { requireOptionSelect?: boolean; preferFirstOption?: boolean } = {}
+): Promise<boolean> {
   if (!value.trim()) return false;
 
   const autocomplete = autocompleteHostIn(host, dataTest);
   if (!autocomplete) return false;
-  if (autocompleteHasValue(autocomplete)) return true;
+
+  const requireSelect = opts.requireOptionSelect === true;
+  const preferFirst = opts.preferFirstOption === true || requireSelect;
+
+  if (requireSelect ? autocompleteSelectionCommitted(autocomplete) : autocompleteHasValue(autocomplete)) {
+    return true;
+  }
 
   const input = autocompleteInputIn(autocomplete);
   if (!input) return false;
+
+  // Clear a previous typed-but-unselected value so suggestions re-query.
+  if (autocompleteHasValue(autocomplete) && !autocompleteSelectionCommitted(autocomplete)) {
+    setNativeValue(input, "");
+    dispatchComposed(input, "input");
+    await sleep(150);
+  }
 
   input.focus();
   setNativeValue(input, value.trim());
   dispatchComposed(input, "input");
 
-  const deadline = Date.now() + 4000;
-  let options: HTMLElement[] = [];
-  while (Date.now() < deadline) {
-    await sleep(250);
-    options = autocompleteOptions(autocomplete);
-    if (options.length > 0) break;
-  }
+  const selected = await selectAutocompleteOption(autocomplete, input, value.trim(), preferFirst);
+  dispatchComposed(input, "blur");
+  await sleep(200);
 
-  if (options.length === 0) {
-    const menu = await openAutocompleteMenu(autocomplete);
-    if (menu) {
-      await sleep(250);
-      options = autocompleteOptions(autocomplete);
+  if (requireSelect) {
+    const commitDeadline = Date.now() + 2000;
+    while (Date.now() < commitDeadline) {
+      if (autocompleteSelectionCommitted(autocomplete)) return true;
+      await sleep(150);
     }
+    // Selection click/key may leave value valid without clearing error attrs immediately.
+    return selected && autocompleteHasValue(autocomplete) && input.getAttribute("aria-expanded") !== "true";
   }
 
-  const wanted = normalizeChoice(value);
-  const match =
-    options.find((o) => normalizeChoice(optionText(o)) === wanted) ??
-    options.find((o) => {
-      const text = normalizeChoice(optionText(o));
-      return text.includes(wanted) || wanted.includes(text);
-    }) ??
-    options.find((o) => optionText(o).length > 0) ??
-    null;
-
-  if (match) {
-    match.click();
-    await sleep(300);
+  if (!selected && autocomplete.hasAttribute("allowcustomvalues")) {
+    input.focus();
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, composed: true })
+    );
+    await sleep(200);
+    dispatchComposed(input, "blur");
   }
 
-  input.dispatchEvent(new Event("blur", { bubbles: true }));
   return autocompleteHasValue(autocomplete);
+}
+
+function fillTextInHost(host: Element, dataTest: string, value: string): boolean {
+  if (!value.trim()) return false;
+
+  const wrapper =
+    host.querySelector(`[data-test="${CSS.escape(dataTest)}"]`) ??
+    host.querySelector(`oc-input[data-test="${CSS.escape(dataTest)}"]`);
+  if (!wrapper) return false;
+
+  const input = deepQuerySelector<HTMLInputElement>(wrapper, "input.c-spl-input, input");
+  if (!input) return false;
+  if ((input.value ?? "").trim()) return true;
+
+  const trimmed = value.trim();
+  input.focus();
+  setNativeValue(input, trimmed);
+  dispatchComposed(input, "blur");
+  syncHostValue(input, trimmed, ["spl-input", "oc-input", "spl-autocomplete"]);
+  return (input.value ?? "").trim().length > 0;
 }
 
 function fillTextareaInHost(host: Element, dataTest: string, value: string): boolean {
@@ -1293,9 +1345,35 @@ function fillTextareaInHost(host: Element, dataTest: string, value: string): boo
   if (!textarea) return false;
   if ((textarea.value ?? "").trim()) return true;
 
-  setNativeValue(textarea, value.trim());
-  textarea.dispatchEvent(new Event("blur", { bubbles: true }));
+  const trimmed = value.trim();
+  textarea.focus();
+  setNativeValue(textarea, trimmed);
+  dispatchComposed(textarea, "blur");
+  syncHostValue(textarea, trimmed, ["spl-textarea", "oc-textarea"]);
   return (textarea.value ?? "").trim().length > 0;
+}
+
+/** True when a field host inside an edit form is marked required. */
+function hostLooksRequired(host: Element | null): boolean {
+  if (!host) return false;
+  if (host.hasAttribute("required")) return true;
+
+  const custom =
+    host.matches("spl-input, spl-autocomplete, spl-textarea, spl-date-field, spl-phone-field")
+      ? host
+      : host.querySelector(
+          "spl-input, spl-autocomplete, spl-textarea, spl-date-field, spl-phone-field"
+        );
+  if (custom?.hasAttribute("required")) return true;
+
+  const input = deepQuerySelector<HTMLInputElement | HTMLTextAreaElement>(
+    host,
+    "input, textarea, select"
+  );
+  if (input?.getAttribute("aria-required") === "true") return true;
+  if (input instanceof HTMLInputElement && input.required) return true;
+
+  return hasRequiredAsterisk(host);
 }
 
 function fillDateInHost(host: Element, dataTest: string, isoDate: string): boolean {
@@ -1345,54 +1423,80 @@ export async function fillExperienceEntry(exp: {
   descriptionLines?: string[];
   current?: boolean;
 }): Promise<boolean> {
+  if (experienceSectionComplete()) return true;
+
   const form = await openExperienceForm();
   if (!form) return false;
 
+  const titleHost = form.querySelector('[data-test="job-title-autocomplete"]');
+  const companyHost = form.querySelector('[data-test="company-autocomplete"]');
+  const locationHost =
+    form.querySelector('[data-test="experience-form-location"]') ??
+    form.querySelector('[data-test="location-autocomplete"]');
+  const descriptionHost = form.querySelector('[data-test="experience-description"]');
+  const fromHost = form.querySelector('[data-test="experience-date-from"]');
+  const toHost = form.querySelector('[data-test="experience-date-to"]');
+  const currentHost =
+    form.querySelector('oc-checkbox[data-test="experience-current"]') ??
+    form.querySelector('[data-test="experience-current"]');
+
+  const anyRequired =
+    hostLooksRequired(titleHost) ||
+    hostLooksRequired(companyHost) ||
+    hostLooksRequired(locationHost) ||
+    hostLooksRequired(descriptionHost) ||
+    hostLooksRequired(fromHost) ||
+    hostLooksRequired(toHost) ||
+    hostLooksRequired(currentHost);
+
+  const fillAll = !anyRequired;
+  const need = (host: Element | null) => fillAll || hostLooksRequired(host);
+
   const title = exp.title?.trim();
-  if (title) {
-    const ok = await fillAutocompleteInHost(form, "job-title-autocomplete", title);
+  if (title && need(titleHost)) {
+    const ok = await fillAutocompleteInHost(form, 'job-title-autocomplete', title);
     if (!ok) return false;
   }
 
   const company = exp.company?.trim();
-  if (company) {
-    await fillAutocompleteInHost(form, "company-autocomplete", company);
+  if (company && need(companyHost)) {
+    await fillAutocompleteInHost(form, 'company-autocomplete', company);
   }
 
   const location = exp.location?.trim();
-  if (location) {
+  if (location && need(locationHost)) {
     const locationRoot =
       form.querySelector('[data-test="experience-form-location"]') ?? form;
-    await fillAutocompleteInHost(locationRoot, "location-autocomplete", location);
+    await fillAutocompleteInHost(locationRoot, 'location-autocomplete', location);
   }
 
-  const description = (exp.descriptionLines ?? []).join("\n").trim();
-  if (description) {
-    fillTextareaInHost(form, "experience-description", description);
+  const description = (exp.descriptionLines ?? []).join('\n').trim();
+  if (description && need(descriptionHost)) {
+    fillTextareaInHost(form, 'experience-description', description);
   }
 
   const startDate = exp.startDate?.trim();
-  if (startDate) {
-    const ok = fillDateInHost(form, "experience-date-from", startDate);
+  if (startDate && need(fromHost)) {
+    const ok = fillDateInHost(form, 'experience-date-from', startDate);
     if (!ok) return false;
   }
 
   const current = exp.current === true;
-  if (current) {
+  if (current && need(currentHost)) {
     await sleep(150);
-    const currentHost =
+    const checkbox =
       form.querySelector('oc-checkbox[data-test="experience-current"] spl-checkbox') ??
       form.querySelector('[data-test="experience-current"]');
-    if (currentHost && !clickSplCheckbox(currentHost)) return false;
+    if (checkbox && !clickSplCheckbox(checkbox)) return false;
   } else {
     const endDate = exp.endDate?.trim();
-    if (endDate) {
-      const ok = fillDateInHost(form, "experience-date-to", endDate);
+    if (endDate && need(toHost)) {
+      const ok = fillDateInHost(form, 'experience-date-to', endDate);
       if (!ok) return false;
     }
   }
 
-  if (!clickSectionSaveButton("experience-save")) return false;
+  if (!clickSectionSaveButton('experience-save')) return false;
 
   const deadline = Date.now() + 4000;
   while (Date.now() < deadline) {
@@ -1410,33 +1514,61 @@ export async function fillEducationEntry(edu: {
   startDate?: string;
   endDate?: string;
 }): Promise<boolean> {
+  if (educationSectionComplete()) return true;
+
   const form = await openEducationForm();
   if (!form) return false;
 
+  const institutionHost =
+    form.querySelector('[data-test="institution-autocomplete"]') ??
+    form.querySelector('[data-test="school-autocomplete"]');
+  const majorHost = form.querySelector('[data-test="education-major"]');
+  const degreeHost = form.querySelector('[data-test="education-degree"]');
+  const fromHost = form.querySelector('[data-test="education-date-from"]');
+  const toHost = form.querySelector('[data-test="education-date-to"]');
+
+  const anyRequired =
+    hostLooksRequired(institutionHost) ||
+    hostLooksRequired(majorHost) ||
+    hostLooksRequired(degreeHost) ||
+    hostLooksRequired(fromHost) ||
+    hostLooksRequired(toHost);
+
+  const fillAll = !anyRequired;
+  const need = (host: Element | null) => fillAll || hostLooksRequired(host);
+
   const school = edu.school?.trim();
-  if (school) {
-    const ok = await fillAutocompleteInHost(form, "school-autocomplete", school);
+  if (school && need(institutionHost)) {
+    const selectOpts = { requireOptionSelect: true, preferFirstOption: true };
+    const ok =
+      (await fillAutocompleteInHost(form, "institution-autocomplete", school, selectOpts)) ||
+      (await fillAutocompleteInHost(form, "school-autocomplete", school, selectOpts));
     if (!ok) return false;
   }
 
-  const major = edu.major?.trim() || edu.degree?.trim();
-  if (major) {
-    await fillAutocompleteInHost(form, "major-autocomplete", major);
+  const major = edu.major?.trim();
+  if (major && need(majorHost)) {
+    fillTextInHost(form, 'education-major', major);
+  }
+
+  const degree = edu.degree?.trim();
+  if (degree && need(degreeHost)) {
+    fillTextInHost(form, 'education-degree', degree);
   }
 
   const startDate = edu.startDate?.trim();
-  if (startDate) {
-    const ok = fillDateInHost(form, "education-date-from", startDate);
+  if (startDate && need(fromHost)) {
+    const ok = fillDateInHost(form, 'education-date-from', startDate);
     if (!ok) return false;
   }
 
   const endDate = edu.endDate?.trim();
-  if (endDate) {
-    const ok = fillDateInHost(form, "education-date-to", endDate);
+  if (endDate && need(toHost)) {
+    const ok = fillDateInHost(form, 'education-date-to', endDate);
     if (!ok) return false;
   }
 
-  if (!clickSectionSaveButton("education-save")) return false;
+  if (!clickSectionSaveButton('education-save')) return false;
 
   const deadline = Date.now() + 4000;
   while (Date.now() < deadline) {
@@ -1531,18 +1663,71 @@ function consentHost(): Element | null {
   );
 }
 
+function splCheckboxHost(host: Element): Element {
+  if (host.tagName.toLowerCase() === "spl-checkbox") return host;
+  return (
+    deepQuerySelector(host, "spl-checkbox") ??
+    host.querySelector("spl-checkbox") ??
+    host
+  );
+}
+
+function splCheckboxIsChecked(host: Element): boolean {
+  const splHost = splCheckboxHost(host);
+  if (splHost.getAttribute("value") === "true" || splHost.hasAttribute("checked")) return true;
+  if (splHost.shadowRoot?.querySelector(".c-spl-checkbox--checked")) return true;
+  const input = deepQuerySelector<HTMLInputElement>(splHost, "input[type='checkbox']");
+  return input?.checked === true;
+}
+
+function clickSplCheckbox(host: Element): boolean {
+  if (splCheckboxIsChecked(host)) return true;
+
+  const splHost = splCheckboxHost(host);
+  const label =
+    deepQuerySelector<HTMLElement>(splHost, "label.c-spl-form-field-label") ??
+    deepQuerySelector<HTMLElement>(host, '[data-test="checkbox-label"], [slot="label-content"]');
+  if (label) label.click();
+
+  if (!splCheckboxIsChecked(host)) {
+    const wrapper = deepQuerySelector<HTMLElement>(
+      splHost,
+      ".c-spl-checkbox, .c-spl-checkbox-wrapper, .c-spl-checkbox__input"
+    );
+    if (wrapper) wrapper.click();
+  }
+
+  if (!splCheckboxIsChecked(host)) {
+    (splHost as HTMLElement).click();
+  }
+
+  if (!splCheckboxIsChecked(host)) {
+    const input = deepQuerySelector<HTMLInputElement>(splHost, "input[type='checkbox']");
+    if (input) {
+      input.click();
+      input.checked = true;
+      input.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+      dispatchComposed(input, "change");
+    }
+  }
+
+  if (splCheckboxIsChecked(host)) {
+    splHost.setAttribute("value", "true");
+    splHost.setAttribute("checked", "");
+    dispatchComposed(splHost, "change");
+    return true;
+  }
+
+  return false;
+}
+
 export function consentIsChecked(): boolean {
   if (!hasConsentSection()) return true;
 
   const host = consentHost();
   if (!host) return false;
 
-  const splHost = splCheckboxHost(host);
-  if (splHost.getAttribute("value") === "true" || splHost.hasAttribute("checked")) return true;
-  if (splHost.shadowRoot?.querySelector(".c-spl-checkbox--checked")) return true;
-
-  const input = deepQuerySelector<HTMLInputElement>(splHost, "input[type='checkbox']");
-  return input?.checked === true;
+  return splCheckboxIsChecked(host);
 }
 
 export function checkConsent(): boolean {
@@ -2208,7 +2393,11 @@ export async function fillProfileScreeningQuestion(
   }
 
   const host = selectHostInContainer(container);
-  if (host?.matches("spl-autocomplete") || question.type === "select") {
+  if (
+    host?.matches("spl-autocomplete") ||
+    host?.matches("spl-multiselect-autocomplete") ||
+    question.type === "select"
+  ) {
     return fillProfileAutocompleteQuestion(container, kind);
   }
 
@@ -2251,7 +2440,12 @@ export function profileScreeningQuestionMatches(question: ScreeningQuestionDef):
   }
 
   const host = selectHostInContainer(container);
-  if (host && (host.matches("spl-autocomplete") || question.type === "select")) {
+  if (
+    host &&
+    (host.matches("spl-autocomplete") ||
+      host.matches("spl-multiselect-autocomplete") ||
+      question.type === "select")
+  ) {
     return profileAutocompleteHostMatches(host, kind);
   }
 
@@ -2292,6 +2486,45 @@ export async function fillEeoQuestion(
   return genderOk && ethnicityOk;
 }
 
+function textInputMaxLength(
+  input: HTMLInputElement | HTMLTextAreaElement | null
+): number | undefined {
+  if (!input) return undefined;
+  if (Number.isFinite(input.maxLength) && input.maxLength > 0) return input.maxLength;
+  const attr = input.getAttribute("maxlength");
+  if (attr) {
+    const n = parseInt(attr, 10);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return undefined;
+}
+
+/** Truncate to maxlength, preferring a word boundary when possible. */
+function clampToMaxLength(text: string, maxLength?: number): string {
+  const trimmed = text.trim();
+  if (maxLength == null || maxLength <= 0 || trimmed.length <= maxLength) return trimmed;
+  const slice = trimmed.slice(0, maxLength);
+  const lastSpace = slice.lastIndexOf(" ");
+  if (lastSpace > maxLength * 0.6) return slice.slice(0, lastSpace).trimEnd();
+  return slice;
+}
+
+export function questionTextMaxLength(
+  container: Element | null,
+  questionId?: string
+): number | undefined {
+  const root = container ?? document.body;
+  const input = textQuestionInput(root, questionId);
+  if (input) return textInputMaxLength(input);
+
+  const host = textQuestionHost(root, questionId);
+  if (!host) return undefined;
+  const attr = host.getAttribute("maxlength");
+  if (!attr) return undefined;
+  const n = parseInt(attr, 10);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
 function fillTextQuestion(
   container: Element | null,
   questionId: string,
@@ -2301,18 +2534,32 @@ function fillTextQuestion(
   if (!value.trim()) return false;
 
   const root = container ?? document.body;
-  if (textQuestionMatchesAnswer(root, value, questionId, questionType)) return true;
-
   const input = textQuestionInput(root, questionId);
   if (!input) return false;
 
+  const clamped = clampToMaxLength(value, textInputMaxLength(input));
+  if (!clamped) return false;
+
+  // Re-fill when prior GPT answer exceeded maxlength (aria-invalid / over limit).
+  const current = (input.value ?? "").trim();
+  const maxLen = textInputMaxLength(input);
+  const overLimit = maxLen != null && current.length > maxLen;
+  const invalid = input.getAttribute("aria-invalid") === "true";
+  if (
+    !overLimit &&
+    !invalid &&
+    textQuestionMatchesAnswer(root, clamped, questionId, questionType)
+  ) {
+    return true;
+  }
+
   input.focus();
-  setNativeValue(input, value.trim());
+  setNativeValue(input, clamped);
   dispatchComposed(input, "blur");
 
   const host = textQuestionHost(root, questionId);
   if (host) {
-    host.setAttribute("value", value.trim());
+    host.setAttribute("value", clamped);
     dispatchComposed(host, "change");
   }
 
@@ -2388,6 +2635,9 @@ export function textQuestionHasValue(
   const input = textQuestionInput(container, questionId);
   const value = (input?.value ?? "").trim();
   if (!value) return false;
+  if (input?.getAttribute("aria-invalid") === "true") return false;
+  const maxLen = textInputMaxLength(input);
+  if (maxLen != null && value.length > maxLen) return false;
   if (questionType === "currency" || input?.type === "number") {
     return !isEmptyNumberValue(value);
   }
@@ -2607,30 +2857,41 @@ export async function fillSelectQuestion(
   const input = selectInput(container);
   if (!host || !input) return false;
 
-  input.focus();
-  input.click();
-  setNativeValue(input, value.trim());
-  dispatchComposed(input, "input");
-  await sleep(300);
-
-  const deadline = Date.now() + 4000;
-  let match: HTMLElement | null = null;
-
-  while (Date.now() < deadline) {
-    const options = selectMenuOptions(host);
-    if (options.length > 0) {
-      match = findMatchingSelectOption(options, value, knownLabels);
-      if (match) break;
-    }
+  // Clear typed-but-unselected text so the full option list is available.
+  if ((input.value ?? "").trim() && !selectQuestionHasValue(container)) {
+    setNativeValue(input, "");
+    dispatchComposed(input, "input");
     await sleep(100);
   }
 
+  input.focus();
+  input.click();
+  let menu = await openAutocompleteMenu(host);
+  await sleep(200);
+
+  let options = selectMenuOptions(host);
+  let match = findMatchingSelectOption(options, value, knownLabels);
+
+  // Filter by typing when the open list has no match yet (or menu was empty).
   if (!match) {
-    const menu = await openAutocompleteMenu(host);
-    if (menu) {
-      await sleep(200);
-      match = findMatchingSelectOption(selectMenuOptions(host), value, knownLabels);
+    setNativeValue(input, value.trim());
+    dispatchComposed(input, "input");
+    if (!menu) menu = await openAutocompleteMenu(host);
+
+    const deadline = Date.now() + 4000;
+    while (Date.now() < deadline) {
+      await sleep(150);
+      options = selectMenuOptions(host);
+      match = findMatchingSelectOption(options, value, knownLabels);
+      if (match) break;
     }
+  }
+
+  if (!match) {
+    options = selectMenuOptions(host).filter((o) => !o.hasAttribute("disabled"));
+    match =
+      findMatchingSelectOption(options, value, knownLabels) ??
+      (options.length === 1 ? options[0]! : null);
   }
 
   if (!match) return false;
@@ -2644,7 +2905,7 @@ export async function fillSelectQuestion(
 
   clickSelectOption(match);
   await sleep(400);
-  input.dispatchEvent(new Event("blur", { bubbles: true }));
+  dispatchComposed(input, "blur");
 
   const okDeadline = Date.now() + 2000;
   while (Date.now() < okDeadline) {
@@ -2652,7 +2913,7 @@ export async function fillSelectQuestion(
     await sleep(100);
   }
 
-  return selectQuestionHasValue(container);
+  return selectQuestionMatchesAnswer(container, value, knownLabels);
 }
 
 function resolveQuestionContainer(question: ScreeningQuestionDef): Element | null {
@@ -2779,14 +3040,21 @@ function hasRequiredAsterisk(host: Element): boolean {
   return false;
 }
 
+function isResumeSectionRequired(): boolean {
+  const section =
+    resumeUploadSection() ??
+    document.querySelector('[data-test="resume-upload-container"]');
+  return sectionHasRequiredMark(section);
+}
+
 /** True when the field is present on the form and marked required in the DOM. */
 export function isFormFieldRequired(dataTest: string): boolean {
   const host = formFieldHost(dataTest);
   if (!host) return false;
 
-  // Easy Apply resume dropzone is often unmarked, but upload is required for prefill.
+  // Form Resume section uses section-required-mark, not a field-level required attr.
   if (dataTest === SMARTRECRUITERS_PROFILE_FIELDS.resume) {
-    return true;
+    return isResumeSectionRequired();
   }
 
   const customField =
