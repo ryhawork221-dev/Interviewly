@@ -14,8 +14,6 @@ function getOpenAI(): OpenAI {
 
 export interface EmailClassifyInput {
   subject: string;
-  from: string;
-  date?: string;
   body: string;
 }
 
@@ -45,8 +43,6 @@ export async function classifyEmailForLabel(
         role: "user",
         content: JSON.stringify({
           subject: input.subject,
-          from: input.from,
-          date: input.date ?? "",
           body: input.body,
         }),
       },

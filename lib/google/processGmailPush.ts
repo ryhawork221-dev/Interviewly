@@ -23,7 +23,8 @@ export interface ProcessPushResult {
   historyId: string | null;
 }
 
-async function listAiLabelIds(): Promise<Set<string>> {
+/** Legacy AI/* label ids from older builds that nested classifier labels. */
+async function listLegacyAiLabelIds(): Promise<Set<string>> {
   const client = await getAuthorizedClient();
   if (!client) return new Set();
   const gmail = google.gmail({ version: "v1", auth: client });
@@ -37,7 +38,7 @@ async function listAiLabelIds(): Promise<Set<string>> {
   );
 }
 
-/** Sync history since the stored cursor, classify new inbox mail, apply AI/ labels. */
+/** Sync history since the stored cursor, classify new inbox mail, apply labels. */
 export async function processGmailPushNotification(): Promise<ProcessPushResult> {
   const account = await loadStoredAccount();
   if (!account) {
@@ -62,7 +63,8 @@ export async function processGmailPushNotification(): Promise<ProcessPushResult>
 
   const classifyFilters = getWatchStatus(account).classifyFilters;
   const { messageIds, historyId } = await listHistoryMessageIds(startHistoryId);
-  const aiLabelIds = messageIds.length > 0 ? await listAiLabelIds() : new Set<string>();
+  const legacyAiLabelIds =
+    messageIds.length > 0 ? await listLegacyAiLabelIds() : new Set<string>();
   let processed = 0;
   let skipped = 0;
   const errors: string[] = [];
@@ -91,10 +93,10 @@ export async function processGmailPushNotification(): Promise<ProcessPushResult>
         htmlBody: msg.htmlBody,
       };
 
-      if (msg.labelIds.some((id) => aiLabelIds.has(id))) {
+      if (msg.labelIds.some((id) => legacyAiLabelIds.has(id))) {
         await markMessageProcessed(messageId, {
           ...baseMeta,
-          labelName: "AI/(existing)",
+          labelName: "(existing)",
         });
         skipped += 1;
         continue;
@@ -109,8 +111,6 @@ export async function processGmailPushNotification(): Promise<ProcessPushResult>
       const classification = await classifyEmailForLabel(
         {
           subject: msg.subject,
-          from: msg.from,
-          date: msg.date,
           body: msg.textBody,
         },
         {
@@ -119,12 +119,13 @@ export async function processGmailPushNotification(): Promise<ProcessPushResult>
         }
       );
 
-      const { labelId, name } = await findOrCreateLabel(classification.label);
+      const { labelId, leaf } = await findOrCreateLabel(classification.label, {
+        to: msg.to,
+      });
       await applyLabel(messageId, labelId);
-      aiLabelIds.add(labelId);
       await markMessageProcessed(messageId, {
         ...baseMeta,
-        labelName: name,
+        labelName: leaf,
         reason: classification.reason,
       });
       processed += 1;
@@ -134,7 +135,7 @@ export async function processGmailPushNotification(): Promise<ProcessPushResult>
       console.warn("[gmail-ai] failed to label message", messageId, e);
       try {
         await markMessageProcessed(messageId, {
-          labelName: "AI/Error",
+          labelName: "Classify Error",
           subject: "(processing failed)",
           from: "",
           to: "",

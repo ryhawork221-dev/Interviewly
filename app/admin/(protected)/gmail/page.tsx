@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  ChevronRight,
   Eye,
   EyeOff,
   Filter,
@@ -13,6 +14,7 @@ import {
   RefreshCw,
   ShieldAlert,
   Square,
+  Tags,
   X,
 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -224,7 +226,58 @@ function formatRelative(iso: string): string {
 }
 
 function displayLabel(name: string): string {
-  return name.replace(/^AI\//i, "");
+  const cleaned = name.replace(/^AI\//i, "").trim();
+  const slash = cleaned.lastIndexOf("/");
+  if (slash >= 0) return cleaned.slice(slash + 1).trim() || cleaned;
+  return cleaned;
+}
+
+/** Bare recipient address for tree grouping / filtering. */
+function recipientKey(to: string): string {
+  const trimmed = to.trim();
+  if (!trimmed) return "(unknown)";
+  const angle = trimmed.match(/<([^>]+)>/);
+  const candidate = (angle?.[1] ?? trimmed).trim();
+  const email = candidate.match(/[^\s<>",]+@[^\s<>",]+/);
+  return (email?.[0] ?? candidate).toLowerCase() || "(unknown)";
+}
+
+interface InboxFilter {
+  to: string | null;
+  label: string | null;
+}
+
+interface FilterTreeNode {
+  to: string;
+  count: number;
+  labels: { name: string; count: number }[];
+}
+
+function buildFilterTree(emails: InboxEmail[]): FilterTreeNode[] {
+  const byTo = new Map<string, Map<string, number>>();
+  for (const email of emails) {
+    const to = recipientKey(email.to);
+    const label = displayLabel(email.labelName) || "Uncategorized";
+    let labels = byTo.get(to);
+    if (!labels) {
+      labels = new Map();
+      byTo.set(to, labels);
+    }
+    labels.set(label, (labels.get(label) ?? 0) + 1);
+  }
+
+  return [...byTo.entries()]
+    .map(([to, labels]) => {
+      const labelEntries = [...labels.entries()]
+        .map(([name, count]) => ({ name, count }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      return {
+        to,
+        count: labelEntries.reduce((sum, l) => sum + l.count, 0),
+        labels: labelEntries,
+      };
+    })
+    .sort((a, b) => a.to.localeCompare(b.to));
 }
 
 function senderName(from: string): string {
@@ -261,7 +314,8 @@ function datetimeLocalToIso(local: string): string | null {
 function buildEmailSrcDoc(htmlBody: string): string {
   const body = htmlBody.trim() || "<p style='color:#888'>No content</p>";
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><base target="_blank" rel="noopener noreferrer"><style>
-    html,body{margin:0;padding:0;background:transparent;color:#111;font:14px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;}
+    html,body{margin:0;padding:0;background:#fff;color:#111;font:14px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;height:100%;}
+    body{padding:16px 20px;box-sizing:border-box;}
     img{max-width:100%;height:auto;}
     a{color:#1a73e8;}
     pre{white-space:pre-wrap;word-break:break-word;}
@@ -269,17 +323,14 @@ function buildEmailSrcDoc(htmlBody: string): string {
   </style></head><body>${body}</body></html>`;
 }
 
-function EmailHtmlFrame({ html, compact }: { html: string; compact?: boolean }) {
+function EmailHtmlFrame({ html }: { html: string }) {
   const srcDoc = useMemo(() => buildEmailSrcDoc(html), [html]);
   return (
     <iframe
       title="Email content"
       sandbox="allow-popups allow-popups-to-escape-sandbox allow-same-origin"
       srcDoc={srcDoc}
-      className={cn(
-        "w-full rounded-md border-0 bg-white",
-        compact ? "min-h-40 h-auto max-h-120" : "h-full min-h-96 flex-1"
-      )}
+      className="h-full min-h-0 w-full flex-1 border-0 bg-white"
     />
   );
 }
@@ -544,6 +595,8 @@ export default function AdminGmailPage() {
   const [emails, setEmails] = useState<InboxEmail[]>([]);
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [inboxFilter, setInboxFilter] = useState<InboxFilter>({ to: null, label: null });
+  const [expandedTos, setExpandedTos] = useState<Set<string>>(() => new Set());
   const [loading, setLoading] = useState(true);
   const [inboxLoading, setInboxLoading] = useState(false);
   const [error, setError] = useState<string | null>(flash.error);
@@ -581,7 +634,42 @@ export default function AdminGmailPage() {
   const tokenExpires = refreshToken?.expiresAt ? new Date(refreshToken.expiresAt) : null;
   const tokenRemainingMs = tokenExpires ? tokenExpires.getTime() - now.getTime() : null;
 
-  const threads = useMemo(() => groupEmailsIntoThreads(emails), [emails]);
+  const filterTree = useMemo(() => buildFilterTree(emails), [emails]);
+
+  const filteredEmails = useMemo(() => {
+    if (!inboxFilter.to && !inboxFilter.label) return emails;
+    return emails.filter((email) => {
+      const to = recipientKey(email.to);
+      if (inboxFilter.to && to !== inboxFilter.to) return false;
+      if (inboxFilter.label) {
+        const label = displayLabel(email.labelName) || "Uncategorized";
+        if (label !== inboxFilter.label) return false;
+      }
+      return true;
+    });
+  }, [emails, inboxFilter]);
+
+  const threads = useMemo(() => groupEmailsIntoThreads(filteredEmails), [filteredEmails]);
+
+  // Keep toEmail nodes expanded when first seen / when selected.
+  useEffect(() => {
+    if (filterTree.length === 0) return;
+    setExpandedTos((prev) => {
+      const next = new Set(prev);
+      let changed = false;
+      if (prev.size === 0) {
+        for (const node of filterTree) {
+          next.add(node.to);
+          changed = true;
+        }
+      }
+      if (inboxFilter.to && !next.has(inboxFilter.to)) {
+        next.add(inboxFilter.to);
+        changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [filterTree, inboxFilter.to]);
 
   const selectedThread = useMemo(() => {
     if (selectedThreadId) {
@@ -590,14 +678,6 @@ export default function AdminGmailPage() {
     }
     return threads[0] ?? null;
   }, [threads, selectedThreadId]);
-
-  const selected = useMemo(() => {
-    if (!selectedThread) return null;
-    return (
-      selectedThread.messages.find((e) => e.id === selectedId) ??
-      selectedThread.latest
-    );
-  }, [selectedThread, selectedId]);
 
   const newestProcessedAt = emails[0]?.processedAt;
   const dialogRuleCount = classifyFiltersRuleCount(dialogFilters);
@@ -665,15 +745,6 @@ export default function AdminGmailPage() {
       setSelectedId(targetId);
       const unreadIds = thread.messages.filter((m) => !m.read).map((m) => m.id);
       if (unreadIds.length > 0) void setMessagesRead(unreadIds, true);
-    },
-    [setMessagesRead]
-  );
-
-  const selectMessage = useCallback(
-    (msg: InboxEmail) => {
-      setSelectedThreadId(msg.threadId);
-      setSelectedId(msg.id);
-      if (!msg.read) void setMessagesRead([msg.id], true);
     },
     [setMessagesRead]
   );
@@ -1015,16 +1086,159 @@ export default function AdminGmailPage() {
           )}
 
           <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
-            <ResizablePanel defaultSize="35%" minSize="20%">
+            <ResizablePanel defaultSize="18%" minSize="12%" maxSize="30%">
+              <div className="flex h-full min-h-0 flex-col border-r border-border bg-muted/20">
+                <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
+                  <Tags className="size-3.5 text-muted-foreground" />
+                  <span className="text-xs font-medium">Filters</span>
+                </div>
+                <ScrollArea className="min-h-0 flex-1">
+                  <div className="p-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setInboxFilter({ to: null, label: null })}
+                      className={cn(
+                        "flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs transition-colors",
+                        !inboxFilter.to && !inboxFilter.label
+                          ? "bg-muted font-medium"
+                          : "hover:bg-muted/60 text-muted-foreground"
+                      )}
+                    >
+                      <span className="flex items-center gap-2 truncate">
+                        <Inbox className="size-3.5 shrink-0" />
+                        All mail
+                      </span>
+                      <span className="tabular-nums text-[10px] text-muted-foreground">
+                        {emails.length}
+                      </span>
+                    </button>
+
+                    {filterTree.length === 0 ? (
+                      <p className="px-2 py-4 text-[11px] text-muted-foreground">
+                        No recipients yet
+                      </p>
+                    ) : (
+                      <ul className="mt-1 space-y-0.5">
+                        {filterTree.map((node) => {
+                          const expanded = expandedTos.has(node.to);
+                          const toActive =
+                            inboxFilter.to === node.to && inboxFilter.label === null;
+                          return (
+                            <li key={node.to}>
+                              <div className="flex items-center gap-0.5">
+                                <button
+                                  type="button"
+                                  aria-label={expanded ? "Collapse" : "Expand"}
+                                  className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
+                                  onClick={() =>
+                                    setExpandedTos((prev) => {
+                                      const next = new Set(prev);
+                                      if (next.has(node.to)) next.delete(node.to);
+                                      else next.add(node.to);
+                                      return next;
+                                    })
+                                  }
+                                >
+                                  <ChevronRight
+                                    className={cn(
+                                      "size-3.5 transition-transform",
+                                      expanded && "rotate-90"
+                                    )}
+                                  />
+                                </button>
+                                <button
+                                  type="button"
+                                  title={node.to}
+                                  onClick={() =>
+                                    setInboxFilter({ to: node.to, label: null })
+                                  }
+                                  className={cn(
+                                    "flex min-w-0 flex-1 items-center justify-between rounded-md px-1.5 py-1.5 text-left text-xs transition-colors",
+                                    toActive
+                                      ? "bg-muted font-medium"
+                                      : "hover:bg-muted/60"
+                                  )}
+                                >
+                                  <span className="truncate">{node.to}</span>
+                                  <span className="ml-1 shrink-0 tabular-nums text-[10px] text-muted-foreground">
+                                    {node.count}
+                                  </span>
+                                </button>
+                              </div>
+                              {expanded && (
+                                <ul className="ml-3 border-l border-border/70 pl-1.5">
+                                  {node.labels.map((lab) => {
+                                    const labelActive =
+                                      inboxFilter.to === node.to &&
+                                      inboxFilter.label === lab.name;
+                                    return (
+                                      <li key={`${node.to}:${lab.name}`}>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setInboxFilter({
+                                              to: node.to,
+                                              label: lab.name,
+                                            })
+                                          }
+                                          className={cn(
+                                            "flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-[11px] transition-colors",
+                                            labelActive
+                                              ? "bg-muted font-medium"
+                                              : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                                          )}
+                                        >
+                                          <span className="truncate">{lab.name}</span>
+                                          <span className="ml-1 shrink-0 tabular-nums text-[10px]">
+                                            {lab.count}
+                                          </span>
+                                        </button>
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
+                </ScrollArea>
+              </div>
+            </ResizablePanel>
+
+            <ResizableHandle withHandle />
+
+            <ResizablePanel defaultSize="32%" minSize="18%">
               <div className="flex h-full min-h-0 flex-col">
+                {(inboxFilter.to || inboxFilter.label) && (
+                  <div className="flex items-center gap-2 border-b border-border px-3 py-2 text-[11px] text-muted-foreground">
+                    <span className="min-w-0 flex-1 truncate">
+                      {inboxFilter.to}
+                      {inboxFilter.label ? ` · ${inboxFilter.label}` : ""}
+                    </span>
+                    <button
+                      type="button"
+                      className="shrink-0 rounded-md p-0.5 hover:bg-muted hover:text-foreground"
+                      aria-label="Clear filter"
+                      onClick={() => setInboxFilter({ to: null, label: null })}
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  </div>
+                )}
                 <ScrollArea className="min-h-0 flex-1">
                   {threads.length === 0 ? (
                     <div className="flex flex-col items-center justify-center gap-2 px-6 py-16 text-center">
                       <Inbox className="size-8 text-muted-foreground/40" />
-                      <p className="text-sm font-medium">No webhook mail yet</p>
+                      <p className="text-sm font-medium">
+                        {emails.length === 0 ? "No webhook mail yet" : "No matching mail"}
+                      </p>
                       <p className="text-xs text-muted-foreground">
-                        New Inbox messages show up here after Pub/Sub hits the webhook and OpenAI
-                        classifies them.
+                        {emails.length === 0
+                          ? "New Inbox messages show up here after Pub/Sub hits the webhook and OpenAI classifies them."
+                          : "Try another recipient or label in the filter tree."}
                       </p>
                     </div>
                   ) : (
@@ -1118,11 +1332,11 @@ export default function AdminGmailPage() {
 
             <ResizableHandle withHandle />
 
-            <ResizablePanel defaultSize="65%" minSize="30%">
+            <ResizablePanel defaultSize="50%" minSize="30%">
               <div className="flex h-full min-h-0 flex-col bg-background">
                 {selectedThread ? (
                   <>
-                    <div className="border-b border-border px-5 py-4">
+                    <div className="px-5 pt-4 pb-2">
                       <div className="flex items-start justify-between gap-4">
                         <div className="min-w-0">
                           <h2 className="text-lg font-semibold leading-snug">
@@ -1134,12 +1348,12 @@ export default function AdminGmailPage() {
                             {selectedThread.unreadCount > 0
                               ? ` · ${selectedThread.unreadCount} unread`
                               : ""}
+                            {selectedThread.latest.labelName
+                              ? ` · ${displayLabel(selectedThread.latest.labelName)}`
+                              : ""}
                           </p>
                         </div>
                         <div className="flex shrink-0 flex-wrap items-center gap-2">
-                          <Badge variant="secondary">
-                            {displayLabel(selectedThread.latest.labelName)}
-                          </Badge>
                           {selectedThread.unreadCount > 0 ? (
                             <Button
                               type="button"
@@ -1175,104 +1389,80 @@ export default function AdminGmailPage() {
                       </div>
                     </div>
 
-                    <ScrollArea className="min-h-0 flex-1">
-                      <div className="space-y-3 p-3">
-                        {selectedThread.messages.map((msg) => {
-                          const active = selected?.id === msg.id;
-                          const isRead = msg.read;
-                          return (
-                            <article
-                              key={msg.id}
-                              id={`msg-${msg.id}`}
+                    <div
+                      className={cn(
+                        "flex min-h-0 flex-1 flex-col",
+                        selectedThread.messages.length === 1
+                          ? "overflow-hidden"
+                          : "overflow-y-auto"
+                      )}
+                    >
+                      {selectedThread.messages.map((msg, index) => {
+                        const isRead = msg.read;
+                        const only = selectedThread.messages.length === 1;
+                        const isLast = index === selectedThread.messages.length - 1;
+                        return (
+                          <article
+                            key={msg.id}
+                            id={`msg-${msg.id}`}
+                            className={cn(
+                              "flex min-h-0 flex-col",
+                              only || isLast ? "flex-1" : "shrink-0"
+                            )}
+                          >
+                            <div className="flex w-full shrink-0 items-start gap-3 px-5 py-3">
+                              <Avatar size="sm" className="mt-0.5">
+                                <AvatarFallback className="text-[10px]">
+                                  {senderInitials(msg.from)}
+                                </AvatarFallback>
+                              </Avatar>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <p
+                                      className={cn(
+                                        "truncate text-sm",
+                                        isRead ? "font-medium" : "font-semibold"
+                                      )}
+                                    >
+                                      {senderName(msg.from)}
+                                      {!isRead && (
+                                        <span className="ml-2 inline-block size-1.5 rounded-full bg-blue-500 align-middle" />
+                                      )}
+                                    </p>
+                                    <p className="truncate text-xs text-muted-foreground">
+                                      {msg.from}
+                                    </p>
+                                    {msg.to ? (
+                                      <p className="truncate text-[11px] text-muted-foreground">
+                                        To {msg.to}
+                                      </p>
+                                    ) : null}
+                                  </div>
+                                  <time className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                                    {msg.date || formatEdt(new Date(msg.processedAt))}
+                                  </time>
+                                </div>
+                                {msg.reason && (
+                                  <p className="mt-2 text-xs text-muted-foreground">
+                                    <span className="font-medium text-foreground">Why: </span>
+                                    {msg.reason}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                            <div
                               className={cn(
-                                "overflow-hidden rounded-lg border border-border bg-card transition-opacity",
-                                active && "ring-1 ring-foreground/20",
-                                isRead && "opacity-60"
+                                "flex min-h-0 flex-col bg-white",
+                                only || isLast ? "flex-1" : "h-80 shrink-0"
                               )}
                             >
-                              <div className="flex w-full items-start gap-3 px-4 py-3">
-                                <button
-                                  type="button"
-                                  className="flex min-w-0 flex-1 items-start gap-3 text-left hover:opacity-90"
-                                  onClick={() => selectMessage(msg)}
-                                >
-                                  <Avatar size="sm" className="mt-0.5">
-                                    <AvatarFallback className="text-[10px]">
-                                      {senderInitials(msg.from)}
-                                    </AvatarFallback>
-                                  </Avatar>
-                                  <div className="min-w-0 flex-1">
-                                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                                      <div className="min-w-0">
-                                        <p
-                                          className={cn(
-                                            "truncate text-sm",
-                                            isRead ? "font-medium" : "font-semibold"
-                                          )}
-                                        >
-                                          {senderName(msg.from)}
-                                          {!isRead && (
-                                            <span className="ml-2 inline-block size-1.5 rounded-full bg-blue-500 align-middle" />
-                                          )}
-                                        </p>
-                                        <p className="truncate text-xs text-muted-foreground">
-                                          {msg.from}
-                                        </p>
-                                        {msg.to ? (
-                                          <p className="truncate text-[11px] text-muted-foreground">
-                                            To {msg.to}
-                                          </p>
-                                        ) : null}
-                                      </div>
-                                      <time className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-                                        {msg.date || formatEdt(new Date(msg.processedAt))}
-                                      </time>
-                                    </div>
-                                    <div className="mt-1.5 flex flex-wrap gap-1">
-                                      <Badge variant="secondary" className="text-[10px]">
-                                        {displayLabel(msg.labelName)}
-                                      </Badge>
-                                    </div>
-                                    {msg.reason && (
-                                      <p className="mt-2 text-xs text-muted-foreground">
-                                        <span className="font-medium text-foreground">Why: </span>
-                                        {msg.reason}
-                                      </p>
-                                    )}
-                                  </div>
-                                </button>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="ghost"
-                                  className="shrink-0"
-                                  title={isRead ? "Mark unread" : "Mark read"}
-                                  onClick={() => void setMessagesRead([msg.id], !isRead)}
-                                >
-                                  {isRead ? (
-                                    <EyeOff className="size-3.5" />
-                                  ) : (
-                                    <Eye className="size-3.5" />
-                                  )}
-                                </Button>
-                              </div>
-                              <div
-                                className={cn(
-                                  "border-t border-border bg-white p-3",
-                                  isRead && "opacity-70"
-                                )}
-                              >
-                                <EmailHtmlFrame html={msg.htmlBody || msg.textBody} compact />
-                              </div>
-                              <p className="border-t border-border px-4 py-1.5 font-mono text-[10px] text-muted-foreground">
-                                {msg.id} · processed {formatRelative(msg.processedAt)}
-                                {isRead ? " · read" : " · unread"}
-                              </p>
-                            </article>
-                          );
-                        })}
-                      </div>
-                    </ScrollArea>
+                              <EmailHtmlFrame html={msg.htmlBody || msg.textBody} />
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
                   </>
                 ) : (
                   <div className="flex flex-1 flex-col items-center justify-center gap-2 text-muted-foreground">

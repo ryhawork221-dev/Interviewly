@@ -32,7 +32,7 @@ type GmailClient = ReturnType<typeof google.gmail>;
 /** Single monitored mailbox stored as a singleton doc. */
 const GMAIL_MONITOR_ID = "gmailMonitor";
 
-/** Parent label for OpenAI-assigned categories (nested as AI/Leaf). */
+/** Parent label used by older builds (nested as AI/Leaf). Kept for legacy reads. */
 export const AI_LABEL_PARENT = "AI";
 
 /** Modify scope required to apply labels (reconnect after upgrading from readonly). */
@@ -522,9 +522,20 @@ export async function stopWatch(): Promise<void> {
   await persistMonitorFields({}, ["watchExpiration"]);
 }
 
-/** Sanitize a dynamic leaf label name (no nested paths). */
-export function sanitizeLabelLeaf(raw: string): string {
+/** Extract a bare email address from a From/To header value. */
+export function extractEmailAddress(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const angle = trimmed.match(/<([^>]+)>/);
+  const candidate = (angle?.[1] ?? trimmed).trim();
+  const email = candidate.match(/[^\s<>",]+@[^\s<>",]+/);
+  return email?.[0]?.toLowerCase() ?? "";
+}
+
+/** Sanitize a dynamic Gmail leaf label name (no nested paths). */
+export function sanitizeLabelName(raw: string): string {
   const cleaned = raw
+    .replace(/^AI\//i, "")
     .replace(/[/\\]/g, " ")
     .replace(/[^\w\s.&+\-()]/g, " ")
     .replace(/\s+/g, " ")
@@ -534,44 +545,33 @@ export function sanitizeLabelLeaf(raw: string): string {
   return cleaned.replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-export function aiLabelPath(leaf: string): string {
-  return `${AI_LABEL_PARENT}/${sanitizeLabelLeaf(leaf)}`;
+/** Sanitize a recipient email for use as a Gmail parent label. */
+export function sanitizeLabelParent(raw: string): string {
+  const email = extractEmailAddress(raw) || raw.trim().toLowerCase();
+  const cleaned = email
+    .replace(/[/\\]/g, ".")
+    .replace(/[^\w.@+\-]/g, "")
+    .replace(/\.+/g, ".")
+    .replace(/^\.+|\.+$/g, "")
+    .slice(0, 64);
+  return cleaned;
 }
 
-/** Ensure the top-level `AI` Gmail label exists (nested labels use `AI/{leaf}` names). */
-async function ensureAiParentLabel(gmail: GmailClient): Promise<void> {
-  const listed = await gmail.users.labels.list({ userId: "me" });
-  const existing = (listed.data.labels ?? []).find(
-    (l) => (l.name ?? "").toLowerCase() === AI_LABEL_PARENT.toLowerCase()
-  );
-  if (existing?.id) return;
-
-  const created = await gmail.users.labels.create({
-    userId: "me",
-    requestBody: {
-      name: AI_LABEL_PARENT,
-      labelListVisibility: "labelShow",
-      messageListVisibility: "show",
-    },
-  });
-  if (!created.data.id) throw new Error("Failed to create AI parent label");
+/** @deprecated Use sanitizeLabelName */
+export function sanitizeLabelLeaf(raw: string): string {
+  return sanitizeLabelName(raw);
 }
 
-/** Find or create `AI/{leaf}` and return its label id. */
-export async function findOrCreateLabel(leafName: string): Promise<{
-  labelId: string;
-  name: string;
-}> {
-  const gmail = await getGmail();
-  if (!gmail) throw new Error("Gmail not connected");
-
-  await ensureAiParentLabel(gmail);
-  const name = aiLabelPath(leafName);
-
-  const listed = await gmail.users.labels.list({ userId: "me" });
-  const existing = (listed.data.labels ?? []).find(
-    (l) => (l.name ?? "").toLowerCase() === name.toLowerCase()
-  );
+async function ensureGmailLabel(
+  gmail: GmailClient,
+  name: string,
+  listed?: Array<{ id?: string | null; name?: string | null }>
+): Promise<{ labelId: string; name: string }> {
+  const labels =
+    listed ??
+    (await gmail.users.labels.list({ userId: "me" })).data.labels ??
+    [];
+  const existing = labels.find((l) => (l.name ?? "").toLowerCase() === name.toLowerCase());
   if (existing?.id) return { labelId: existing.id, name: existing.name ?? name };
 
   const created = await gmail.users.labels.create({
@@ -585,6 +585,38 @@ export async function findOrCreateLabel(leafName: string): Promise<{
   const labelId = created.data.id;
   if (!labelId) throw new Error(`Failed to create label ${name}`);
   return { labelId, name };
+}
+
+/**
+ * Find or create a Gmail label from the classifier name.
+ * When `to` is set, Gmail gets `<to email>/<label>`; `leaf` is always the category only.
+ */
+export async function findOrCreateLabel(
+  leafName: string,
+  options?: { to?: string }
+): Promise<{
+  labelId: string;
+  /** Full Gmail label path (may include `<to email>/`). */
+  name: string;
+  /** Category leaf only — use this for DB storage. */
+  leaf: string;
+}> {
+  const gmail = await getGmail();
+  if (!gmail) throw new Error("Gmail not connected");
+
+  const leaf = sanitizeLabelName(leafName);
+  const parent = options?.to ? sanitizeLabelParent(options.to) : "";
+  const name = parent ? `${parent}/${leaf}` : leaf;
+
+  let listed = (await gmail.users.labels.list({ userId: "me" })).data.labels ?? [];
+
+  if (parent) {
+    await ensureGmailLabel(gmail, parent, listed);
+    listed = (await gmail.users.labels.list({ userId: "me" })).data.labels ?? [];
+  }
+
+  const created = await ensureGmailLabel(gmail, name, listed);
+  return { ...created, leaf };
 }
 
 export async function applyLabel(messageId: string, labelId: string): Promise<void> {
@@ -639,7 +671,7 @@ export async function getMessageForClassify(
   };
 }
 
-/** True when the message already has any AI/* user label. */
+/** True when the message already has a legacy AI/* user label. */
 export async function messageHasAiLabel(messageId: string): Promise<boolean> {
   const msg = await getMessageForClassify(messageId, 0);
   if (!msg || msg.labelIds.length === 0) return false;
@@ -835,7 +867,7 @@ function mapInboxRow(row: ProcessedGmailMessage): InboxEmailItem {
 
 const INBOX_VISIBLE = {
   // Internal / legacy markers are not shown.
-  labelName: { $nin: ["AI/(filtered)", "AI/(existing)", ""] },
+  labelName: { $nin: ["AI/(filtered)", "AI/(existing)", "(existing)", ""] },
 };
 
 /** Inbox rows written by the Pub/Sub webhook (newest first), including full threads. */
