@@ -1481,19 +1481,29 @@ export async function fillExperienceEntry(exp: {
     if (!ok) return false;
   }
 
+  // Current roles must check "I currently work here" (clears To requirement).
+  // Also fall back when To is required but we have no end date to fill.
   const current = exp.current === true;
-  if (current && need(currentHost)) {
-    await sleep(150);
-    const checkbox =
-      form.querySelector('oc-checkbox[data-test="experience-current"] spl-checkbox') ??
-      form.querySelector('[data-test="experience-current"]');
-    if (checkbox && !clickSplCheckbox(checkbox)) return false;
-  } else {
-    const endDate = exp.endDate?.trim();
-    if (endDate && need(toHost)) {
-      const ok = fillDateInHost(form, 'experience-date-to', endDate);
-      if (!ok) return false;
+  const endDate = exp.endDate?.trim() ?? "";
+  const mustUseCurrentCheckbox = current || (!endDate && need(toHost));
+
+  if (mustUseCurrentCheckbox) {
+    // Date pickers can steal focus/clicks; blur before toggling the checkbox.
+    for (const input of deepQuerySelectorAll(form, "input.c-spl-date-picker-input")) {
+      if (input instanceof HTMLElement) input.blur();
     }
+    await sleep(150);
+    if (!(await checkExperienceCurrentCheckbox(form))) return false;
+
+    // Wait for Angular to clear the To* requirement after checking current.
+    const toClearDeadline = Date.now() + 2000;
+    while (Date.now() < toClearDeadline) {
+      if (currentHost && splCheckboxIsChecked(currentHost) && !hostLooksRequired(toHost)) break;
+      await sleep(100);
+    }
+  } else if (endDate && need(toHost)) {
+    const ok = fillDateInHost(form, 'experience-date-to', endDate);
+    if (!ok) return false;
   }
 
   if (!clickSectionSaveButton('experience-save')) return false;
@@ -1674,51 +1684,141 @@ function splCheckboxHost(host: Element): Element {
 
 function splCheckboxIsChecked(host: Element): boolean {
   const splHost = splCheckboxHost(host);
-  if (splHost.getAttribute("value") === "true" || splHost.hasAttribute("checked")) return true;
+  // Trust the Lit/Angular host value first — native input.checked can be forced
+  // without the form control updating (experience "I currently work here").
+  const value = splHost.getAttribute("value");
+  if (value === "true") return true;
+  if (value === "false") return false;
+  if (splHost.hasAttribute("checked")) return true;
   if (splHost.shadowRoot?.querySelector(".c-spl-checkbox--checked")) return true;
   const input = deepQuerySelector<HTMLInputElement>(splHost, "input[type='checkbox']");
   return input?.checked === true;
 }
 
+/** Immediate toggle signal (Lit `value` attr can lag one frame behind the input). */
+function splCheckboxInputChecked(host: Element): boolean {
+  const splHost = splCheckboxHost(host);
+  const input = deepQuerySelector<HTMLInputElement>(
+    splHost,
+    "input.c-spl-checkbox__input, input[type='checkbox']"
+  );
+  return input?.checked === true;
+}
+
+function syncSplCheckboxChecked(splHost: Element, checked: boolean): void {
+  const value = checked ? "true" : "false";
+  splHost.setAttribute("value", value);
+  if (checked) splHost.setAttribute("checked", "");
+  else splHost.removeAttribute("checked");
+  try {
+    const host = splHost as HTMLElement & { value?: string | boolean; checked?: boolean };
+    host.value = checked;
+    host.checked = checked;
+  } catch {
+    // some hosts expose value/checked as non-writable
+  }
+  dispatchComposed(splHost, "input");
+  dispatchComposed(splHost, "change");
+  splHost.dispatchEvent(
+    new CustomEvent("valueChange", { bubbles: true, composed: true, detail: checked })
+  );
+
+  const oc = splHost.closest("oc-checkbox");
+  if (oc && oc !== splHost) {
+    oc.setAttribute("value", value);
+    try {
+      (oc as HTMLElement & { value?: string | boolean }).value = checked;
+    } catch {
+      // ignore
+    }
+    dispatchComposed(oc, "input");
+    dispatchComposed(oc, "change");
+  }
+}
+
+/**
+ * Single-click toggle for spl-checkbox. Do not chain clicks — Lit's `value`
+ * attr lags, and a second click unchecks (broke experience current).
+ */
 function clickSplCheckbox(host: Element): boolean {
-  if (splCheckboxIsChecked(host)) return true;
+  if (splCheckboxIsChecked(host) || splCheckboxInputChecked(host)) {
+    syncSplCheckboxChecked(splCheckboxHost(host), true);
+    return true;
+  }
 
   const splHost = splCheckboxHost(host);
-  const label =
-    deepQuerySelector<HTMLElement>(splHost, "label.c-spl-form-field-label") ??
-    deepQuerySelector<HTMLElement>(host, '[data-test="checkbox-label"], [slot="label-content"]');
-  if (label) label.click();
+  const root = (host.closest("oc-checkbox") as Element | null) ?? host;
+  const lightLabel =
+    root.querySelector<HTMLElement>('[data-test="checkbox-label"]') ??
+    root.querySelector<HTMLElement>('[slot="label-content"]');
+  const input = deepQuerySelector<HTMLInputElement>(
+    splHost,
+    "input.c-spl-checkbox__input, input[type='checkbox']"
+  );
 
-  if (!splCheckboxIsChecked(host)) {
-    const wrapper = deepQuerySelector<HTMLElement>(
-      splHost,
-      ".c-spl-checkbox, .c-spl-checkbox-wrapper, .c-spl-checkbox__input"
-    );
-    if (wrapper) wrapper.click();
-  }
+  const target = lightLabel ?? input ?? (splHost as HTMLElement);
+  target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  target.click();
 
-  if (!splCheckboxIsChecked(host)) {
-    (splHost as HTMLElement).click();
-  }
-
-  if (!splCheckboxIsChecked(host)) {
-    const input = deepQuerySelector<HTMLInputElement>(splHost, "input[type='checkbox']");
-    if (input) {
-      input.click();
-      input.checked = true;
-      input.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
-      dispatchComposed(input, "change");
-    }
-  }
-
-  if (splCheckboxIsChecked(host)) {
-    splHost.setAttribute("value", "true");
-    splHost.setAttribute("checked", "");
-    dispatchComposed(splHost, "change");
+  if (splCheckboxInputChecked(host) || splCheckboxIsChecked(host)) {
+    syncSplCheckboxChecked(splHost, true);
     return true;
   }
 
   return false;
+}
+
+/** Experience "I currently work here" — Angular formControlName=current. */
+async function checkExperienceCurrentCheckbox(form: Element): Promise<boolean> {
+  const oc =
+    form.querySelector('oc-checkbox[data-test="experience-current"]') ??
+    form.querySelector('[data-test="experience-current"]');
+  if (!oc) return false;
+
+  if (splCheckboxIsChecked(oc)) return true;
+
+  const splHost = splCheckboxHost(oc);
+  const lightLabel =
+    oc.querySelector<HTMLElement>('[data-test="checkbox-label"]') ??
+    oc.querySelector<HTMLElement>('[slot="label-content"]');
+  const input = deepQuerySelector<HTMLInputElement>(
+    splHost,
+    "input.c-spl-checkbox__input, input[type='checkbox']"
+  );
+  const wrapper = deepQuerySelector<HTMLElement>(
+    splHost,
+    ".c-spl-checkbox-wrapper, .c-spl-checkbox"
+  );
+
+  // One strategy per attempt with a wait — chaining clicks toggles back off.
+  const strategies: Array<() => void> = [];
+  if (lightLabel) strategies.push(() => lightLabel.click());
+  if (input) strategies.push(() => input.click());
+  if (wrapper) strategies.push(() => wrapper.click());
+  strategies.push(() => (splHost as HTMLElement).click());
+  strategies.push(() => {
+    syncSplCheckboxChecked(splHost, true);
+    if (input) {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked")?.set;
+      setter?.call(input, true);
+      dispatchComposed(input, "input");
+      dispatchComposed(input, "change");
+    }
+  });
+
+  for (const run of strategies) {
+    if (splCheckboxIsChecked(oc)) return true;
+    run();
+    await sleep(200);
+    if (splCheckboxIsChecked(oc)) return true;
+    if (splCheckboxInputChecked(oc)) {
+      syncSplCheckboxChecked(splHost, true);
+      await sleep(100);
+      if (splCheckboxIsChecked(oc)) return true;
+    }
+  }
+
+  return splCheckboxIsChecked(oc);
 }
 
 export function consentIsChecked(): boolean {
