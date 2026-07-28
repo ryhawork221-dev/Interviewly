@@ -1,6 +1,13 @@
 // Dayforce HCM ATS (jobs.dayforcehcm.com) DOM helpers.
 
-import type { BotApplicationResume, BotEducationItem, BotExperienceItem, BotProfileDetail } from "../../types";
+import { findAnswerForField } from "../../answers";
+import type {
+  BotApplicationResume,
+  BotEducationItem,
+  BotExperienceItem,
+  BotFormField,
+  BotProfileDetail,
+} from "../../types";
 import {
   DAYFORCE_CANDIDATE_SOURCE_DETAILS,
   DAYFORCE_CANDIDATE_SOURCE_PREFERENCES,
@@ -1809,6 +1816,92 @@ export function missingRequiredHistoryFields(): string[] {
     }
   }
   return missing;
+}
+
+const REASON_FOR_LEAVING_TEST_ID = "work-history-reasonforleaving-textarea-input";
+
+function workHistoryReasonInput(
+  form: HTMLFormElement
+): HTMLTextAreaElement | HTMLInputElement | null {
+  return historyInputByTestId(form, REASON_FOR_LEAVING_TEST_ID);
+}
+
+function workHistoryReasonFieldId(form: HTMLFormElement, el: Element): string {
+  const id = (el as HTMLElement).id?.trim();
+  if (id) return id;
+  const formId = form.id?.trim();
+  return formId ? `${formId}_reasonForLeaving` : `reasonForLeaving-${formId || "unknown"}`;
+}
+
+function workHistoryReasonLabel(form: HTMLFormElement): string {
+  const company =
+    historyInputByTestId(form, "work-history-employername-text-input")?.value?.trim() ?? "";
+  const title =
+    historyInputByTestId(form, "work-history-positiontitle-text-input")?.value?.trim() ?? "";
+  const isCurrent =
+    (
+      historyInputByTestId(form, "work-history-currentjob-checkbox") as HTMLInputElement | null
+    )?.checked === true;
+
+  const role = [title, company].filter(Boolean).join(" at ");
+  if (isCurrent) {
+    return role
+      ? `Reason for leaving (${role}, current role)? If still employed, briefly explain interest in a new opportunity.`
+      : "Reason for leaving (current role)? If still employed, briefly explain interest in a new opportunity.";
+  }
+  return role ? `Reason for leaving (${role})?` : "Reason for leaving?";
+}
+
+/** Required empty Reason For Leaving fields on open work-history edit forms (ChatGPT). */
+export function extractWorkHistoryReasonFields(options: {
+  onlyInvalid?: boolean;
+} = {}): BotFormField[] {
+  const onlyInvalid = options.onlyInvalid !== false;
+  const fields: BotFormField[] = [];
+
+  for (const form of editableWorkHistoryForms()) {
+    const el = workHistoryReasonInput(form);
+    if (!el) continue;
+    if (!historyControlRequired(el)) continue;
+    if (onlyInvalid && !historyControlEmpty(el)) continue;
+
+    fields.push({
+      id: workHistoryReasonFieldId(form, el),
+      label: workHistoryReasonLabel(form),
+      type: "textarea",
+      required: true,
+      source: "question",
+    });
+  }
+
+  return fields;
+}
+
+/** Fill Reason For Leaving from ChatGPT answers and click each record's Update. */
+export async function fillWorkHistoryReasonFields(
+  answers: Record<string, string | string[]>
+): Promise<void> {
+  for (const form of editableWorkHistoryForms()) {
+    const el = workHistoryReasonInput(form);
+    if (!el || !historyControlRequired(el)) continue;
+    if (!historyControlEmpty(el)) continue;
+
+    const field: BotFormField = {
+      id: workHistoryReasonFieldId(form, el),
+      label: workHistoryReasonLabel(form),
+      type: "textarea",
+      required: true,
+      source: "question",
+    };
+    const raw = findAnswerForField(field, answers);
+    const value = Array.isArray(raw) ? raw[0] : raw;
+    if (!value?.trim()) continue;
+
+    if (fillHistoryText(el, String(value))) {
+      clickHistoryUpdate(form, "workHistory-update-button");
+      await sleep(400);
+    }
+  }
 }
 
 function fillHistoryText(

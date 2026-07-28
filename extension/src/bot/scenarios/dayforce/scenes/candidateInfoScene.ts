@@ -1,4 +1,6 @@
-import { loadPageConfig, loadPageResume } from "../../../pageSession";
+import { assertQuestionAnswers } from "../../../answers";
+import { requestAnswers } from "../../../contentRequests";
+import { loadPageAnswers, loadPageConfig, loadPageResume } from "../../../pageSession";
 import { WithheldError } from "../../../errors";
 import type { BotSceneHandler } from "../../base";
 import {
@@ -6,7 +8,9 @@ import {
   attachResumeFile,
   clickApplicationNext,
   coverLetterIsSatisfied,
+  extractWorkHistoryReasonFields,
   fillCandidateInfoForm,
+  fillWorkHistoryReasonFields,
   hasAdvancedPastCandidateInfo,
   isApplicationNextEnabled,
   isCandidateInfoPage,
@@ -59,6 +63,21 @@ export class DayforceCandidateInfoScene implements BotSceneHandler {
     }
 
     await fillCandidateInfoForm(config.profileDetail, config.applicationResume);
+
+    // Reason For Leaving is required on work-history rows but not in resume data — ask ChatGPT.
+    const reasonFields = extractWorkHistoryReasonFields({ onlyInvalid: true });
+    if (reasonFields.length === 0) return;
+
+    let answers = { ...loadPageAnswers() };
+    const unanswered = reasonFields.filter((field) => answers[field.id] == null);
+    if (unanswered.length > 0) {
+      if (!config.qaPath) throw new Error("Q&A path missing — form has questions to answer");
+      console.log("[bot] work-history reason-for-leaving fields", unanswered);
+      answers = await requestAnswers(config.applicationId, unanswered);
+      assertQuestionAnswers(unanswered, answers);
+    }
+
+    await fillWorkHistoryReasonFields(answers);
   }
 
   async validate(): Promise<boolean> {
