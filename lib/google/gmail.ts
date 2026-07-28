@@ -872,6 +872,17 @@ export async function setInboxMessagesRead(
   return result.modifiedCount;
 }
 
+/** Remove webhook-inbox rows (admin UI only; does not trash Gmail). */
+export async function deleteInboxMessages(messageIds: string[]): Promise<number> {
+  const ids = [...new Set(messageIds.map((id) => id.trim()).filter(Boolean))];
+  if (ids.length === 0) return 0;
+  const db = await getDb();
+  const result = await db
+    .collection<ProcessedGmailMessage>(collections.gmailProcessedMessages)
+    .deleteMany({ _id: { $in: ids } });
+  return result.deletedCount;
+}
+
 function mapInboxRow(row: ProcessedGmailMessage): InboxEmailItem {
   return {
     id: row._id,

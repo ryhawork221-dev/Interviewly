@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ChevronDown,
   ChevronRight,
   Eye,
   EyeOff,
@@ -15,6 +16,7 @@ import {
   ShieldAlert,
   Square,
   Tags,
+  Trash2,
   X,
 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -38,6 +40,7 @@ import {
 } from "@/components/ui/resizable";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -177,6 +180,62 @@ function groupEmailsIntoThreads(emails: InboxEmail[]): InboxThread[] {
   );
 }
 
+function InboxListSkeleton({ rows = 8 }: { rows?: number }) {
+  return (
+    <ul className="pointer-events-none" aria-hidden>
+      {Array.from({ length: rows }, (_, i) => (
+        <li key={i} className="flex gap-3 border-b border-border/70 px-3 py-3">
+          <Skeleton className="mt-0.5 size-8 shrink-0 rounded-full" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="flex justify-between gap-2">
+              <Skeleton className="h-3.5 w-28" />
+              <Skeleton className="h-3 w-10" />
+            </div>
+            <Skeleton className="h-3.5 w-3/4" />
+            <Skeleton className="h-3 w-full" />
+            <Skeleton className="h-4 w-16 rounded-full" />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function InboxPaneSkeleton() {
+  return (
+    <div className="flex min-h-0 flex-1 overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+      <div className="flex w-[18%] min-w-35 flex-col border-r border-border bg-muted/20">
+        <div className="border-b border-border px-3 py-2.5">
+          <Skeleton className="h-3.5 w-16" />
+        </div>
+        <div className="space-y-2 p-3">
+          <Skeleton className="h-7 w-full" />
+          <Skeleton className="h-7 w-full" />
+          <Skeleton className="h-7 w-4/5" />
+        </div>
+      </div>
+      <div className="flex w-[32%] min-w-0 flex-col border-r border-border">
+        <div className="border-b border-border px-3 py-2.5">
+          <Skeleton className="h-3.5 w-24" />
+        </div>
+        <InboxListSkeleton />
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-3 p-5">
+        <Skeleton className="h-6 w-2/3" />
+        <Skeleton className="h-3 w-40" />
+        <div className="mt-4 flex gap-3">
+          <Skeleton className="size-8 shrink-0 rounded-full" />
+          <div className="flex-1 space-y-2">
+            <Skeleton className="h-4 w-36" />
+            <Skeleton className="h-3 w-48" />
+          </div>
+        </div>
+        <Skeleton className="mt-2 h-48 w-full" />
+      </div>
+    </div>
+  );
+}
+
 function stripReplyPrefix(subject: string): string {
   return subject.replace(/^(re|fw|fwd)\s*:\s*/i, "").trim() || subject;
 }
@@ -311,10 +370,11 @@ function datetimeLocalToIso(local: string): string | null {
   return new Date(t).toISOString();
 }
 
-function buildEmailSrcDoc(htmlBody: string): string {
+function buildEmailSrcDoc(htmlBody: string, opts?: { autoHeight?: boolean }): string {
   const body = htmlBody.trim() || "<p style='color:#888'>No content</p>";
+  const rootHeight = opts?.autoHeight ? "auto" : "100%";
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><base target="_blank" rel="noopener noreferrer"><style>
-    html,body{margin:0;padding:0;background:#fff;color:#111;font:14px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;height:100%;}
+    html,body{margin:0;padding:0;background:#fff;color:#111;font:14px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;height:${rootHeight};}
     body{padding:16px 20px;box-sizing:border-box;}
     img{max-width:100%;height:auto;}
     a{color:#1a73e8;}
@@ -323,14 +383,73 @@ function buildEmailSrcDoc(htmlBody: string): string {
   </style></head><body>${body}</body></html>`;
 }
 
-function EmailHtmlFrame({ html }: { html: string }) {
-  const srcDoc = useMemo(() => buildEmailSrcDoc(html), [html]);
+function EmailHtmlFrame({
+  html,
+  autoHeight = false,
+}: {
+  html: string;
+  autoHeight?: boolean;
+}) {
+  const srcDoc = useMemo(
+    () => buildEmailSrcDoc(html, { autoHeight }),
+    [html, autoHeight]
+  );
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const [height, setHeight] = useState(160);
+
+  const syncHeight = useCallback(() => {
+    if (!autoHeight) return;
+    const iframe = iframeRef.current;
+    if (!iframe) return;
+    try {
+      const doc = iframe.contentDocument;
+      const next = Math.max(
+        doc?.body?.scrollHeight ?? 0,
+        doc?.documentElement?.scrollHeight ?? 0,
+        80
+      );
+      setHeight(next);
+    } catch {
+      // sandbox / cross-origin — keep previous height
+    }
+  }, [autoHeight]);
+
+  useEffect(() => {
+    if (!autoHeight) return;
+    const iframe = iframeRef.current;
+    if (!iframe) return;
+    const ro =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => syncHeight())
+        : null;
+    const onLoad = () => {
+      syncHeight();
+      try {
+        const body = iframe.contentDocument?.body;
+        if (body && ro) ro.observe(body);
+      } catch {
+        // ignore
+      }
+    };
+    iframe.addEventListener("load", onLoad);
+    syncHeight();
+    return () => {
+      iframe.removeEventListener("load", onLoad);
+      ro?.disconnect();
+    };
+  }, [autoHeight, srcDoc, syncHeight]);
+
   return (
     <iframe
+      ref={iframeRef}
       title="Email content"
       sandbox="allow-popups allow-popups-to-escape-sandbox allow-same-origin"
       srcDoc={srcDoc}
-      className="h-full min-h-0 w-full flex-1 border-0 bg-white"
+      style={autoHeight ? { height } : undefined}
+      className={cn(
+        "w-full border-0 bg-white",
+        autoHeight ? "block" : "h-full min-h-0 flex-1"
+      )}
     />
   );
 }
@@ -595,10 +714,14 @@ export default function AdminGmailPage() {
   const [emails, setEmails] = useState<InboxEmail[]>([]);
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [expandedMessageIds, setExpandedMessageIds] = useState<Set<string>>(
+    () => new Set()
+  );
   const [inboxFilter, setInboxFilter] = useState<InboxFilter>({ to: null, label: null });
   const [expandedTos, setExpandedTos] = useState<Set<string>>(() => new Set());
   const [loading, setLoading] = useState(true);
   const [inboxLoading, setInboxLoading] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(flash.error);
   const [disconnecting, setDisconnecting] = useState(false);
   const [startingWatch, setStartingWatch] = useState(false);
@@ -678,6 +801,24 @@ export default function AdminGmailPage() {
     }
     return threads[0] ?? null;
   }, [threads, selectedThreadId]);
+
+  // Multi-message threads: expand latest by default when switching threads.
+  useEffect(() => {
+    if (!selectedThread) {
+      setExpandedMessageIds(new Set());
+      return;
+    }
+    setExpandedMessageIds(new Set([selectedThread.latest.id]));
+  }, [selectedThread?.threadId]);
+
+  const toggleMessageExpanded = useCallback((messageId: string) => {
+    setExpandedMessageIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(messageId)) next.delete(messageId);
+      else next.add(messageId);
+      return next;
+    });
+  }, []);
 
   const newestProcessedAt = emails[0]?.processedAt;
   const dialogRuleCount = classifyFiltersRuleCount(dialogFilters);
@@ -804,6 +945,39 @@ export default function AdminGmailPage() {
     }
   }, []);
 
+  const deleteMessages = useCallback(
+    async (messageIds: string[], label: string) => {
+      const ids = [...new Set(messageIds.filter(Boolean))];
+      if (ids.length === 0) return;
+      const noun = ids.length === 1 ? "this email" : `these ${ids.length} emails`;
+      if (!confirm(`Delete ${noun} from the webhook inbox?${label ? `\n\n${label}` : ""}`)) {
+        return;
+      }
+      setDeleting(true);
+      const idSet = new Set(ids);
+      setEmails((prev) => prev.filter((e) => !idSet.has(e.id)));
+      setSelectedId((prev) => (prev && idSet.has(prev) ? null : prev));
+      try {
+        const res = await fetch("/api/admin/gmail/inbox/delete", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ messageIds: ids }),
+        });
+        const data = (await res.json()) as { ok?: boolean; error?: string };
+        if (!res.ok || data.error) {
+          setError(data.error || "Failed to delete email.");
+          await loadInbox({ silent: true });
+        }
+      } catch {
+        setError("Failed to delete email.");
+        await loadInbox({ silent: true });
+      } finally {
+        setDeleting(false);
+      }
+    },
+    [loadInbox]
+  );
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -925,7 +1099,7 @@ export default function AdminGmailPage() {
   const dialogBusy = startingWatch || savingFilters;
 
   return (
-    <div className="mx-auto flex h-[calc(100vh-3.5rem)] max-w-7xl flex-col px-3 py-4 sm:px-4 lg:px-6">
+    <div className="mx-auto flex h-[calc(100vh-3.5rem)] max-w-400 flex-col px-3 py-4 sm:px-4 lg:px-6">
       {(flash.connected || error) && (
         <div className="mb-3 space-y-2">
           {flash.connected && (
@@ -944,9 +1118,7 @@ export default function AdminGmailPage() {
       )}
 
       {loading ? (
-        <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-border text-sm text-muted-foreground">
-          Loading…
-        </div>
+        <InboxPaneSkeleton />
       ) : !connected ? (
         <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/20 px-6 text-center">
           <div className="mb-4 flex size-14 items-center justify-center rounded-full bg-background shadow-sm ring-1 ring-border">
@@ -1229,7 +1401,9 @@ export default function AdminGmailPage() {
                   </div>
                 )}
                 <ScrollArea className="min-h-0 flex-1">
-                  {threads.length === 0 ? (
+                  {inboxLoading && emails.length === 0 ? (
+                    <InboxListSkeleton />
+                  ) : threads.length === 0 ? (
                     <div className="flex flex-col items-center justify-center gap-2 px-6 py-16 text-center">
                       <Inbox className="size-8 text-muted-foreground/40" />
                       <p className="text-sm font-medium">
@@ -1336,7 +1510,7 @@ export default function AdminGmailPage() {
               <div className="flex h-full min-h-0 flex-col bg-background">
                 {selectedThread ? (
                   <>
-                    <div className="px-5 pt-4 pb-2">
+                    <div className="shrink-0 border-b border-border px-5 pt-4 pb-3">
                       <div className="flex items-start justify-between gap-4">
                         <div className="min-w-0">
                           <h2 className="text-lg font-semibold leading-snug">
@@ -1385,40 +1559,77 @@ export default function AdminGmailPage() {
                               Mark unread
                             </Button>
                           )}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={deleting}
+                            onClick={() =>
+                              void deleteMessages(
+                                selectedThread.messages.map((m) => m.id),
+                                stripReplyPrefix(selectedThread.latest.subject)
+                              )
+                            }
+                          >
+                            <Trash2 className="size-3.5" />
+                            Delete
+                          </Button>
                         </div>
                       </div>
                     </div>
 
-                    <div
-                      className={cn(
-                        "flex min-h-0 flex-1 flex-col",
-                        selectedThread.messages.length === 1
-                          ? "overflow-hidden"
-                          : "overflow-y-auto"
-                      )}
-                    >
-                      {selectedThread.messages.map((msg, index) => {
+                    <div className="min-h-0 flex-1 overflow-y-auto">
+                      {selectedThread.messages.map((msg) => {
                         const isRead = msg.read;
                         const only = selectedThread.messages.length === 1;
-                        const isLast = index === selectedThread.messages.length - 1;
+                        const expanded = only || expandedMessageIds.has(msg.id);
                         return (
                           <article
                             key={msg.id}
                             id={`msg-${msg.id}`}
                             className={cn(
-                              "flex min-h-0 flex-col",
-                              only || isLast ? "flex-1" : "shrink-0"
+                              "border-b border-border last:border-b-0",
+                              isRead && !expanded && "opacity-70"
                             )}
                           >
-                            <div className="flex w-full shrink-0 items-start gap-3 px-5 py-3">
-                              <Avatar size="sm" className="mt-0.5">
-                                <AvatarFallback className="text-[10px]">
-                                  {senderInitials(msg.from)}
-                                </AvatarFallback>
-                              </Avatar>
+                            <div className="flex w-full items-start gap-2 px-4 py-3 sm:px-5">
+                              {!only && (
+                                <button
+                                  type="button"
+                                  className="mt-1 shrink-0 rounded-md p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                                  aria-expanded={expanded}
+                                  aria-label={expanded ? "Collapse message" : "Expand message"}
+                                  onClick={() => toggleMessageExpanded(msg.id)}
+                                >
+                                  {expanded ? (
+                                    <ChevronDown className="size-4" />
+                                  ) : (
+                                    <ChevronRight className="size-4" />
+                                  )}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="mt-0.5 shrink-0"
+                                onClick={() =>
+                                  only ? undefined : toggleMessageExpanded(msg.id)
+                                }
+                              >
+                                <Avatar size="sm">
+                                  <AvatarFallback className="text-[10px]">
+                                    {senderInitials(msg.from)}
+                                  </AvatarFallback>
+                                </Avatar>
+                              </button>
                               <div className="min-w-0 flex-1">
                                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                                  <div className="min-w-0">
+                                  <button
+                                    type="button"
+                                    className="min-w-0 text-left"
+                                    onClick={() =>
+                                      only ? undefined : toggleMessageExpanded(msg.id)
+                                    }
+                                  >
                                     <p
                                       className={cn(
                                         "truncate text-sm",
@@ -1438,12 +1649,37 @@ export default function AdminGmailPage() {
                                         To {msg.to}
                                       </p>
                                     ) : null}
+                                  </button>
+                                  <div className="flex shrink-0 items-center gap-1">
+                                    <time className="text-[11px] tabular-nums text-muted-foreground">
+                                      {msg.date || formatEdt(new Date(msg.processedAt))}
+                                    </time>
+                                    {!only && (
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="ghost"
+                                        className="size-7 p-0 text-muted-foreground hover:text-destructive"
+                                        disabled={deleting}
+                                        title="Delete message"
+                                        onClick={() =>
+                                          void deleteMessages(
+                                            [msg.id],
+                                            stripReplyPrefix(msg.subject)
+                                          )
+                                        }
+                                      >
+                                        <Trash2 className="size-3.5" />
+                                      </Button>
+                                    )}
                                   </div>
-                                  <time className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-                                    {msg.date || formatEdt(new Date(msg.processedAt))}
-                                  </time>
                                 </div>
-                                {msg.reason && (
+                                {!expanded && (
+                                  <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                                    {msg.snippet || "No preview"}
+                                  </p>
+                                )}
+                                {expanded && msg.reason && (
                                   <p className="mt-2 text-xs text-muted-foreground">
                                     <span className="font-medium text-foreground">Why: </span>
                                     {msg.reason}
@@ -1451,14 +1687,14 @@ export default function AdminGmailPage() {
                                 )}
                               </div>
                             </div>
-                            <div
-                              className={cn(
-                                "flex min-h-0 flex-col bg-white",
-                                only || isLast ? "flex-1" : "h-80 shrink-0"
-                              )}
-                            >
-                              <EmailHtmlFrame html={msg.htmlBody || msg.textBody} />
-                            </div>
+                            {expanded && (
+                              <div className="border-t border-border/70 bg-white">
+                                <EmailHtmlFrame
+                                  html={msg.htmlBody || msg.textBody}
+                                  autoHeight
+                                />
+                              </div>
+                            )}
                           </article>
                         );
                       })}
