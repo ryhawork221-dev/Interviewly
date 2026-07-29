@@ -4,6 +4,7 @@ import { collections } from "@/lib/db";
 import { generateResumeContent } from "@/lib/openai";
 import {
   BANNED_COMPANIES_GLOBAL_DOC_ID,
+  normalizeCompanyName,
   sanitizeBannedCompaniesBody,
   type BannedCompaniesGlobalDoc,
 } from "@/lib/bannedCompanies";
@@ -77,6 +78,35 @@ export const miscMutationResolvers = {
           { upsert: true }
         );
       return parsed.companies;
+    }
+  ),
+
+  addBannedCompanies: requireAdmin(
+    async (_p: unknown, args: { companies: string[] }, ctx: GraphQLContext) => {
+      const incoming = sanitizeBannedCompaniesBody({ companies: args.companies });
+      if ("error" in incoming) throw badRequest(incoming.error);
+      if (incoming.companies.length === 0) return [];
+
+      const col = ctx.db.collection<BannedCompaniesGlobalDoc>(collections.bannedCompaniesGlobal);
+      const doc = await col.findOne(
+        { _id: BANNED_COMPANIES_GLOBAL_DOC_ID },
+        { projection: { companies: 1 } }
+      );
+      const existing = Array.isArray(doc?.companies)
+        ? doc.companies.map((x) => String(x))
+        : [];
+      const existingKeys = new Set(existing.map((c) => normalizeCompanyName(c)));
+      const added = incoming.companies.filter((c) => !existingKeys.has(normalizeCompanyName(c)));
+      if (added.length === 0) return [];
+
+      const merged = sanitizeBannedCompaniesBody({ companies: [...existing, ...added] });
+      if ("error" in merged) throw badRequest(merged.error);
+      await col.updateOne(
+        { _id: BANNED_COMPANIES_GLOBAL_DOC_ID },
+        { $set: { companies: merged.companies, updatedAt: new Date() } },
+        { upsert: true }
+      );
+      return added;
     }
   ),
 

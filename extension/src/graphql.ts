@@ -483,6 +483,22 @@ export async function gqlDeleteApplication(applicationId: string): Promise<void>
   }
 }
 
+export async function gqlAddBannedCompanies(companies: string[]): Promise<string[]> {
+  try {
+    const res = await extensionApollo.mutate<{ addBannedCompanies: string[] }>({
+      mutation: gql`
+        mutation AddBannedCompanies($companies: [String!]!) {
+          addBannedCompanies(companies: $companies)
+        }
+      `,
+      variables: { companies },
+    });
+    return res.data?.addBannedCompanies ?? [];
+  } catch (err) {
+    throw new Error(gqlErrorMessage(err, "Ban company failed"));
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Application Q&A relay (GraphQL subscriptions)
 // ---------------------------------------------------------------------------

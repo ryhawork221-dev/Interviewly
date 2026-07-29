@@ -3,6 +3,7 @@ import { fetchWithAuth } from "../api";
 import {
   gqlApplyBatchApplications,
   gqlProfileApplicationCounts,
+  gqlAddBannedCompanies,
   gqlDeleteApplication,
   gqlListeningPaths,
   gqlMarkApplicationApplied,
@@ -97,6 +98,15 @@ function TrashIcon() {
       <path d="M10 11v6M14 11v6" strokeLinecap="round" />
       <path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" strokeLinecap="round" />
       <path d="M7 7l1 12a1 1 0 0 0 1 .9h6a1 1 0 0 0 1-.9l1-12" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function BanIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M6.5 6.5l11 11" strokeLinecap="round" />
     </svg>
   );
 }
@@ -408,6 +418,39 @@ export default function ApplyBatchSection() {
     [removeJob]
   );
 
+  const handleBanCompany = useCallback(
+    async (job: ApplyBatchJob) => {
+      const company = job.company.trim();
+      if (!company) {
+        setOpenMenuId(null);
+        setError("No company name to ban.");
+        return;
+      }
+      setOpenMenuId(null);
+      setActingId(job.applicationId);
+      setError("");
+      try {
+        const added = await gqlAddBannedCompanies([company]);
+        const key = company.toLowerCase();
+        setJobs((prev) => {
+          const next = prev.filter((j) => j.company.trim().toLowerCase() !== key);
+          if (selectedId && !next.some((j) => j.applicationId === selectedId)) {
+            setSelectedId(next[0]?.applicationId ?? null);
+          }
+          return next;
+        });
+        setStatus(
+          added.length > 0 ? `Banned · ${added.join(", ")}` : `Already banned · ${company}`
+        );
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Ban company failed");
+      } finally {
+        setActingId(null);
+      }
+    },
+    [selectedId]
+  );
+
   const handleDownloadResume = useCallback(
     async (job: ApplyBatchJob) => {
       setOpenMenuId(null);
@@ -625,6 +668,12 @@ export default function ApplyBatchSection() {
                           label="Mark applied"
                           icon={<CheckIcon />}
                           onClick={() => void handleMarkApplied(job)}
+                        />
+                        <JobMenuItem
+                          label="Ban company"
+                          icon={<BanIcon />}
+                          variant="danger"
+                          onClick={() => void handleBanCompany(job)}
                         />
                         <JobMenuItem
                           label="Delete"

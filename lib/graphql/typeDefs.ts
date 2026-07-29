@@ -408,6 +408,7 @@ export const typeDefs = /* GraphQL */ `
     deleteInterview(slug: String!): MutationResult!
 
     setBannedCompanies(companies: [String!]!): [String!]!
+    addBannedCompanies(companies: [String!]!): [String!]!
 
     extensionImportJobJson(input: ExtensionImportJobJsonInput!): CreateResult!
     extensionStoreJob(input: ExtensionStoreJobInput!): ExtensionStoreJobResult!

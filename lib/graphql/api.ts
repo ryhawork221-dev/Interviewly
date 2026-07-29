@@ -1180,3 +1180,15 @@ export async function setBannedCompanies(companies: string[]): Promise<string[]>
   );
   return data.setBannedCompanies;
 }
+
+export async function addBannedCompanies(companies: string[]): Promise<string[]> {
+  const data = await runMutation<{ addBannedCompanies: string[] }>(
+    gql`
+      mutation AddBannedCompanies($companies: [String!]!) {
+        addBannedCompanies(companies: $companies)
+      }
+    `,
+    { companies }
+  );
+  return data.addBannedCompanies;
+}
