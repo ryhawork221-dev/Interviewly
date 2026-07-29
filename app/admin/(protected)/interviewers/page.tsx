@@ -325,7 +325,7 @@ export default function InterviewerManagementPage() {
   });
 
   return (
-    <div className="mx-auto flex max-h-[calc(100dvh-3.5rem)] max-w-8xl flex-col overflow-hidden px-4 py-4">
+    <div className="mx-auto flex max-h-full min-h-0 w-full max-w-8xl flex-col overflow-hidden px-4 py-4">
       <div className="mb-4 flex shrink-0 flex-wrap items-center justify-end gap-3">
         <Button type="button" render={<Link href="/admin/interviewers/new" />}>
           Add interviewer

@@ -1099,7 +1099,12 @@ export default function AdminGmailPage() {
   const dialogBusy = startingWatch || savingFilters;
 
   return (
-    <div className="mx-auto flex h-[calc(100vh-3.5rem)] max-w-400 flex-col px-3 py-4 sm:px-4 lg:px-6">
+    <div
+      className={cn(
+        "mx-auto flex max-h-full min-h-0 w-full max-w-400 flex-col px-3 py-4 sm:px-4 lg:px-6",
+        (connected || loading) && "h-full overflow-hidden",
+      )}
+    >
       {(flash.connected || error) && (
         <div className="mb-3 space-y-2">
           {flash.connected && (
@@ -1120,7 +1125,7 @@ export default function AdminGmailPage() {
       {loading ? (
         <InboxPaneSkeleton />
       ) : !connected ? (
-        <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/20 px-6 text-center">
+        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/20 px-6 py-16 text-center">
           <div className="mb-4 flex size-14 items-center justify-center rounded-full bg-background shadow-sm ring-1 ring-border">
             <Mail className="size-6 text-muted-foreground" />
           </div>

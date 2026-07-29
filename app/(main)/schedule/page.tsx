@@ -473,7 +473,7 @@ export default function SchedulePage() {
   const filteredCount = table.getFilteredRowModel().rows.length;
 
   return (
-    <div className="mx-auto flex max-h-[calc(100dvh-3.5rem)] max-w-7xl flex-col overflow-hidden px-4 py-4">
+    <div className="mx-auto flex max-h-full min-h-0 w-full max-w-7xl flex-col overflow-hidden px-4 py-4">
       <Card className="mb-4 shrink-0">
         <CardContent>
           <p className="text-sm text-muted-foreground">

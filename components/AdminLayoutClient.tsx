@@ -13,7 +13,7 @@ export function AdminLayoutClient({ children }: { children: React.ReactNode }) {
         className={
           isAuthPage
             ? "min-h-screen bg-background text-foreground"
-            : "min-h-screen bg-background pt-14 text-foreground"
+            : "flex h-svh flex-col overflow-y-auto bg-background pt-14 text-foreground"
         }
       >
         {children}

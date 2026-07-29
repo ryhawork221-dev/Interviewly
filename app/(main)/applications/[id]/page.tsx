@@ -146,7 +146,7 @@ export default function ApplicationDetailPage() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8">
+    <div className="mx-auto max-h-full min-h-0 w-full max-w-7xl px-4 py-8">
       <div className="mb-4 flex items-center gap-2">
         <Button variant="link" size="sm" className="h-auto p-0" render={<Link href="/applications" />}>
           ← Applications

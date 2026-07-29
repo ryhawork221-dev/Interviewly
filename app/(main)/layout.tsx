@@ -13,7 +13,7 @@ export default async function MainLayout({
   return (
     <>
       <Navbar />
-      <main className="min-h-screen pt-14">{children}</main>
+      <main className="flex h-svh flex-col overflow-y-auto pt-14">{children}</main>
     </>
   );
 }

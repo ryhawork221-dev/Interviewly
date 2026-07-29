@@ -59,11 +59,11 @@ import {
 
 function DashboardSkeleton() {
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-8">
+    <div className="mx-auto max-h-full min-h-0 w-full max-w-6xl space-y-6 px-4 py-8">
       <Skeleton className="h-8 w-48" />
-      <Skeleton className="h-64 w-full rounded-lg" />
+      <Skeleton className="h-64 rounded-lg" />
       <Skeleton className="h-8 w-40" />
-      <Skeleton className="h-48 w-full rounded-lg" />
+      <Skeleton className="h-48 rounded-lg" />
     </div>
   );
 }

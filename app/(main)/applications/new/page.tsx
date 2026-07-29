@@ -208,7 +208,7 @@ export default function NewApplicationPage() {
   };
 
   return (
-    <div className="flex h-[calc(100vh-3.5rem)] w-full max-w-full overflow-hidden">
+    <div className="flex h-full max-h-full min-h-0 w-full max-w-full overflow-hidden">
       {/* Left section: form and fields */}
       <section className="flex min-w-0 flex-1 flex-col overflow-y-auto border-r border-border bg-muted/30 px-4 py-6">
         <div className="mb-4">

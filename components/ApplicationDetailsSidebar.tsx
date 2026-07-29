@@ -77,7 +77,7 @@ export function ApplicationDetailsSidebar({
   }, [interviews.length]);
 
   return (
-    <Card className="max-h-[calc(100dvh-7rem)] overflow-y-auto">
+    <Card className="max-h-full overflow-y-auto">
       <CardHeader>
         <CardTitle>Application details</CardTitle>
       </CardHeader>
