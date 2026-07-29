@@ -431,14 +431,6 @@ export default function ApplyBatchSection() {
       setError("");
       try {
         const added = await gqlAddBannedCompanies([company]);
-        const key = company.toLowerCase();
-        setJobs((prev) => {
-          const next = prev.filter((j) => j.company.trim().toLowerCase() !== key);
-          if (selectedId && !next.some((j) => j.applicationId === selectedId)) {
-            setSelectedId(next[0]?.applicationId ?? null);
-          }
-          return next;
-        });
         setStatus(
           added.length > 0 ? `Banned · ${added.join(", ")}` : `Already banned · ${company}`
         );
@@ -448,7 +440,7 @@ export default function ApplyBatchSection() {
         setActingId(null);
       }
     },
-    [selectedId]
+    []
   );
 
   const handleDownloadResume = useCallback(
