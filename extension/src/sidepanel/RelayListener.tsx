@@ -6,9 +6,26 @@ import {
   subscribeJobPrompts,
   type RelayJobPrompt,
 } from "../graphql";
-import { sendToChatGptScript } from "../tabsMessage";
+import {
+  FRAMES_STORAGE_KEY,
+  type ChatGptFrameRecord,
+  getListeningFrames,
+  newFrameId,
+  removeLocalFrame,
+  upsertLocalFrame,
+} from "../chatgpt/frames";
+import {
+  LISTENING_KEY,
+  chatgptPageAddFrame,
+  chatgptPageNewChat,
+  chatgptPagePing,
+  chatgptPageRemoveFrame,
+  chatgptPageSubmitPrompt,
+  ensureChatGptPageTab,
+  extractChatGptAnswer,
+  waitForChatGptPagePort,
+} from "../chatgpt/pageClient";
 
-const LISTENING_KEY = "relayListening";
 const PATH_KEY = "relayListeningPath";
 const PROMPT_KEY = "relayListeningPromptId";
 
@@ -16,236 +33,457 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function sendMessageToTab(tabId: number, message: unknown): Promise<Record<string, unknown>> {
-  return sendToChatGptScript<Record<string, unknown>>(tabId, message);
+function isFrameConnectionError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error ?? "");
+  return /did not load|not mounted|not ready|not connected|not responding|not open|timed out|Frame .* did not/i.test(
+    msg
+  );
 }
 
-async function getChatGptTabId(): Promise<number | null> {
-  const tabs = await chrome.tabs.query({});
-  const match = tabs.find((t) => /^https:\/\/(chatgpt\.com|chat\.openai\.com)\//i.test(t.url ?? ""));
-  return match?.id ?? null;
+async function waitForFrameReady(frameId: string, attempts = 60): Promise<void> {
+  for (let i = 0; i < attempts; i++) {
+    const ping = await chatgptPagePing(frameId).catch(() => null);
+    if (ping?.ok) return;
+    await sleep(500);
+  }
+  throw new Error("ChatGPT frame iframe is not ready");
 }
 
-async function ensureChatGptTab(): Promise<number> {
-  const tabId = await getChatGptTabId();
-  if (tabId != null) return tabId;
-  const tab = await chrome.tabs.create({ url: "https://chatgpt.com/" });
-  await sleep(3000);
-  if (tab.id == null) throw new Error("Could not open chatgpt.com");
-  return tab.id;
+async function submitMasterPrompt(frameId: string, master: string): Promise<void> {
+  const res = await chatgptPageSubmitPrompt({
+    frameId,
+    prompt: master,
+    delayMsBeforePoll: 2000,
+    delayMsAfterDone: 1200,
+    timeoutMs: 240000,
+  });
+  if (!res.ok) throw new Error(res.error ?? "Failed to seed master prompt");
 }
 
-/** Start a fresh chat seeded with the selected relay prompt. */
-async function newChatWithMaster(tabId: number, master: string): Promise<void> {
-  const res = (await sendMessageToTab(tabId, {
-    action: "chatgptNewChat",
-    initialPrompt: master,
-    delayMsAfterCreate: 1500,
-    timeoutMs: 120000,
-  })) as { ok?: boolean; error?: string };
-  if (!res?.ok) throw new Error(res?.error ?? "Failed to seed master prompt");
+/**
+ * Fresh iframe loads chatgpt.com as a new chat — seed master with submitPrompt.
+ * (Ctrl+Shift+O new-chat shortcut is unreliable inside iframes.)
+ */
+async function seedFrame(frameId: string, path: string, master: string): Promise<void> {
+  const tabId = await ensureChatGptPageTab({ activate: false, create: true });
+  await chrome.runtime.sendMessage({ action: "chatgptPageKeepAlive", tabId }).catch(() => {});
+  await waitForChatGptPagePort();
+
+  const added = await chatgptPageAddFrame(frameId, path);
+  if (!added.ok) throw new Error(added.error ?? "Failed to add ChatGPT frame");
+
+  await waitForFrameReady(frameId);
+  await sleep(1500);
+  await submitMasterPrompt(frameId, master);
 }
 
-async function submitPrompt(
-  tabId: number,
+async function submitOnFrame(
+  frameId: string,
   prompt: string
 ): Promise<{ ok?: boolean; code?: string; text?: string; error?: string }> {
-  return (await sendMessageToTab(tabId, {
-    action: "chatgptSubmitPrompt",
+  return chatgptPageSubmitPrompt({
+    frameId,
     prompt,
     delayMsBeforePoll: 2000,
     delayMsAfterDone: 1200,
     timeoutMs: 240000,
-  })) as { ok?: boolean; code?: string; text?: string; error?: string };
+  });
 }
 
-/** Prefer a valid JSON code block (batch mode), otherwise plain assistant text. */
-function extractAnswer(result: { code?: string; text?: string }): { valid: boolean; answer: string } {
-  const code = (result.code ?? "").trim();
-  if (code) {
-    try {
-      JSON.parse(code);
-      return { valid: true, answer: code };
-    } catch {
-      // not JSON — fall back to plain text
-    }
+async function refreshChatWithMaster(frameId: string, master: string): Promise<void> {
+  const newChat = await chatgptPageNewChat({
+    frameId,
+    delayMsAfterCreate: 2000,
+    timeoutMs: 120000,
+  });
+  if (!newChat.ok) throw new Error(newChat.error ?? "Failed to create new chat");
+  await sleep(1000);
+  const seeded = await submitOnFrame(frameId, master);
+  if (!seeded.ok) throw new Error(seeded.error ?? "Failed to re-seed master prompt");
+}
+
+/**
+ * After browser/page reopen: ensure iframe exists, and re-seed master when the
+ * chat is empty or the frame is unreachable.
+ */
+async function reconnectFrame(
+  frame: ChatGptFrameRecord,
+  master: string
+): Promise<"ready" | "seeded"> {
+  await waitForChatGptPagePort();
+
+  const ping = await chatgptPagePing(frame.id).catch(() => null);
+  if (ping?.ok && ping.hasConversation) {
+    return "ready";
   }
-  const text = (result.text ?? "").trim();
-  if (text) return { valid: true, answer: text };
-  return { valid: false, answer: "" };
+
+  if (ping?.ok && !ping.hasConversation) {
+    await sleep(1000);
+    await submitMasterPrompt(frame.id, master);
+    return "seeded";
+  }
+
+  await seedFrame(frame.id, frame.path, master);
+  return "seeded";
 }
 
 export default function RelayListener() {
-  const [listening, setListening] = useState(false);
   const [path, setPath] = useState("");
   const [promptId, setPromptId] = useState("");
   const [promptOptions, setPromptOptions] = useState<{ id: string; name: string }[]>([]);
+  const [frames, setFrames] = useState<ChatGptFrameRecord[]>([]);
   const [status, setStatus] = useState("Off — select a prompt, enter a path, and click Listen");
+  const [adding, setAdding] = useState(false);
 
-  const listeningRef = useRef(false);
-  const unsubscribeRef = useRef<null | (() => void)>(null);
-  const resubscribeTimerRef = useRef<number | undefined>(undefined);
-  const masterRef = useRef("");
-  const queueRef = useRef<Promise<void>>(Promise.resolve());
+  const framesRef = useRef<ChatGptFrameRecord[]>([]);
+  const mastersRef = useRef<Map<string, string>>(new Map());
+  const unsubsRef = useRef<Map<string, () => void>>(new Map());
+  const queuesRef = useRef<Map<string, Promise<void>>>(new Map());
+  const resubscribeTimersRef = useRef<Map<string, number>>(new Map());
+  const restoringRef = useRef(false);
+  const restoreDoneRef = useRef(false);
+
+  const refreshFrames = useCallback(async () => {
+    const list = await getListeningFrames();
+    framesRef.current = list;
+    setFrames(list);
+    const listening = list.length > 0;
+    await chrome.storage.local.set({
+      [LISTENING_KEY]: listening,
+    });
+  }, []);
+
+  const loadMasterForFrame = useCallback(async (frame: ChatGptFrameRecord): Promise<string> => {
+    const cached = mastersRef.current.get(frame.id);
+    if (cached?.trim()) return cached;
+    if (!frame.promptId) throw new Error(`Frame ${frame.path} has no prompt id to restore`);
+    const master = await gqlRelayPromptContent(frame.promptId);
+    if (!master.trim()) throw new Error(`Prompt for "${frame.path}" is empty`);
+    mastersRef.current.set(frame.id, master);
+    return master;
+  }, []);
 
   useEffect(() => {
-    return () => {
-      listeningRef.current = false;
-      if (resubscribeTimerRef.current) clearTimeout(resubscribeTimerRef.current);
-      unsubscribeRef.current?.();
-      unsubscribeRef.current = null;
-      void chrome.storage.local.set({ [LISTENING_KEY]: false });
+    void refreshFrames();
+    const onChanged = (
+      changes: { [key: string]: chrome.storage.StorageChange },
+      area: string
+    ) => {
+      if (area === "local" && changes[FRAMES_STORAGE_KEY]) void refreshFrames();
     };
-  }, []);
+    chrome.storage.onChanged.addListener(onChanged);
+    return () => chrome.storage.onChanged.removeListener(onChanged);
+  }, [refreshFrames]);
 
   useEffect(() => {
     void gqlRelayPrompts()
       .then((options) => {
         setPromptOptions(options);
-        chrome.storage.local.get([LISTENING_KEY, PATH_KEY, PROMPT_KEY], (data) => {
+        chrome.storage.local.get([PATH_KEY, PROMPT_KEY], (data) => {
           if (typeof data[PATH_KEY] === "string") setPath(data[PATH_KEY]);
-          if (data[LISTENING_KEY] === true) setListening(true);
-
           const savedId = typeof data[PROMPT_KEY] === "string" ? data[PROMPT_KEY] : "";
-          if (savedId && options.some((o) => o.id === savedId)) {
-            setPromptId(savedId);
-          } else if (options.length > 0) {
-            setPromptId(options[0].id);
-          }
+          if (savedId && options.some((o) => o.id === savedId)) setPromptId(savedId);
+          else if (options.length > 0) setPromptId(options[0]!.id);
         });
       })
       .catch(() => {
-        chrome.storage.local.get([LISTENING_KEY, PATH_KEY, PROMPT_KEY], (data) => {
+        chrome.storage.local.get([PATH_KEY, PROMPT_KEY], (data) => {
           if (typeof data[PATH_KEY] === "string") setPath(data[PATH_KEY]);
-          if (data[LISTENING_KEY] === true) setListening(true);
           if (typeof data[PROMPT_KEY] === "string") setPromptId(data[PROMPT_KEY]);
         });
       });
   }, []);
 
-  const handleJob = useCallback(async (job: RelayJobPrompt) => {
-    setStatus(`Answering ${job.company || "job"}…`);
-    try {
-      const tabId = await ensureChatGptTab();
+  const ensureFrameConnected = useCallback(
+    async (frame: ChatGptFrameRecord): Promise<void> => {
+      const master = await loadMasterForFrame(frame);
+      const ping = await chatgptPagePing(frame.id).catch(() => null);
+      if (ping?.ok && ping.hasConversation) return;
 
-      let result = await submitPrompt(tabId, job.prompt);
-      if (!result.ok) throw new Error(result.error ?? "ChatGPT submit failed");
-      let { valid, answer } = extractAnswer(result);
-
-      if (!valid) {
-        setStatus("Invalid output — retrying in a fresh chat…");
-        await newChatWithMaster(tabId, masterRef.current);
-        result = await submitPrompt(tabId, job.prompt);
-        if (!result.ok) throw new Error(result.error ?? "ChatGPT submit failed");
-        ({ valid, answer } = extractAnswer(result));
+      await upsertLocalFrame({ ...frame, status: "starting", error: undefined });
+      const result = await reconnectFrame(frame, master);
+      await upsertLocalFrame({ ...frame, status: "ready", error: undefined });
+      if (result === "seeded") {
+        setStatus(`Re-seeded master on "${frame.path}" — listening…`);
       }
+    },
+    [loadMasterForFrame]
+  );
 
-      await gqlSubmitApplicationAnswer(job.trackId, valid ? answer : "");
-      setStatus(
-        valid
-          ? `Answered ${job.company || "job"} — listening…`
-          : `No valid answer for ${job.company || "job"} — listening…`
-      );
-    } catch (e) {
-      setStatus(`${e instanceof Error ? e.message : "Answer failed"} — listening…`);
-    }
+  const runPromptOnFrame = useCallback(
+    async (frame: ChatGptFrameRecord, prompt: string) => {
+      const tryOnce = async () => {
+        await ensureFrameConnected(frame);
+        let result = await submitOnFrame(frame.id, prompt);
+        if (!result.ok) throw new Error(result.error ?? "ChatGPT submit failed");
+        let extracted = extractChatGptAnswer(result);
+
+        if (!extracted.valid) {
+          setStatus(`Invalid output on ${frame.path} — retrying in a fresh chat…`);
+          const master = await loadMasterForFrame(frame);
+          await refreshChatWithMaster(frame.id, master);
+          result = await submitOnFrame(frame.id, prompt);
+          if (!result.ok) throw new Error(result.error ?? "ChatGPT submit failed");
+          extracted = extractChatGptAnswer(result);
+        }
+        return extracted;
+      };
+
+      try {
+        return await tryOnce();
+      } catch (err) {
+        if (!isFrameConnectionError(err)) throw err;
+        setStatus(`Connection lost on ${frame.path} — reseeding…`);
+        mastersRef.current.delete(frame.id);
+        await seedFrame(frame.id, frame.path, await loadMasterForFrame(frame));
+        return tryOnce();
+      }
+    },
+    [ensureFrameConnected, loadMasterForFrame]
+  );
+
+  const enqueueForFrame = useCallback((frameId: string, task: () => Promise<void>) => {
+    const prev = queuesRef.current.get(frameId) ?? Promise.resolve();
+    const next = prev.catch(() => {}).then(task);
+    queuesRef.current.set(
+      frameId,
+      next.then(
+        () => undefined,
+        () => undefined
+      )
+    );
+    return next;
   }, []);
 
-  // (Re)subscribe whenever listening turns on. We re-subscribe on error/complete
-  // so a stray drop while the panel is open never silently stops the listener.
+  const handleJob = useCallback(
+    async (frame: ChatGptFrameRecord, job: RelayJobPrompt) => {
+      setStatus(`Answering ${job.company || "job"} on ${frame.path}…`);
+      await upsertLocalFrame({ ...frame, status: "busy", error: undefined });
+      try {
+        const { valid, answer } = await runPromptOnFrame(frame, job.prompt);
+        await gqlSubmitApplicationAnswer(job.trackId, valid ? answer : "");
+        await upsertLocalFrame({ ...frame, status: "ready", error: undefined });
+        setStatus(
+          valid
+            ? `Answered ${job.company || "job"} on ${frame.path} — listening…`
+            : `No valid answer for ${job.company || "job"} — listening…`
+        );
+      } catch (e) {
+        const error = e instanceof Error ? e.message : "Answer failed";
+        await upsertLocalFrame({ ...frame, status: "error", error });
+        setStatus(`${error} — listening…`);
+      }
+    },
+    [runPromptOnFrame]
+  );
+
+  const stopFrame = useCallback(
+    async (frameId: string) => {
+      const timer = resubscribeTimersRef.current.get(frameId);
+      if (timer) {
+        clearTimeout(timer);
+        resubscribeTimersRef.current.delete(frameId);
+      }
+      unsubsRef.current.get(frameId)?.();
+      unsubsRef.current.delete(frameId);
+      mastersRef.current.delete(frameId);
+      queuesRef.current.delete(frameId);
+
+      await chatgptPageRemoveFrame(frameId).catch(() => {});
+      await removeLocalFrame(frameId);
+      await refreshFrames();
+
+      const remaining = await getListeningFrames();
+      setStatus(
+        remaining.length
+          ? `Stopped frame — ${remaining.length} still listening`
+          : "Off — select a prompt, enter a path, and click Listen"
+      );
+      if (remaining.length === 0) {
+        void chrome.runtime.sendMessage({ action: "chatgptPageReleaseKeepAlive" }).catch(() => {});
+      }
+    },
+    [refreshFrames]
+  );
+
+  const subscribeFrame = useCallback(
+    (frame: ChatGptFrameRecord) => {
+      const start = () => {
+        unsubsRef.current.get(frame.id)?.();
+        const unsub = subscribeJobPrompts(frame.path, {
+          next: (job) => {
+            const current = framesRef.current.find((f) => f.id === frame.id);
+            if (!current) return;
+            void enqueueForFrame(frame.id, () => handleJob(current, job));
+          },
+          error: () => {
+            if (!framesRef.current.some((f) => f.id === frame.id)) return;
+            setStatus(`Connection dropped on ${frame.path} — reconnecting…`);
+            const t = window.setTimeout(start, 2000);
+            resubscribeTimersRef.current.set(frame.id, t);
+          },
+          complete: () => {
+            if (!framesRef.current.some((f) => f.id === frame.id)) return;
+            const t = window.setTimeout(start, 2000);
+            resubscribeTimersRef.current.set(frame.id, t);
+          },
+        });
+        unsubsRef.current.set(frame.id, unsub);
+      };
+      start();
+    },
+    [enqueueForFrame, handleJob]
+  );
+
+  // Restore frames after browser/side-panel reopen: reopen page + reseed if needed.
+  // Key by frame ids only so status upserts during restore don't abort the run.
+  const frameIdsKey = frames
+    .map((f) => f.id)
+    .sort()
+    .join(",");
+
   useEffect(() => {
-    listeningRef.current = listening;
-    if (!listening) {
-      if (resubscribeTimerRef.current) clearTimeout(resubscribeTimerRef.current);
-      resubscribeTimerRef.current = undefined;
-      unsubscribeRef.current?.();
-      unsubscribeRef.current = null;
-      return;
+    if (restoreDoneRef.current || restoringRef.current) return;
+    if (!frameIdsKey) return;
+
+    restoringRef.current = true;
+    const snapshot = framesRef.current.filter((f) => frameIdsKey.split(",").includes(f.id));
+
+    void (async () => {
+      setStatus(`Restoring ${snapshot.length} ChatGPT frame${snapshot.length === 1 ? "" : "s"}…`);
+      try {
+        await waitForChatGptPagePort();
+        for (const frame of snapshot) {
+          try {
+            await ensureFrameConnected(frame);
+            if (!unsubsRef.current.has(frame.id) && frame.path.trim()) {
+              subscribeFrame(frame);
+            }
+          } catch (e) {
+            const error = e instanceof Error ? e.message : "Restore failed";
+            await upsertLocalFrame({ ...frame, status: "error", error });
+            setStatus(`Restore failed on ${frame.path}: ${error}`);
+          }
+        }
+        restoreDoneRef.current = true;
+        const list = await getListeningFrames();
+        const ready = list.filter((f) => f.status === "ready").length;
+        setStatus(
+          ready
+            ? `Restored ${ready} frame${ready === 1 ? "" : "s"} — listening…`
+            : "Restore finished with errors — check frames"
+        );
+        await refreshFrames();
+      } catch (e) {
+        setStatus(e instanceof Error ? e.message : "Failed to restore ChatGPT frames");
+      } finally {
+        restoringRef.current = false;
+      }
+    })();
+  }, [frameIdsKey, ensureFrameConnected, subscribeFrame, refreshFrames]);
+
+  // Re-bind subscriptions when frames list changes (e.g. panel remount).
+  useEffect(() => {
+    for (const frame of frames) {
+      if (unsubsRef.current.has(frame.id)) continue;
+      if (!frame.path.trim()) continue;
+      // Wait for restore to finish first so we don't answer before master is seeded.
+      if (!restoreDoneRef.current && frames.length > 0) continue;
+      subscribeFrame(frame);
     }
+  }, [frames, subscribeFrame]);
 
-    const activePath = path.trim();
-    if (!activePath) return;
-
-    const start = () => {
-      if (!listeningRef.current) return;
-      unsubscribeRef.current?.();
-      unsubscribeRef.current = subscribeJobPrompts(activePath, {
-        next: (job) => {
-          queueRef.current = queueRef.current.then(() => handleJob(job));
-        },
-        error: () => {
-          if (!listeningRef.current) return;
-          setStatus("Connection dropped — reconnecting…");
-          resubscribeTimerRef.current = window.setTimeout(start, 2000);
-        },
-        complete: () => {
-          if (!listeningRef.current) return;
-          resubscribeTimerRef.current = window.setTimeout(start, 2000);
-        },
-      });
-    };
-
-    setStatus(`Listening on "${activePath}"…`);
-    start();
-
+  useEffect(() => {
     return () => {
-      if (resubscribeTimerRef.current) clearTimeout(resubscribeTimerRef.current);
-      resubscribeTimerRef.current = undefined;
-      unsubscribeRef.current?.();
-      unsubscribeRef.current = null;
+      for (const timer of resubscribeTimersRef.current.values()) clearTimeout(timer);
+      resubscribeTimersRef.current.clear();
+      for (const unsub of unsubsRef.current.values()) unsub();
+      unsubsRef.current.clear();
     };
-  }, [listening, path, handleJob]);
+  }, []);
 
-  const toggleListening = useCallback(async () => {
-    if (listening) {
-      await chrome.storage.local.set({ [LISTENING_KEY]: false });
-      setListening(false);
-      setStatus("Off — select a prompt, enter a path, and click Listen");
-      return;
-    }
-
+  const addListen = useCallback(async () => {
     const activePath = path.trim();
-    if (!activePath) {
-      setStatus("Enter a listening path first.");
-      return;
-    }
-
     if (!promptId) {
       setStatus("Select a prompt first.");
       return;
     }
+    if (!activePath) {
+      setStatus("Enter a listening path first.");
+      return;
+    }
+    if (framesRef.current.some((f) => f.path === activePath)) {
+      setStatus(`Already listening on "${activePath}".`);
+      return;
+    }
 
-    setStatus("Starting — seeding prompt…");
+    setAdding(true);
+    setStatus(`Starting frame for "${activePath}"…`);
     try {
       const master = await gqlRelayPromptContent(promptId);
       if (!master.trim()) throw new Error("Selected prompt is empty");
-      masterRef.current = master;
 
-      const tabId = await ensureChatGptTab();
-      await newChatWithMaster(tabId, master);
+      const promptName = promptOptions.find((o) => o.id === promptId)?.name ?? promptId;
+      const frameId = newFrameId();
+      const record: ChatGptFrameRecord = {
+        id: frameId,
+        path: activePath,
+        promptId,
+        promptName,
+        status: "starting",
+        createdAt: Date.now(),
+      };
 
+      mastersRef.current.set(frameId, master);
+      await upsertLocalFrame(record);
       await chrome.storage.local.set({
-        [LISTENING_KEY]: true,
         [PATH_KEY]: activePath,
         [PROMPT_KEY]: promptId,
       });
-      setListening(true);
+
+      await seedFrame(frameId, activePath, master);
+      await upsertLocalFrame({ ...record, status: "ready" });
+      await refreshFrames();
+      restoreDoneRef.current = true;
+      subscribeFrame({ ...record, status: "ready" });
+
+      setStatus(`Listening on "${activePath}" — frame added`);
     } catch (e) {
       setStatus(e instanceof Error ? e.message : "Failed to start listening");
+    } finally {
+      setAdding(false);
     }
-  }, [listening, path, promptId]);
+  }, [path, promptId, promptOptions, refreshFrames, subscribeFrame]);
 
   return (
     <div className="relay-listener">
-      <p style={{ margin: "0 0 6px", fontSize: "11px", fontWeight: 600, color: "#3f3f46" }}>
-        Listen path
-      </p>
-      <div className="inline-row" style={{ marginTop: 0 }}>
+      <div className="relay-listener-header">
+        <div>
+          <p className="relay-listener-title">Listen path</p>
+          <p className="relay-listener-desc">
+            Opens a ChatGPT frame on the extension page and answers Apply / Bot questions for that
+            path. Paths appear as <strong>(local)</strong> in Apply batch.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn-secondary relay-open-page"
+          disabled={adding}
+          title="Open the Interviewly ChatGPT frames page"
+          onClick={() => void ensureChatGptPageTab({ activate: true, create: true })}
+        >
+          Open page
+        </button>
+      </div>
+
+      <div className="relay-field">
+        <label htmlFor="relay-prompt">Master prompt</label>
+        <p className="relay-field-hint">Seeded into each new ChatGPT frame before listening.</p>
         <select
+          id="relay-prompt"
           value={promptId}
           onChange={(e) => setPromptId(e.target.value)}
-          disabled={listening || promptOptions.length === 0}
-          title="Relay prompt"
+          disabled={adding || promptOptions.length === 0}
         >
           {promptOptions.length === 0 ? (
             <option value="">No prompts</option>
@@ -257,35 +495,67 @@ export default function RelayListener() {
             ))
           )}
         </select>
-        <input
-          type="text"
-          value={path}
-          onChange={(e) => setPath(e.target.value)}
-          placeholder="Listening path"
-          disabled={listening}
-        />
-        <button
-          type="button"
-          className={`${listening ? "btn-primary btn-listening" : "btn-secondary"}`}
-          onClick={() => void toggleListening()}
-          disabled={!listening && (!promptId || !path.trim())}
-          title={listening ? "Click to stop listening" : "Start listening"}
-        >
-          {listening ? (
-            <>
-              <span className="btn-spinner" aria-hidden />
-              Listening…
-            </>
-          ) : (
-            "Listen"
-          )}
-        </button>
       </div>
-      <p style={{ margin: "6px 0 0", fontSize: "11px", color: "#52525b" }}>
-        Enable in your <strong>ChatGPT Chrome profile</strong>. Listening seeds a new chat with the
-        selected prompt, then answers each job sent to this path and returns the result to the sender.
-      </p>
-      <p style={{ margin: "6px 0 0", fontSize: "11px", color: listening ? "#2563eb" : "#71717a" }}>{status}</p>
+
+      <div className="relay-field">
+        <label htmlFor="relay-path">Listening path</label>
+        <p className="relay-field-hint">Server path this browser frame will answer.</p>
+        <div className="inline-row" style={{ marginTop: 0 }}>
+          <input
+            id="relay-path"
+            type="text"
+            value={path}
+            onChange={(e) => setPath(e.target.value)}
+            placeholder="e.g. qa0"
+            disabled={adding}
+          />
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => void addListen()}
+            disabled={adding || !promptId || !path.trim()}
+            title="Add a ChatGPT frame and register this path"
+          >
+            {adding ? "Starting…" : "Listen"}
+          </button>
+        </div>
+      </div>
+
+      <div className="relay-frames">
+        <div className="relay-frames-header">
+          <span className="relay-frames-title">Running frames</span>
+          <span className="relay-frames-count">{frames.length}</span>
+        </div>
+        {frames.length === 0 ? (
+          <p className="relay-frames-empty">No frames yet. Choose a prompt, enter a path, and click Listen.</p>
+        ) : (
+          <ul className="relay-frames-list">
+            {frames.map((frame) => (
+              <li key={frame.id} className="relay-frame-item">
+                <div className="relay-frame-main">
+                  <div className="relay-frame-top">
+                    <span className="relay-frame-path">{frame.path}</span>
+                    <span className={`relay-frame-status relay-frame-status--${frame.status}`}>
+                      {frame.status}
+                    </span>
+                  </div>
+                  <div className="relay-frame-meta">{frame.promptName || frame.promptId}</div>
+                  {frame.error ? <div className="relay-frame-error">{frame.error}</div> : null}
+                </div>
+                <button
+                  type="button"
+                  className="btn-secondary relay-frame-stop"
+                  onClick={() => void stopFrame(frame.id)}
+                >
+                  Stop
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <p className={`relay-status${frames.length ? " relay-status--active" : ""}`}>{status}</p>
     </div>
   );
 }

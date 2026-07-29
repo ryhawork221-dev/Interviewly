@@ -61,6 +61,7 @@ export default defineConfig({
       input: {
         sidepanel: resolve(__dirname, "sidepanel.html"),
         options: resolve(__dirname, "options.html"),
+        chatgpt: resolve(__dirname, "chatgpt.html"),
         background: resolve(__dirname, "src/background.ts"),
       },
       output: {

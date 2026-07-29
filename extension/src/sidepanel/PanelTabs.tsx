@@ -17,7 +17,6 @@ export default function PanelTabs({ tabs, defaultTabId }: PanelTabsProps) {
   const fallbackId = defaultTabId ?? tabs[0]?.id ?? "";
   const validTabIds = useMemo(() => tabs.map((tab) => tab.id), [tabs]);
   const { activeTab, setActiveTab } = usePanelActiveTab(fallbackId, validTabIds);
-  const active = tabs.find((tab) => tab.id === activeTab) ?? tabs[0];
 
   return (
     <div className="panel-tabs">
@@ -41,14 +40,22 @@ export default function PanelTabs({ tabs, defaultTabId }: PanelTabsProps) {
           );
         })}
       </div>
-      <div
-        className="panel-tab-panel"
-        role="tabpanel"
-        id={`panel-tabpanel-${active?.id ?? "none"}`}
-        aria-labelledby={`panel-tab-${active?.id ?? "none"}`}
-      >
-        {active?.content}
-      </div>
+      {tabs.map((tab) => {
+        const selected = tab.id === activeTab;
+        return (
+          <div
+            key={tab.id}
+            className={`panel-tab-panel${selected ? "" : " panel-tab-panel--inactive"}`}
+            role="tabpanel"
+            id={`panel-tabpanel-${tab.id}`}
+            aria-labelledby={`panel-tab-${tab.id}`}
+            aria-hidden={!selected}
+            hidden={!selected}
+          >
+            {tab.content}
+          </div>
+        );
+      })}
     </div>
   );
 }

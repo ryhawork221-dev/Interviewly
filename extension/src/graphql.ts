@@ -290,6 +290,7 @@ export interface ApplyBatchApplication {
   applicationId: string;
   company: string;
   title: string;
+  description: string;
   link: string;
   originalLink: string;
   profileName: string;
@@ -300,6 +301,7 @@ function mapApplyBatchApplication(app: {
   associatedJob?: {
     company?: string;
     title?: string;
+    description?: string;
     link?: string;
     originalLink?: string;
   };
@@ -311,6 +313,7 @@ function mapApplyBatchApplication(app: {
     applicationId: app._id,
     company: job.company ?? "",
     title: job.title ?? "",
+    description: job.description ?? "",
     link,
     originalLink: job.originalLink ?? link,
     profileName: app.resume?.info?.name ?? "",
@@ -326,6 +329,7 @@ export async function gqlApplyBatchApplications(profileId: string): Promise<Appl
         associatedJob?: {
           company?: string;
           title?: string;
+          description?: string;
           link?: string;
           originalLink?: string;
         };
@@ -349,6 +353,7 @@ export async function gqlApplyBatchApplications(profileId: string): Promise<Appl
             associatedJob {
               company
               title
+              description
               link
               originalLink
             }
@@ -704,7 +709,13 @@ export interface BotNextApplication {
   applicationId: string;
   profileId: string;
   templateId?: string;
-  jobDetail: { company: string; title: string; link: string; originalLink: string };
+  jobDetail: {
+    company: string;
+    title: string;
+    link: string;
+    originalLink: string;
+    description: string;
+  };
 }
 
 /** Earliest applying, bot=true application for the full-bot-apply flow. */
@@ -720,6 +731,7 @@ export async function gqlEarliestBotApplication(): Promise<BotNextApplication | 
           title?: string;
           link?: string;
           originalLink?: string;
+          description?: string;
         };
       }[];
     };
@@ -743,6 +755,7 @@ export async function gqlEarliestBotApplication(): Promise<BotNextApplication | 
               title
               link
               originalLink
+              description
             }
           }
         }
@@ -764,6 +777,7 @@ export async function gqlEarliestBotApplication(): Promise<BotNextApplication | 
       title: job.title ?? "",
       link,
       originalLink: job.originalLink ?? link,
+      description: job.description ?? "",
     },
   };
 }

@@ -1,24 +1,82 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AUTO_SCRIPT_PATH,
+  findAutoScriptFrame,
+  newFrameId,
+  removeLocalFrame,
+  upsertLocalFrame,
+  type ChatGptFrameRecord,
+} from "../chatgpt/frames";
+import {
   gqlExtensionImportJobJson,
   gqlExtensionPendingJobJson,
   gqlRelayPromptContent,
   gqlRelayPrompts,
 } from "../graphql";
+import {
+  chatgptPageAddFrame,
+  chatgptPageNewChat,
+  chatgptPagePing,
+  chatgptPageRemoveFrame,
+  chatgptPageSubmitPrompt,
+  ensureChatGptPageTab,
+  waitForChatGptPagePort,
+} from "../chatgpt/pageClient";
 import { parseAndValidateResumeFromCode } from "../parseResumeJson";
-import { sendToChatGptScript } from "../tabsMessage";
 import RelayListener from "./RelayListener";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+async function waitForFrameReady(frameId: string, attempts = 60): Promise<void> {
+  for (let i = 0; i < attempts; i++) {
+    const ping = await chatgptPagePing(frameId).catch(() => null);
+    if (ping?.ok) return;
+    await sleep(500);
+  }
+  throw new Error("Auto script ChatGPT frame is not ready");
+}
+
+async function seedAutoFrame(frameId: string, master: string): Promise<void> {
+  const tabId = await ensureChatGptPageTab({ activate: false, create: true });
+  await chrome.runtime.sendMessage({ action: "chatgptPageKeepAlive", tabId }).catch(() => {});
+  await waitForChatGptPagePort();
+
+  const added = await chatgptPageAddFrame(frameId, AUTO_SCRIPT_PATH);
+  if (!added.ok) throw new Error(added.error ?? "Failed to add auto script frame");
+
+  await waitForFrameReady(frameId);
+  await sleep(1500);
+
+  const seeded = await chatgptPageSubmitPrompt({
+    frameId,
+    prompt: master,
+    timeoutMs: 240000,
+  });
+  if (!seeded.ok) throw new Error(seeded.error ?? "Failed to seed auto script master prompt");
+}
+
+async function refreshAutoChat(frameId: string, master: string): Promise<void> {
+  const newChat = await chatgptPageNewChat({
+    frameId,
+    delayMsAfterCreate: 2000,
+    timeoutMs: 120000,
+  });
+  if (!newChat.ok) throw new Error(newChat.error ?? "Failed to create new chat");
+  await sleep(1000);
+  const seeded = await chatgptPageSubmitPrompt({
+    frameId,
+    prompt: master,
+    timeoutMs: 240000,
+  });
+  if (!seeded.ok) throw new Error(seeded.error ?? "Failed to re-seed master prompt");
+}
+
 export default function ChatGptTab() {
   const [autoPromptId, setAutoPromptId] = useState("");
   const [autoPromptOptions, setAutoPromptOptions] = useState<{ id: string; name: string }[]>([]);
   const [autoBatchSize, setAutoBatchSize] = useState("10");
-  const [autoDelayBeforePollMs, setAutoDelayBeforePollMs] = useState("2000");
-  const [autoDelayAfterDoneMs, setAutoDelayAfterDoneMs] = useState("1200");
   const [autoRunning, setAutoRunning] = useState(false);
   const [autoStarting, setAutoStarting] = useState(false);
   const [autoProcessed, setAutoProcessed] = useState(0);
@@ -27,25 +85,17 @@ export default function ChatGptTab() {
   const [autoLastError, setAutoLastError] = useState("");
   const [autoLastCodePreview, setAutoLastCodePreview] = useState("");
   const [autoCurrentJsonPreview, setAutoCurrentJsonPreview] = useState("");
-  const [autoChatTabId, setAutoChatTabId] = useState<number | null>(null);
+  const [autoFrameId, setAutoFrameId] = useState<string | null>(null);
 
   const autoRunningRef = useRef(false);
+  const autoFrameIdRef = useRef<string | null>(null);
   const autoInitialPromptRef = useRef("");
 
   useEffect(() => {
-    chrome.storage.local.get(
-      ["autoPromptId", "autoBatchSize", "autoDelayBeforePollMs", "autoDelayAfterDoneMs"],
-      (data) => {
-        if (typeof data.autoPromptId === "string") setAutoPromptId(data.autoPromptId);
-        if (typeof data.autoBatchSize === "string") setAutoBatchSize(data.autoBatchSize);
-        if (typeof data.autoDelayBeforePollMs === "string") {
-          setAutoDelayBeforePollMs(data.autoDelayBeforePollMs);
-        }
-        if (typeof data.autoDelayAfterDoneMs === "string") {
-          setAutoDelayAfterDoneMs(data.autoDelayAfterDoneMs);
-        }
-      }
-    );
+    chrome.storage.local.get(["autoPromptId", "autoBatchSize"], (data) => {
+      if (typeof data.autoPromptId === "string") setAutoPromptId(data.autoPromptId);
+      if (typeof data.autoBatchSize === "string") setAutoBatchSize(data.autoBatchSize);
+    });
   }, []);
 
   useEffect(() => {
@@ -64,26 +114,51 @@ export default function ChatGptTab() {
     chrome.storage.local.set({
       autoPromptId,
       autoBatchSize,
-      autoDelayBeforePollMs,
-      autoDelayAfterDoneMs,
     });
-  }, [autoBatchSize, autoDelayAfterDoneMs, autoDelayBeforePollMs, autoPromptId]);
+  }, [autoBatchSize, autoPromptId]);
 
   useEffect(() => {
     autoRunningRef.current = autoRunning;
   }, [autoRunning]);
 
-  const sendMessageToTab = useCallback(async (tabId: number, message: unknown) => {
-    return sendToChatGptScript<Record<string, unknown>>(tabId, message);
+  const cleanupAutoFrame = useCallback(async () => {
+    const frameId = autoFrameIdRef.current;
+    if (!frameId) return;
+    await chatgptPageRemoveFrame(frameId).catch(() => {});
+    await removeLocalFrame(frameId).catch(() => {});
+    autoFrameIdRef.current = null;
+    setAutoFrameId(null);
   }, []);
 
-  const getChatGptTab = useCallback(async (): Promise<chrome.tabs.Tab | null> => {
-    const tabs = await chrome.tabs.query({});
-    return (
-      tabs.find((tab) => /^https:\/\/(chatgpt\.com|chat\.openai\.com)\//i.test(tab.url ?? "")) ??
-      null
-    );
-  }, []);
+  const ensureAutoFrame = useCallback(
+    async (promptId: string, promptName: string, master: string): Promise<string> => {
+      const existing = await findAutoScriptFrame();
+      const frameId = existing?.id ?? newFrameId();
+      const record: ChatGptFrameRecord = {
+        id: frameId,
+        path: AUTO_SCRIPT_PATH,
+        promptId,
+        promptName,
+        status: "starting",
+        createdAt: existing?.createdAt ?? Date.now(),
+      };
+
+      await upsertLocalFrame(record);
+      autoFrameIdRef.current = frameId;
+      setAutoFrameId(frameId);
+
+      const ping = await chatgptPagePing(frameId).catch(() => null);
+      if (ping?.ok && ping.hasConversation) {
+        await upsertLocalFrame({ ...record, status: "ready", error: undefined });
+        return frameId;
+      }
+
+      await seedAutoFrame(frameId, master);
+      await upsertLocalFrame({ ...record, status: "ready", error: undefined });
+      return frameId;
+    },
+    []
+  );
 
   const toggleAutoRun = useCallback(async () => {
     if (autoRunningRef.current) {
@@ -105,49 +180,45 @@ export default function ChatGptTab() {
     setAutoLastError("");
     setAutoStatus("Starting...");
 
+    const promptName =
+      autoPromptOptions.find((option) => option.id === autoPromptId)?.name ?? autoPromptId;
+
     try {
       const promptText = await gqlRelayPromptContent(autoPromptId);
       if (!promptText.trim()) throw new Error("Selected prompt is empty");
       autoInitialPromptRef.current = promptText;
-      await sleep(400);
+
+      setAutoStatus("Opening ChatGPT page…");
+      await ensureChatGptPageTab({ activate: false, create: true });
+      await waitForChatGptPagePort();
+
+      setAutoStatus("Preparing auto frame…");
+      await ensureAutoFrame(autoPromptId, promptName, promptText);
     } catch (err) {
       autoRunningRef.current = false;
       setAutoRunning(false);
       setAutoStarting(false);
       setAutoStatus(err instanceof Error ? err.message : "Failed to start");
+      await cleanupAutoFrame();
       return;
     }
 
     setAutoStarting(false);
 
     const batchSize = Math.max(1, Number.parseInt(autoBatchSize, 10) || 10);
-    const delayBeforePoll = Math.max(0, Number.parseInt(autoDelayBeforePollMs, 10) || 2000);
-    const delayAfterDone = Math.max(0, Number.parseInt(autoDelayAfterDoneMs, 10) || 1200);
     const pollMs = 3000;
     let processedInCurrentChat = 0;
-    let chatTabId: number | null = null;
+    let frameId = autoFrameIdRef.current;
 
     while (autoRunningRef.current) {
       try {
-        if (chatTabId == null) {
-          setAutoStatus("Finding chatgpt.com tab...");
-          let tab = await getChatGptTab();
-          if (!tab?.id) {
-            setAutoStatus("Opening chatgpt.com...");
-            tab = await chrome.tabs.create({ url: "https://chatgpt.com/" });
-            await sleep(3000);
-          }
-          if (!tab?.id) throw new Error("Unable to open chatgpt.com tab.");
-
-          chatTabId = tab.id;
-          setAutoChatTabId(chatTabId);
-          setAutoStatus("Checking content script...");
-          const ping = (await sendMessageToTab(chatTabId, {
-            action: "chatgptPing",
-          })) as { ok: boolean; isChatGpt?: boolean; error?: string };
-          if (!ping?.ok || !ping.isChatGpt) {
-            throw new Error(ping?.error || "Content script is not available on chatgpt.com tab.");
-          }
+        if (!frameId) {
+          setAutoStatus("Preparing auto frame…");
+          frameId = await ensureAutoFrame(
+            autoPromptId,
+            promptName,
+            autoInitialPromptRef.current
+          );
         }
 
         if (!autoRunningRef.current) break;
@@ -162,29 +233,30 @@ export default function ChatGptTab() {
           continue;
         }
 
-        if (processedInCurrentChat === 0 || processedInCurrentChat >= batchSize) {
-          setAutoStatus("Creating new chat...");
-          const newChatRes = (await sendMessageToTab(chatTabId, {
-            action: "chatgptNewChat",
-            initialPrompt: autoInitialPromptRef.current,
-            delayMsAfterCreate: 1500,
-            timeoutMs: 90000,
-          })) as { ok: boolean; error?: string };
-          if (!newChatRes.ok) throw new Error(newChatRes.error || "Failed to create new chat.");
+        if (processedInCurrentChat >= batchSize) {
+          setAutoStatus("Creating new chat on chatgpt.html…");
+          await refreshAutoChat(frameId, autoInitialPromptRef.current);
           processedInCurrentChat = 0;
         }
 
         const jsonText = JSON.stringify(nextData.data);
         setAutoCurrentJsonPreview(jsonText.slice(0, 300));
-        setAutoStatus("Sending JSON to ChatGPT...");
+        setAutoStatus("Sending JSON to ChatGPT frame…");
 
-        const submitRes = (await sendMessageToTab(chatTabId, {
-          action: "chatgptSubmitPrompt",
+        await upsertLocalFrame({
+          id: frameId,
+          path: AUTO_SCRIPT_PATH,
+          promptId: autoPromptId,
+          promptName,
+          status: "busy",
+          createdAt: Date.now(),
+        });
+
+        const submitRes = await chatgptPageSubmitPrompt({
+          frameId,
           prompt: jsonText,
-          delayMsBeforePoll: delayBeforePoll,
-          delayMsAfterDone: delayAfterDone,
           timeoutMs: 240000,
-        })) as { ok: boolean; code?: string; error?: string };
+        });
 
         if (!submitRes.ok) throw new Error(submitRes.error || "Failed to submit prompt.");
 
@@ -213,26 +285,36 @@ export default function ChatGptTab() {
         processedInCurrentChat += 1;
         setAutoProcessed((value) => value + 1);
         setAutoStatus(`Imported${nextData.filename ? ` · ${nextData.filename}` : ""}`);
+        await upsertLocalFrame({
+          id: frameId,
+          path: AUTO_SCRIPT_PATH,
+          promptId: autoPromptId,
+          promptName,
+          status: "ready",
+          createdAt: Date.now(),
+        });
       } catch (err) {
         if (!autoRunningRef.current) break;
         setAutoLastError(err instanceof Error ? err.message : "Auto run failed");
         setAutoStatus("Error - retrying...");
-        chatTabId = null;
+        frameId = null;
+        autoFrameIdRef.current = null;
+        setAutoFrameId(null);
         await sleep(pollMs);
       }
     }
 
+    await cleanupAutoFrame();
     setAutoStatus("Stopped");
     autoRunningRef.current = false;
     setAutoRunning(false);
     setAutoStarting(false);
   }, [
     autoBatchSize,
-    autoDelayAfterDoneMs,
-    autoDelayBeforePollMs,
     autoPromptId,
-    getChatGptTab,
-    sendMessageToTab,
+    autoPromptOptions,
+    cleanupAutoFrame,
+    ensureAutoFrame,
   ]);
 
   return (
@@ -240,35 +322,17 @@ export default function ChatGptTab() {
       <p style={{ margin: "0 0 8px", fontSize: "11px", fontWeight: 600, color: "#3f3f46" }}>
         Auto script
       </p>
-      <div style={{ marginBottom: "6px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px" }}>
-        <div>
-          <label>New chat every N items</label>
-          <input
-            type="number"
-            min={1}
-            value={autoBatchSize}
-            onChange={(e) => setAutoBatchSize(e.target.value)}
-            disabled={autoRunning}
-          />
-        </div>
-        <div>
-          <label>Delay before poll (ms)</label>
-          <input
-            type="number"
-            min={0}
-            value={autoDelayBeforePollMs}
-            onChange={(e) => setAutoDelayBeforePollMs(e.target.value)}
-            disabled={autoRunning}
-          />
-        </div>
-      </div>
+      <p style={{ margin: "0 0 8px", fontSize: "11px", color: "#71717a", lineHeight: 1.35 }}>
+        Runs on the extension ChatGPT page (<code>chatgpt.html</code>) iframe — not a top-level
+        chatgpt.com tab.
+      </p>
       <div style={{ marginBottom: "6px" }}>
-        <label>Delay after complete (ms)</label>
+        <label>New chat every N items</label>
         <input
           type="number"
-          min={0}
-          value={autoDelayAfterDoneMs}
-          onChange={(e) => setAutoDelayAfterDoneMs(e.target.value)}
+          min={1}
+          value={autoBatchSize}
+          onChange={(e) => setAutoBatchSize(e.target.value)}
           disabled={autoRunning}
         />
       </div>
@@ -308,7 +372,7 @@ export default function ChatGptTab() {
       </div>
       <p style={{ margin: "6px 0 0", fontSize: "11px", color: "#3f3f46" }}>
         Status: {autoStatus}
-        {autoChatTabId != null ? ` · Tab ${autoChatTabId}` : ""}
+        {autoFrameId ? ` · frame ${autoFrameId}` : ""}
       </p>
       <p style={{ margin: "2px 0 0", fontSize: "11px", color: "#3f3f46" }}>
         Processed: {autoProcessed} · Remaining: {autoRemaining ?? "-"}

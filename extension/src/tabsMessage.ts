@@ -5,28 +5,44 @@ function actionOf(message: unknown): string | undefined {
   return undefined;
 }
 
+export type TabsSendOptions = {
+  frameId?: number;
+};
+
 /** Logged wrapper around chrome.tabs.sendMessage for debugging. */
 export async function tabsSendMessage<T = unknown>(
   tabId: number,
-  message: unknown
+  message: unknown,
+  options?: TabsSendOptions
 ): Promise<T> {
   const action = actionOf(message);
-  console.log("[tabs.sendMessage] →", { tabId, action, message });
+  const frameId = options?.frameId;
+  console.log("[tabs.sendMessage] →", { tabId, frameId, action, message });
   try {
-    const response = await chrome.tabs.sendMessage(tabId, message);
-    console.log("[tabs.sendMessage] ←", { tabId, action, response });
+    const response =
+      frameId != null
+        ? await chrome.tabs.sendMessage(tabId, message, { frameId })
+        : await chrome.tabs.sendMessage(tabId, message);
+    console.log("[tabs.sendMessage] ←", { tabId, frameId, action, response });
     return response as T;
   } catch (error) {
-    console.warn("[tabs.sendMessage] ✗", { tabId, action, error });
+    console.warn("[tabs.sendMessage] ✗", { tabId, frameId, action, error });
     throw error;
   }
 }
 
 /** Inject a content script file into a tab. The scripts self-guard so a repeat
  * injection into an already-initialized page is a no-op (no duplicate copy). */
-export async function injectContentScript(tabId: number, file: string): Promise<void> {
-  console.log("[tabs.sendMessage] injecting", { tabId, file });
-  await chrome.scripting.executeScript({ target: { tabId }, files: [file] });
+export async function injectContentScript(
+  tabId: number,
+  file: string,
+  options?: TabsSendOptions
+): Promise<void> {
+  const frameId = options?.frameId;
+  console.log("[tabs.sendMessage] injecting", { tabId, frameId, file });
+  const target =
+    frameId != null ? { tabId, frameIds: [frameId] } : { tabId };
+  await chrome.scripting.executeScript({ target, files: [file] });
 }
 
 /**
@@ -37,18 +53,23 @@ export async function injectContentScript(tabId: number, file: string): Promise<
 export async function sendToContentScript<T = unknown>(
   tabId: number,
   file: string,
-  message: unknown
+  message: unknown,
+  options?: TabsSendOptions
 ): Promise<T> {
   try {
-    return await tabsSendMessage<T>(tabId, message);
+    return await tabsSendMessage<T>(tabId, message, options);
   } catch {
-    await injectContentScript(tabId, file);
-    return await tabsSendMessage<T>(tabId, message);
+    await injectContentScript(tabId, file, options);
+    return await tabsSendMessage<T>(tabId, message, options);
   }
 }
 
-export function sendToChatGptScript<T = unknown>(tabId: number, message: unknown): Promise<T> {
-  return sendToContentScript<T>(tabId, "chatgpt.js", message);
+export function sendToChatGptScript<T = unknown>(
+  tabId: number,
+  message: unknown,
+  options?: TabsSendOptions
+): Promise<T> {
+  return sendToContentScript<T>(tabId, "chatgpt.js", message, options);
 }
 
 export function sendToPageScript<T = unknown>(tabId: number, message: unknown): Promise<T> {

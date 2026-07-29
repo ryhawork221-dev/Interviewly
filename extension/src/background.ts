@@ -1,4 +1,16 @@
 import { dispatchRealMouseClick } from "./bot/dispatchRealMouseClick";
+import {
+  keepChatGptTabAlive,
+  releaseAllChatGptTabKeepAlives,
+  releaseChatGptTabKeepAlive,
+} from "./chatgpt/keepAlive";
+import {
+  CHATGPT_PAGE_PORT,
+  type ChatGptPagePortRequest,
+  type ChatGptPagePortResponse,
+  type ChatGptPageRpcMessage,
+  type ChatGptPageRpcResult,
+} from "./chatgpt/port";
 
 function openSidePanel(windowId: number) {
   chrome.sidePanel.open({ windowId }).catch(() => {});
@@ -46,31 +58,191 @@ chrome.commands.onCommand.addListener((command: string) => {
   });
 });
 
-/** Content script → service worker: trusted viewport click on the sender tab. */
+// ---------------------------------------------------------------------------
+// ChatGPT page long-lived port (works while the tab is unfocused)
+// ---------------------------------------------------------------------------
+
+type PendingRpc = {
+  resolve: (result: ChatGptPageRpcResult) => void;
+  reject: (error: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+};
+
+let chatgptPagePort: chrome.runtime.Port | null = null;
+let chatgptPageTabId: number | null = null;
+const pendingById = new Map<string, PendingRpc>();
+
+function rejectAllPending(reason: string): void {
+  for (const [, pending] of pendingById) {
+    clearTimeout(pending.timer);
+    pending.reject(new Error(reason));
+  }
+  pendingById.clear();
+}
+
+function clearChatGptPagePort(port: chrome.runtime.Port): void {
+  if (chatgptPagePort !== port) return;
+  chatgptPagePort = null;
+  const tabId = chatgptPageTabId;
+  chatgptPageTabId = null;
+  rejectAllPending("ChatGPT page port disconnected");
+  if (tabId != null) {
+    void releaseChatGptTabKeepAlive(tabId);
+  }
+}
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== CHATGPT_PAGE_PORT) return;
+
+  if (chatgptPagePort) {
+    try {
+      chatgptPagePort.disconnect();
+    } catch {
+      /* ignore */
+    }
+  }
+
+  chatgptPagePort = port;
+  chatgptPageTabId = port.sender?.tab?.id ?? null;
+
+  if (chatgptPageTabId != null) {
+    void keepChatGptTabAlive(chatgptPageTabId).catch(() => {});
+  }
+
+  port.onMessage.addListener((msg: ChatGptPagePortResponse) => {
+    if (!msg || msg.type !== "response" || typeof msg.id !== "string") return;
+    const pending = pendingById.get(msg.id);
+    if (!pending) return;
+    pendingById.delete(msg.id);
+    clearTimeout(pending.timer);
+    pending.resolve(msg.result ?? { ok: false, error: "Empty ChatGPT page result" });
+  });
+
+  port.onDisconnect.addListener(() => {
+    clearChatGptPagePort(port);
+  });
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  if (tabId !== chatgptPageTabId) return;
+  const port = chatgptPagePort;
+  if (port) {
+    try {
+      port.disconnect();
+    } catch {
+      /* ignore */
+    }
+    clearChatGptPagePort(port);
+  } else {
+    void releaseChatGptTabKeepAlive(tabId);
+  }
+});
+
+function rpcViaChatGptPagePort(
+  message: ChatGptPageRpcMessage,
+  timeoutMs = 300_000
+): Promise<ChatGptPageRpcResult> {
+  return new Promise((resolve, reject) => {
+    const port = chatgptPagePort;
+    if (!port) {
+      reject(
+        new Error(
+          "ChatGPT page is not connected. Start Local Listen (keep the ChatGPT page open in the background)."
+        )
+      );
+      return;
+    }
+
+    if (chatgptPageTabId != null) {
+      void keepChatGptTabAlive(chatgptPageTabId).catch(() => {});
+    }
+
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const timer = setTimeout(() => {
+      pendingById.delete(id);
+      reject(new Error("ChatGPT page timed out (background tab may still be throttled)"));
+    }, timeoutMs);
+
+    pendingById.set(id, { resolve, reject, timer });
+
+    const request: ChatGptPagePortRequest = { type: "request", id, message };
+    try {
+      port.postMessage(request);
+    } catch (err) {
+      pendingById.delete(id);
+      clearTimeout(timer);
+      reject(err instanceof Error ? err : new Error("Failed to post to ChatGPT page port"));
+    }
+  });
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (msg?.action !== "botDispatchRealMouseClick") return;
+  if (msg?.action === "botDispatchRealMouseClick") {
+    const tabId = sender.tab?.id;
+    const clientX = typeof msg.clientX === "number" ? msg.clientX : NaN;
+    const clientY = typeof msg.clientY === "number" ? msg.clientY : NaN;
 
-  const tabId = sender.tab?.id;
-  const clientX = typeof msg.clientX === "number" ? msg.clientX : NaN;
-  const clientY = typeof msg.clientY === "number" ? msg.clientY : NaN;
+    if (tabId == null) {
+      sendResponse({ ok: false, error: "No sender tab" });
+      return;
+    }
+    if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) {
+      sendResponse({ ok: false, error: "Invalid click coordinates" });
+      return;
+    }
 
-  if (tabId == null) {
-    sendResponse({ ok: false, error: "No sender tab" });
-    return;
+    void dispatchRealMouseClick(tabId, clientX, clientY)
+      .then(() => sendResponse({ ok: true }))
+      .catch((error) =>
+        sendResponse({
+          ok: false,
+          error: error instanceof Error ? error.message : "Trusted mouse click failed",
+        })
+      );
+
+    return true;
   }
-  if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) {
-    sendResponse({ ok: false, error: "Invalid click coordinates" });
-    return;
+
+  if (msg?.action === "chatgptPageRpc") {
+    const message = msg.message as ChatGptPageRpcMessage | undefined;
+    if (!message || typeof message.action !== "string") {
+      sendResponse({ ok: false, error: "Invalid ChatGPT page RPC" });
+      return true;
+    }
+    void rpcViaChatGptPagePort(message)
+      .then((result) => sendResponse(result))
+      .catch((error) =>
+        sendResponse({
+          ok: false,
+          error: error instanceof Error ? error.message : "ChatGPT page RPC failed",
+        })
+      );
+    return true;
   }
 
-  void dispatchRealMouseClick(tabId, clientX, clientY)
-    .then(() => sendResponse({ ok: true }))
-    .catch((error) =>
-      sendResponse({
-        ok: false,
-        error: error instanceof Error ? error.message : "Trusted mouse click failed",
-      })
-    );
+  if (msg?.action === "chatgptPageKeepAlive") {
+    const tabId = typeof msg.tabId === "number" ? msg.tabId : chatgptPageTabId;
+    if (tabId == null) {
+      sendResponse({ ok: false, error: "No ChatGPT page tab" });
+      return true;
+    }
+    void keepChatGptTabAlive(tabId)
+      .then(() => sendResponse({ ok: true }))
+      .catch((error) =>
+        sendResponse({
+          ok: false,
+          error: error instanceof Error ? error.message : "Keep-alive failed",
+        })
+      );
+    return true;
+  }
 
-  return true;
+  if (msg?.action === "chatgptPageReleaseKeepAlive") {
+    void releaseAllChatGptTabKeepAlives()
+      .then(() => sendResponse({ ok: true }))
+      .catch(() => sendResponse({ ok: true }));
+    return true;
+  }
+
+  return undefined;
 });

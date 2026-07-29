@@ -1,5 +1,11 @@
 // ChatGPT content script. Injected on demand into chatgpt.com tabs only.
-import { createNewChat, isChatGptPage, submitPromptAndGetResult } from "./lib/chatgpt";
+import {
+  createNewChat,
+  hasChatGptConversation,
+  isChatGptComposerReady,
+  isChatGptPage,
+  submitPromptAndGetResult,
+} from "./lib/chatgpt";
 import { runOnce } from "./lib/guard";
 
 type ChatGptMessage =
@@ -30,7 +36,14 @@ runOnce("__interviewlyChatgptContent", () => {
 
     (async () => {
       if (msg.action === "chatgptPing") {
-        sendResponse({ ok: true, isChatGpt: isChatGptPage() });
+        const isChatGpt = isChatGptPage();
+        const composerReady = isChatGptComposerReady();
+        sendResponse({
+          ok: Boolean(isChatGpt && composerReady),
+          isChatGpt,
+          composerReady,
+          hasConversation: composerReady ? hasChatGptConversation() : false,
+        });
         return;
       }
 

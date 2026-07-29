@@ -3,8 +3,29 @@
   "name": "Interviewly",
   "version": "1.0.0",
   "description": "Interviewly — resumes and job tools from the web app",
-  "permissions": ["storage", "cookies", "tabs", "scripting", "activeTab", "sidePanel", "contextMenus", "debugger"],
+  "permissions": [
+    "storage",
+    "cookies",
+    "tabs",
+    "scripting",
+    "activeTab",
+    "sidePanel",
+    "contextMenus",
+    "debugger",
+    "webNavigation",
+    "declarativeNetRequest",
+    "declarativeNetRequestWithHostAccess"
+  ],
   "host_permissions": ["<all_urls>"],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "allow_chatgpt_iframe",
+        "enabled": true,
+        "path": "rules/allow-chatgpt-iframe.json"
+      }
+    ]
+  },
   "side_panel": {
     "default_path": "sidepanel.html"
   },

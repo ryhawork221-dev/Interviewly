@@ -12,6 +12,12 @@ import {
   type ApplyBatchApplication,
   type ExtensionProfile,
 } from "../graphql";
+import {
+  FRAMES_STORAGE_KEY,
+  formatQaPathLabel,
+  getQaPathOptions,
+  type QaPathOption,
+} from "../chatgpt/frames";
 
 const APPLY_BATCH_STORAGE_KEY = "applyBatchState";
 
@@ -134,7 +140,7 @@ export default function ApplyBatchSection() {
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [remainingCounts, setRemainingCounts] = useState<Record<string, number>>({});
 
-  const [paths, setPaths] = useState<string[]>(["Select target"]);
+  const [pathOptions, setPathOptions] = useState<QaPathOption[]>([]);
   const [targetPath, setTargetPath] = useState("");
   const [answer, setAnswer] = useState("");
   const answerUnsubRef = useRef<null | (() => void)>(null);
@@ -165,10 +171,19 @@ export default function ApplyBatchSection() {
   const refreshPaths = useCallback(async () => {
     try {
       const list = await gqlListeningPaths();
-      setPaths(["Select target", ...list]);
-      setTargetPath((prev) => (prev && list.includes(prev) ? prev : list[0] ?? ""));
+      const options = await getQaPathOptions(list);
+      setPathOptions(options);
+      setTargetPath((prev) => {
+        if (prev && options.some((o) => o.path === prev)) return prev;
+        return options[0]?.path ?? "";
+      });
     } catch {
-      setPaths([]);
+      const options = await getQaPathOptions([]).catch(() => [] as QaPathOption[]);
+      setPathOptions(options);
+      setTargetPath((prev) => {
+        if (prev && options.some((o) => o.path === prev)) return prev;
+        return options[0]?.path ?? "";
+      });
     }
   }, []);
 
@@ -196,6 +211,13 @@ export default function ApplyBatchSection() {
 
   useEffect(() => {
     void refreshPaths();
+    const onStorage = (
+      changes: { [key: string]: chrome.storage.StorageChange },
+      area: string
+    ) => {
+      if (area === "local" && changes[FRAMES_STORAGE_KEY]) void refreshPaths();
+    };
+    chrome.storage.onChanged.addListener(onStorage);
 
     const loadStored = (): Promise<ApplyBatchPersistedState | null> =>
       new Promise((resolve) => {
@@ -230,6 +252,7 @@ export default function ApplyBatchSection() {
       });
 
     return () => {
+      chrome.storage.onChanged.removeListener(onStorage);
       answerUnsubRef.current?.();
       clearStopTimer();
     };
@@ -426,20 +449,24 @@ export default function ApplyBatchSection() {
     setCanStop(false);
     setError("");
     setAnswer("");
-    setStatus(`Sending to "${path}"…`);
     stopTimerRef.current = window.setTimeout(() => setCanStop(true), 3000);
+
     try {
+      const local = pathOptions.find((o) => o.path === path)?.local === true;
+      setStatus(`Sending to "${path}"${local ? " (local)" : ""}…`);
       const trackId = await gqlSendApplicationQuestions({
         applicationId: selected.applicationId,
         path,
         questions: text,
       });
 
-      setStatus(`Waiting for answer from "${path}"…`);
+      setStatus(`Waiting for answer from "${path}"${local ? " (local)" : ""}…`);
       answerUnsubRef.current = subscribeApplicationAnswer(trackId, {
         next: (received) => {
           setAnswer(received);
-          setStatus(`Answer received for ${selected.company || "job"}`);
+          setStatus(
+            `Answer received for ${selected.company || "job"}${local ? " (local)" : ""}`
+          );
           resetSendState();
           answerUnsubRef.current?.();
           answerUnsubRef.current = null;
@@ -457,7 +484,7 @@ export default function ApplyBatchSection() {
       setStatus("");
       resetSendState();
     }
-  }, [questions, jobs, selectedId, targetPath, clearStopTimer, resetSendState]);
+  }, [questions, jobs, selectedId, targetPath, pathOptions, clearStopTimer, resetSendState]);
 
   return (
     <div className="panel-section-content">
@@ -657,13 +684,17 @@ export default function ApplyBatchSection() {
         <select
           value={targetPath}
           onChange={(e) => setTargetPath(e.target.value)}
-          disabled={sending || paths.length === 0}
+          disabled={sending || pathOptions.length === 0}
         >
-          {paths.map((p) => (
-            <option key={p} value={p === "Select target" ? "" : p}>
-              {p}
-            </option>
-          ))}
+          {pathOptions.length === 0 ? (
+            <option value="">No listening paths</option>
+          ) : (
+            pathOptions.map((o) => (
+              <option key={o.path} value={o.path}>
+                {formatQaPathLabel(o)}
+              </option>
+            ))
+          )}
         </select>
         <button
           type="button"

@@ -21,6 +21,12 @@ import { isLeverExternalSuccessUrl } from "../bot/scenarios/lever/leverUrls";
 import { detectScenarioId } from "../bot/scenarioId";
 import type { BotResumeBlob, BotStartConfig } from "../bot/types";
 import { coverLetterTextToBlob } from "../coverLetterPdf";
+import {
+  FRAMES_STORAGE_KEY,
+  formatQaPathLabel,
+  getQaPathOptions,
+  type QaPathOption,
+} from "../chatgpt/frames";
 import { injectContentScript, sendToBotScript } from "../tabsMessage";
 
 function sleep(ms: number): Promise<void> {
@@ -46,6 +52,7 @@ async function fetchResumeBlob(applicationId: string, templateId?: string): Prom
   return { dataBase64: arrayBufferToBase64(buffer), filename: "resume.pdf" };
 }
 
+/** Same API for local and remote paths — local frames answer via server subscription. */
 function askChatGpt(
   applicationId: string,
   path: string,
@@ -399,7 +406,7 @@ function BotApplyActivityLog({
 }
 
 export default function BotApplySection() {
-  const [paths, setPaths] = useState<string[]>([]);
+  const [pathOptions, setPathOptions] = useState<QaPathOption[]>([]);
   const [path, setPath] = useState("");
   const [profiles, setProfiles] = useState<ExtensionProfile[]>([]);
   const [remainingCounts, setRemainingCounts] = useState<Record<string, number>>({});
@@ -894,15 +901,35 @@ export default function BotApplySection() {
   const refreshPaths = useCallback(async () => {
     try {
       const list = await gqlListeningPaths();
-      setPaths(list);
-      setPath((prev) => (prev && list.includes(prev) ? prev : list[0] ?? ""));
+      const options = await getQaPathOptions(list);
+      setPathOptions(options);
+      setPath((prev) => {
+        if (prev && options.some((o) => o.path === prev)) return prev;
+        return options[0]?.path ?? "";
+      });
     } catch {
-      setPaths([]);
+      const options = await getQaPathOptions([]).catch(() => [] as QaPathOption[]);
+      setPathOptions(options);
+      setPath((prev) => {
+        if (prev && options.some((o) => o.path === prev)) return prev;
+        return options[0]?.path ?? "";
+      });
     }
   }, []);
 
   useEffect(() => {
     void refreshPaths();
+    const onStorage = (
+      changes: { [key: string]: chrome.storage.StorageChange },
+      area: string
+    ) => {
+      if (area === "local" && changes[FRAMES_STORAGE_KEY]) void refreshPaths();
+    };
+    chrome.storage.onChanged.addListener(onStorage);
+    return () => chrome.storage.onChanged.removeListener(onStorage);
+  }, [refreshPaths]);
+
+  useEffect(() => {
     void gqlProfiles()
       .then((list) => {
         setProfiles(list);
@@ -911,7 +938,7 @@ export default function BotApplySection() {
       .catch(() => {
         setProfiles([]);
       });
-  }, [refreshPaths, refreshRemainingCounts]);
+  }, [refreshRemainingCounts]);
 
   const stop = useCallback(async () => {
     stopBatch();
@@ -964,14 +991,14 @@ export default function BotApplySection() {
         <select
           value={path}
           onChange={(e) => setPath(e.target.value)}
-          disabled={running || paths.length === 0}
+          disabled={running || pathOptions.length === 0}
         >
-          {paths.length === 0 ? (
+          {pathOptions.length === 0 ? (
             <option value="">No listening paths available</option>
           ) : (
-            paths.map((p) => (
-              <option key={p} value={p}>
-                {p}
+            pathOptions.map((o) => (
+              <option key={o.path} value={o.path}>
+                {formatQaPathLabel(o)}
               </option>
             ))
           )}

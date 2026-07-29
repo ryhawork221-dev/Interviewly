@@ -66,6 +66,22 @@ export function isChatGptPage(): boolean {
   );
 }
 
+/** True when the main chat composer is present (not a nested chatgpt.com frame). */
+export function isChatGptComposerReady(): boolean {
+  return isChatGptPage() && Boolean(getPromptInput());
+}
+
+/** True when this chat already has at least one message (skip re-seed if still alive). */
+export function hasChatGptConversation(): boolean {
+  if (
+    document.querySelectorAll('[data-message-author-role="assistant"]').length > 0 ||
+    document.querySelectorAll('[data-message-author-role="user"]').length > 0
+  ) {
+    return true;
+  }
+  return document.querySelectorAll("article").length > 0;
+}
+
 async function waitUntil(
   condition: () => boolean,
   { timeoutMs = 60000, intervalMs = 250 }: { timeoutMs?: number; intervalMs?: number } = {}
