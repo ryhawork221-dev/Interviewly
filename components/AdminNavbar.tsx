@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { Button } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import {
   Dialog,
   DialogClose,
@@ -50,6 +51,7 @@ export function AdminNavbar() {
               </Button>
             );
           })}
+          <ThemeToggle className="ml-1" />
           <Dialog>
             <DialogTrigger
               render={

@@ -9,6 +9,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { BubbleReactions } from "@/components/ui/bubble";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import {
   Dialog,
   DialogClose,
@@ -140,6 +141,7 @@ export function Navbar() {
               </Button>
             );
           })}
+          <ThemeToggle className="ml-1" />
           <DropdownMenu>
             <DropdownMenuTrigger
               className="ml-2 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
