@@ -572,6 +572,62 @@ export async function fillSelect(
   return false;
 }
 
+function closeMdfSelectMenu(input: HTMLInputElement): void {
+  input.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "Escape",
+      code: "Escape",
+      keyCode: 27,
+      which: 27,
+      bubbles: true,
+      cancelable: true,
+    })
+  );
+}
+
+/** Open an MDF react-select, read portal options, then close. */
+export async function loadMdfSelectOptions(inputId: string): Promise<string[]> {
+  const input = mdfSelectInput(inputId);
+  if (!input) return [];
+
+  openMdfSelectMenu(input);
+  await sleep(200);
+  const menu = await waitForMdfMenu();
+  if (!menu) return [];
+
+  const options = Array.from(menu.querySelectorAll(".MDFSelectBox__option"))
+    .map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  closeMdfSelectMenu(input);
+  await sleep(100);
+  return Array.from(new Set(options));
+}
+
+/** Match en/em dashes so ChatGPT "5-7 years" maps to "5–7 years". */
+function normalizeSelectOptionText(value: string): string {
+  return normalizeText(value).replace(/[–—−]/g, "-");
+}
+
+/** Fill MDF/VDL react-select or sdf-select-simple by exact (dash-normalized) option text. */
+export async function fillSelectByValue(inputId: string, value: string): Promise<boolean> {
+  const kind = adpSelectKind(inputId);
+  if (kind === "mdf" || kind === "vdl") {
+    const target = normalizeSelectOptionText(value);
+    return fillSelect(inputId, (options) => {
+      const exact = options.find((o) => normalizeSelectOptionText(o) === target);
+      if (exact) return exact;
+      return (
+        options.find(
+          (o) =>
+            normalizeSelectOptionText(o).includes(target) ||
+            target.includes(normalizeSelectOptionText(o))
+        ) ?? ""
+      );
+    });
+  }
+  return fillSdfSelectByValue(inputId, value);
+}
+
 export function pickUnitedStates(options: string[]): string {
   const exact = options.find((o) => /united states$/i.test(o.trim()));
   if (exact) return exact;
@@ -622,14 +678,22 @@ function sdfSelectRoot(selectId: string): ParentNode | null {
   return select?.shadowRoot ?? select;
 }
 
+function sdfSelectHost(selectId: string): (HTMLElement & { value?: string }) | null {
+  const el = document.getElementById(selectId);
+  return el instanceof HTMLElement ? (el as HTMLElement & { value?: string }) : null;
+}
+
 function sdfSelectSelectedText(selectId: string): string {
   const root = sdfSelectRoot(selectId);
   if (!root) return "";
   const trigger = root.querySelector(".trigger-button");
   const selected = trigger?.querySelector("#selected-label, .selected-label");
-  if (selected) return (selected.textContent ?? "").trim();
+  if (selected) {
+    const text = (selected.textContent ?? "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+    if (text) return text;
+  }
   const placeholder = trigger?.querySelector("#select-placeholder");
-  const text = (placeholder?.textContent ?? "").trim();
+  const text = (placeholder?.textContent ?? "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
   if (text && !/choose an option|select currency type/i.test(text)) return text;
   return "";
 }
@@ -639,34 +703,59 @@ export function sdfSelectHasValue(selectId: string): boolean {
   return text.length > 0 && !/choose an option|select currency type/i.test(text);
 }
 
+function sdfSelectIsOpen(selectId: string): boolean {
+  const host = sdfSelectHost(selectId);
+  if (!host) return false;
+  if (host.classList.contains("open")) return true;
+  const root = sdfSelectRoot(selectId);
+  const trigger = root?.querySelector(".trigger-button");
+  return trigger?.getAttribute("aria-expanded") === "true";
+}
+
 async function openSdfSelect(selectId: string): Promise<boolean> {
   const root = sdfSelectRoot(selectId);
   if (!root) return false;
   const trigger = root.querySelector<HTMLElement>(".trigger-button");
   if (!trigger) return false;
-  trigger.click();
-  trigger.dispatchEvent(
-    new KeyboardEvent("keydown", {
-      key: "ArrowDown",
-      code: "ArrowDown",
-      keyCode: 40,
-      which: 40,
-      bubbles: true,
-      cancelable: true,
-    })
-  );
-  await sleep(250);
-  return true;
+  if (!sdfSelectIsOpen(selectId)) {
+    trigger.click();
+    await sleep(200);
+  }
+  if (!sdfSelectIsOpen(selectId)) {
+    trigger.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "ArrowDown",
+        code: "ArrowDown",
+        keyCode: 40,
+        which: 40,
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+    await sleep(200);
+  }
+  return sdfSelectIsOpen(selectId) || (await waitForSdfSelectItems(selectId, 1500)).length > 0;
 }
 
 function sdfSelectItems(selectId: string): HTMLElement[] {
-  const portalItems = Array.from(
-    document.querySelectorAll<HTMLElement>("sdf-floating-pane-portal sdf-select-item")
-  );
-  if (portalItems.length > 0) return portalItems;
+  // Prefer the active portal pane (filterable selects use portal-enabled).
+  const portals = Array.from(document.querySelectorAll("sdf-floating-pane-portal"));
+  for (const portal of portals) {
+    const pane = portal.querySelector("sdf-floating-pane:not(.floating-pane-hidden)");
+    const items = Array.from(
+      (pane ?? portal).querySelectorAll<HTMLElement>("sdf-select-item")
+    );
+    if (items.length > 0) return items;
+  }
 
   const root = sdfSelectRoot(selectId);
-  return root ? Array.from(root.querySelectorAll<HTMLElement>("sdf-select-item")) : [];
+  if (!root) return [];
+  const localPane = root.querySelector("sdf-floating-pane:not(.floating-pane-hidden)");
+  if (localPane) {
+    const items = Array.from(localPane.querySelectorAll<HTMLElement>("sdf-select-item"));
+    if (items.length > 0) return items;
+  }
+  return Array.from(root.querySelectorAll<HTMLElement>("sdf-select-item"));
 }
 
 async function waitForSdfSelectItems(selectId: string, timeoutMs = 5000): Promise<HTMLElement[]> {
@@ -694,8 +783,85 @@ function closeSdfSelect(selectId: string): void {
   );
 }
 
+function clearSdfSelectFilter(selectId: string): void {
+  const filter =
+    document.querySelector<HTMLInputElement>(
+      "sdf-floating-pane-portal input.filter, sdf-floating-pane-portal input[part='filter-input']"
+    ) ??
+    sdfSelectRoot(selectId)?.querySelector<HTMLInputElement>("input.filter, input[part='filter-input']");
+  if (!filter || !filter.value) return;
+  filter.focus();
+  filter.value = "";
+  filter.dispatchEvent(new Event("input", { bubbles: true }));
+  filter.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+/** Reset desynced sdf-select (value attr set but label empty / "undefined selected"). */
+async function resetSdfSelectValue(selectId: string): Promise<void> {
+  const host = sdfSelectHost(selectId);
+  if (!host) return;
+  if (sdfSelectHasValue(selectId)) return;
+
+  const attr = (host.getAttribute("value") ?? "").trim();
+  const prop = typeof host.value === "string" ? host.value.trim() : "";
+  if (!attr && !prop) return;
+
+  try {
+    host.value = "";
+  } catch {
+    /* ignore */
+  }
+  host.removeAttribute("value");
+  host.dispatchEvent(new Event("input", { bubbles: true }));
+  host.dispatchEvent(new Event("change", { bubbles: true }));
+  await sleep(100);
+}
+
+function clickSdfSelectItem(el: HTMLElement): void {
+  el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
+  el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true }));
+  el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true }));
+  el.click();
+}
+
+function findSdfSelectItem(items: HTMLElement[], value: string): HTMLElement | null {
+  const target = normalizeSelectOptionText(value);
+  if (!target) return null;
+
+  const scored = items.map((el) => {
+    const optionValue = normalizeSelectOptionText(el.getAttribute("value") ?? "");
+    const optionText = normalizeSelectOptionText(el.textContent ?? "");
+    let score = 0;
+    if (optionValue === target || optionText === target) score = 3;
+    else if (optionValue.includes(target) || optionText.includes(target)) score = 2;
+    else if (target.includes(optionValue) || target.includes(optionText)) score = 1;
+    return { el, score };
+  });
+  scored.sort((a, b) => b.score - a.score);
+  return scored[0]?.score > 0 ? scored[0].el : null;
+}
+
+/** Fallback when option click does not update the visible label. */
+function applySdfSelectValue(selectId: string, value: string): boolean {
+  const host = sdfSelectHost(selectId);
+  if (!host) return false;
+  try {
+    host.value = value;
+  } catch {
+    /* ignore */
+  }
+  host.setAttribute("value", value);
+  host.dispatchEvent(new Event("input", { bubbles: true }));
+  host.dispatchEvent(new Event("change", { bubbles: true }));
+  host.dispatchEvent(new CustomEvent("sdfChange", { bubbles: true, detail: { value } }));
+  return sdfSelectHasValue(selectId);
+}
+
 export async function loadSdfSelectOptions(selectId: string): Promise<string[]> {
   if (!(await openSdfSelect(selectId))) return [];
+  clearSdfSelectFilter(selectId);
+  await sleep(50);
   const items = await waitForSdfSelectItems(selectId);
   const options = items
     .map((item) => (item.getAttribute("value") || item.textContent || "").replace(/\s+/g, " ").trim())
@@ -707,32 +873,53 @@ export async function loadSdfSelectOptions(selectId: string): Promise<string[]> 
 
 export async function fillSdfSelectByValue(selectId: string, value: string): Promise<boolean> {
   if (sdfSelectHasValue(selectId)) return true;
+
+  // value attr can be set while label is empty ("undefined selected") — clear first.
+  await resetSdfSelectValue(selectId);
+  if (sdfSelectIsOpen(selectId)) closeSdfSelect(selectId);
+  await sleep(100);
+
   if (!(await openSdfSelect(selectId))) return false;
+  clearSdfSelectFilter(selectId);
+  await sleep(50);
 
   const items = await waitForSdfSelectItems(selectId);
-  const normalized = normalizeText(value);
-  for (const el of items) {
-    const optionValue = el.getAttribute("value") ?? "";
-    const optionText = el.textContent ?? "";
-    if (normalizeText(optionValue) === normalized || normalizeText(optionText) === normalized) {
-      el.click();
-      await sleep(200);
-      return sdfSelectHasValue(selectId);
-    }
+  const match = findSdfSelectItem(items, value);
+  if (match) {
+    clickSdfSelectItem(match);
+    await sleep(250);
+    if (sdfSelectHasValue(selectId)) return true;
   }
+
+  if (applySdfSelectValue(selectId, value)) {
+    closeSdfSelect(selectId);
+    return true;
+  }
+
+  closeSdfSelect(selectId);
   return false;
 }
 
 export async function fillSdfSelectFirstOption(selectId: string): Promise<boolean> {
   if (sdfSelectHasValue(selectId)) return true;
+  await resetSdfSelectValue(selectId);
   if (!(await openSdfSelect(selectId))) return false;
+  clearSdfSelectFilter(selectId);
+  await sleep(50);
   const items = await waitForSdfSelectItems(selectId);
   const item = items[0];
   if (item) {
-    item.click();
-    await sleep(200);
+    clickSdfSelectItem(item);
+    await sleep(250);
   }
-  return sdfSelectHasValue(selectId);
+  if (sdfSelectHasValue(selectId)) return true;
+  const firstValue = (item?.getAttribute("value") || item?.textContent || "").replace(/\s+/g, " ").trim();
+  if (firstValue && applySdfSelectValue(selectId, firstValue)) {
+    closeSdfSelect(selectId);
+    return true;
+  }
+  closeSdfSelect(selectId);
+  return false;
 }
 
 // --- Radio buttons ----------------------------------------------------------

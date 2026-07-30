@@ -7,11 +7,12 @@ import { findAnswerForField } from "../../answers";
 import {
   clickSdfRadio,
   clickWfnRadio,
-  fillSdfSelectByValue,
+  fillSelectByValue,
   fillSdfSelectFirstOption,
   fillSelect,
   inputHasValue,
   isWizardStep,
+  loadMdfSelectOptions,
   loadSdfSelectOptions,
   mdfSelectHasValue,
   pickUnitedStatesDollar,
@@ -59,6 +60,25 @@ function currencySelectIdInRow(row: Element): string | null {
   return inDiv?.id ?? null;
 }
 
+/**
+ * Standalone screening question rendered as React MDFSelectBox (not currency companion).
+ * Example: years of desktop experience — menu portals to body as `.MDFSelectBox__menu-portal`.
+ */
+function mdfQuestionSelectInRow(row: Element): HTMLInputElement | null {
+  if (amountInputInRow(row)) return null;
+  const currencyId = currencySelectIdInRow(row);
+  for (const input of row.querySelectorAll<HTMLInputElement>(
+    "input.MDFSelectBox__input, .css-b62m3t-container input[role='combobox']"
+  )) {
+    if (currencyId && input.id === currencyId) continue;
+    if (input.closest(".currencySelectDiv, .currencyGsrIndicatorClass, .additional-info-currency-option-list")) {
+      continue;
+    }
+    return input;
+  }
+  return null;
+}
+
 async function fillCurrencySelectInRow(row: Element): Promise<boolean> {
   const currencyId = currencySelectIdInRow(row);
   if (!currencyId) return true;
@@ -68,6 +88,7 @@ async function fillCurrencySelectInRow(row: Element): Promise<boolean> {
 
 function rowControlType(row: Element): BotFormField["type"] | null {
   if (row.querySelector("sdf-select-simple")) return "select";
+  if (mdfQuestionSelectInRow(row)) return "select";
   if (row.querySelector("sdf-radio-group, wfn-radio-button")) return "radio";
   if (row.querySelector(".vdl-date-time-picker input[type='text']")) return "date";
   if (row.querySelector("textarea")) return "textarea";
@@ -78,6 +99,9 @@ function rowControlType(row: Element): BotFormField["type"] | null {
 function fieldIdForRow(row: Element): string {
   const select = row.querySelector<HTMLElement>("sdf-select-simple");
   if (select?.id) return select.id;
+
+  const mdf = mdfQuestionSelectInRow(row);
+  if (mdf?.id) return mdf.id;
 
   const input = amountInputInRow(row);
   if (input?.id) return input.id;
@@ -129,6 +153,12 @@ function focusRowPrimaryControl(row: Element): void {
     textarea.focus();
     return;
   }
+  const mdf = mdfQuestionSelectInRow(row);
+  if (mdf) {
+    mdf.click();
+    mdf.focus();
+    return;
+  }
   const selectTrigger = row.querySelector<HTMLElement>("sdf-select-simple .trigger-button");
   if (selectTrigger) {
     selectTrigger.focus();
@@ -143,6 +173,9 @@ function rowIsFilled(row: Element): boolean {
 
   const select = row.querySelector<HTMLElement>("sdf-select-simple");
   if (select?.id && sdfSelectHasValue(select.id)) return true;
+
+  const mdf = mdfQuestionSelectInRow(row);
+  if (mdf?.id && mdfSelectHasValue(mdf.id)) return true;
 
   const radioGroup = row.querySelector("sdf-radio-group");
   if (radioGroup) {
@@ -230,7 +263,9 @@ export async function extractQuestionsForm(options: {
 
     if (type === "select" && loadSelectOptions) {
       const selectId = field.id;
-      const options = await loadSdfSelectOptions(selectId);
+      const options = mdfQuestionSelectInRow(row)
+        ? await loadMdfSelectOptions(selectId)
+        : await loadSdfSelectOptions(selectId);
       if (options.length) field.options = options;
     }
 
@@ -260,7 +295,12 @@ async function fillQuestionRow(row: Element, answer: string): Promise<boolean> {
 
   const select = row.querySelector<HTMLElement>("sdf-select-simple");
   if (select?.id) {
-    return fillSdfSelectByValue(select.id, answer);
+    return fillSelectByValue(select.id, answer);
+  }
+
+  const mdf = mdfQuestionSelectInRow(row);
+  if (mdf?.id) {
+    return fillSelectByValue(mdf.id, answer);
   }
 
   const yesRadio = row.querySelector<HTMLElement>('[id^="questionYes_"]');
