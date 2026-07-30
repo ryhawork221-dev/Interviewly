@@ -1,5 +1,7 @@
 import type { BotFormField } from "../../types";
+import { loadPageCoverLetter } from "../../pageSession";
 import {
+  attachWorkdayFileInContainer,
   commitWorkdayDateWrapper,
   dateWrapperIsValid,
   fillInputById,
@@ -11,6 +13,7 @@ import {
   radioGroupSelected,
   selectRadioByNameValue,
   sleep,
+  workdayFileUploadComplete,
 } from "./dom";
 import {
   buttonSelectFilled,
@@ -24,6 +27,9 @@ import {
 } from "./select";
 
 const LOG_PREFIX = "[bot] workday applicationQuestions";
+
+const COVER_LETTER_FILE_DESCRIPTION =
+  "Provide the full cover letter body as plain text (paragraphs separated by blank lines). It will be converted to PDF and uploaded.";
 
 const QUESTIONS_PAGE_IDS = [
   "applyFlowPrimaryQuestionsPage",
@@ -172,6 +178,60 @@ function isSelectFilled(buttonId: string): boolean {
   return buttonSelectFilled(buttonId, undefined, true);
 }
 
+/** Required Workday file upload (e.g. Cover Letter) inside a formField. */
+function findFileUploadInField(fieldEl: Element): { id: string; container: Element } | null {
+  // My Experience Resume/CV uses attachments-FileUpload and is filled separately.
+  if (fieldEl.querySelector('[data-automation-id="attachments-FileUpload"]')) return null;
+
+  const upload =
+    fieldEl.querySelector('[data-automation-id$="-FileUpload"]') ??
+    (fieldEl.querySelector('input[data-automation-id="file-upload-input-ref"], input[type="file"]')
+      ? fieldEl
+      : null);
+  if (!upload) return null;
+  if (upload.getAttribute("data-automation-id") === "attachments-FileUpload") return null;
+
+  const selectBtn = upload.querySelector<HTMLButtonElement>(
+    'button[data-automation-id="select-files"][id]'
+  );
+  const id =
+    selectBtn?.id?.trim() ||
+    upload.getAttribute("data-automation-id")?.trim() ||
+    fieldEl.getAttribute("data-fkit-id")?.trim() ||
+    "";
+  if (!id) return null;
+  return { id, container: upload };
+}
+
+function fileUploadContainerByFieldId(fieldId: string): Element | null {
+  const byId = document.getElementById(fieldId);
+  if (byId) {
+    return (
+      byId.closest('[data-automation-id$="-FileUpload"]') ??
+      byId.closest('[data-automation-id^="formField-"]') ??
+      byId.parentElement
+    );
+  }
+  return document.querySelector(`[data-automation-id="${CSS.escape(fieldId)}"]`);
+}
+
+function isFileUploadFilled(fieldId: string): boolean {
+  return workdayFileUploadComplete(fileUploadContainerByFieldId(fieldId));
+}
+
+function fillFileUploadAnswer(fieldId: string): boolean {
+  if (isFileUploadFilled(fieldId)) return true;
+  const container = fileUploadContainerByFieldId(fieldId);
+  if (!container) return false;
+  const blob = loadPageCoverLetter(fieldId);
+  if (!blob?.dataBase64) return false;
+  return attachWorkdayFileInContainer(
+    container,
+    blob.dataBase64,
+    blob.filename ?? "cover letter.pdf"
+  );
+}
+
 export function isQuestionFieldFilled(field: BotFormField): boolean {
   switch (field.type) {
     case "select":
@@ -184,6 +244,8 @@ export function isQuestionFieldFilled(field: BotFormField): boolean {
       return checkboxGroupFilled(field.id);
     case "date":
       return dateFieldFilled(field.id);
+    case "file":
+      return isFileUploadFilled(field.id);
     case "textarea":
       return inputByIdHasValue(field.id);
     case "text":
@@ -214,6 +276,20 @@ export async function extractQuestionsForm(options: {
 
     const label = questionLabel(fieldEl);
     if (!label) continue;
+
+    const fileUpload = findFileUploadInField(fieldEl);
+    if (fileUpload) {
+      if (onlyInvalid && isFileUploadFilled(fileUpload.id)) continue;
+      fields.push({
+        id: fileUpload.id,
+        label,
+        type: "file",
+        required: true,
+        source: "question",
+        description: /cover\s*letter/i.test(label) ? COVER_LETTER_FILE_DESCRIPTION : undefined,
+      });
+      continue;
+    }
 
     const selectBtn = fieldEl.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]');
     if (selectBtn?.id) {
@@ -561,6 +637,11 @@ export async function fillQuestionsForm(
   scope: ParentNode = document
 ): Promise<void> {
   for (const field of fields) {
+    if (field.type === "file") {
+      fillFileUploadAnswer(field.id);
+      continue;
+    }
+
     const raw = answers[field.id];
     if (raw == null) continue;
     const answer = Array.isArray(raw) ? raw[0] ?? "" : raw;

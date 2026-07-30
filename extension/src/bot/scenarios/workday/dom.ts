@@ -667,11 +667,11 @@ export function hasInvalidContentPage(): boolean {
   );
 }
 
-export function attachWorkdayResume(dataBase64: string, filename: string): boolean {
-  const input = document.querySelector<HTMLInputElement>(
-    'input[data-automation-id="file-upload-input-ref"]'
-  );
-  if (!(input instanceof HTMLInputElement)) return false;
+function attachFileToWorkdayInput(
+  input: HTMLInputElement,
+  dataBase64: string,
+  filename: string
+): boolean {
   try {
     const bytes = Uint8Array.from(atob(dataBase64), (c) => c.charCodeAt(0));
     const file = new File([bytes], filename || "resume.pdf", { type: "application/pdf" });
@@ -686,9 +686,36 @@ export function attachWorkdayResume(dataBase64: string, filename: string): boole
   }
 }
 
+export function attachWorkdayResume(dataBase64: string, filename: string): boolean {
+  const input = document.querySelector<HTMLInputElement>(
+    'input[data-automation-id="file-upload-input-ref"]'
+  );
+  if (!(input instanceof HTMLInputElement)) return false;
+  return attachFileToWorkdayInput(input, dataBase64, filename);
+}
+
+/** Attach a PDF to a Workday file-upload widget scoped to a container (e.g. cover letter). */
+export function attachWorkdayFileInContainer(
+  container: Element,
+  dataBase64: string,
+  filename: string
+): boolean {
+  const input = container.querySelector<HTMLInputElement>(
+    'input[data-automation-id="file-upload-input-ref"], input[type="file"]'
+  );
+  if (!(input instanceof HTMLInputElement)) return false;
+  return attachFileToWorkdayInput(input, dataBase64, filename || "cover letter.pdf");
+}
+
+/** True when a Workday file-upload section shows a successful attachment. */
+export function workdayFileUploadComplete(container: Element | null | undefined): boolean {
+  if (!container) return false;
+  if (container.querySelector('[data-automation-id="file-upload-successful"]')) return true;
+  const name = container.querySelector('[data-automation-id="file-upload-item-name"]');
+  return (name?.textContent ?? "").trim().length > 0;
+}
+
 /** True when Workday shows a successfully uploaded resume file. */
 export function resumeUploadComplete(): boolean {
-  if (document.querySelector('[data-automation-id="file-upload-successful"]')) return true;
-  const name = document.querySelector('[data-automation-id="file-upload-item-name"]');
-  return (name?.textContent ?? "").trim().length > 0;
+  return workdayFileUploadComplete(document.body);
 }
