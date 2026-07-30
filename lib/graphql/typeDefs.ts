@@ -140,6 +140,7 @@ export const typeDefs = /* GraphQL */ `
     location: String
     linkedin: String
     phone: String
+    avatar: String
     createdAt: String
     updatedAt: String
   }
@@ -152,7 +153,6 @@ export const typeDefs = /* GraphQL */ `
     linkedin: String
     phone: String
     avatar: String
-    isInterviewee: Boolean
     banned: Boolean
     isAdmin: Boolean
     accessibleProfiles: [ID!]
@@ -392,7 +392,6 @@ export const typeDefs = /* GraphQL */ `
       location: String
       linkedin: String
       phone: String
-      isInterviewee: Boolean
     ): User!
     updateUser(
       id: ID!
@@ -402,7 +401,6 @@ export const typeDefs = /* GraphQL */ `
       location: String
       linkedin: String
       phone: String
-      isInterviewee: Boolean
       accessibleProfiles: [ID!]
       accessibleTemplates: [ID!]
       accessibleInterviewees: [ID!]

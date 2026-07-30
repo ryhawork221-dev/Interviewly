@@ -126,11 +126,9 @@ export interface UserDoc {
   phone?: string;
   /** Public URL path under `/uploads/avatars/…`, or null/undefined for default. */
   avatar?: string | null;
-  /** When true, appears in interviewee pickers and ACL targets. */
-  isInterviewee?: boolean;
   accessibleProfiles: ObjectId[];
   accessibleTemplates: ObjectId[];
-  /** User ObjectIds of users with `isInterviewee` (formerly interviewers collection ids). */
+  /** User ObjectIds this account may assign/view as interviewees (always includes self). */
   accessibleInterviewees: ObjectId[];
   banned: boolean;
   isAdmin: boolean;
@@ -252,7 +250,7 @@ export interface InterviewDetails {
   date?: string;
   time?: string;
   durationMinutes?: number;
-  /** Interviewee user id (`users` with `isInterviewee: true`). */
+  /** Interviewee user id (`users` collection). */
   intervieweeId?: string;
   /** @deprecated Use intervieweeId */
   who?: string;
@@ -266,7 +264,7 @@ export interface InterviewDetails {
 }
 
 export interface IntervieweeDoc {
-  /** @deprecated Interviewees live on `users` with `isInterviewee: true`. Kept for typing legacy reads. */
+  /** @deprecated Interviewees live on `users`. Kept for typing legacy reads. */
   _id: ObjectId;
   name: string;
   email: string;

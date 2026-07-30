@@ -20,6 +20,7 @@ import { DataTableColumnHeader } from "@/components/data-table/data-table-column
 import { DataTableToolbar } from "@/components/data-table/data-table-toolbar";
 import { ScheduleTableActionBar } from "@/components/ScheduleTableActionBar";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -43,10 +44,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { resolveAvatarUrl } from "@/lib/avatar";
 import {
   createUser,
   deleteUser,
-  loadIntervieweeOptions,
   loadProfileOptions,
   loadTemplateOptions,
   loadUsers,
@@ -61,7 +62,7 @@ interface User {
   location: string;
   linkedin: string;
   phone: string;
-  isInterviewee: boolean;
+  avatar: string | null;
   banned: boolean;
   isAdmin: boolean;
   accessibleProfiles: string[];
@@ -82,11 +83,6 @@ interface Template {
   name?: string;
 }
 
-interface Interviewee {
-  _id: string;
-  name: string;
-}
-
 const BOOL_FILTER_OPTIONS = [
   { label: "Yes", value: "true" },
   { label: "No", value: "false" },
@@ -104,7 +100,7 @@ function normalizeUser(raw: Record<string, unknown>): User {
     location: String(raw.location ?? ""),
     linkedin: String(raw.linkedin ?? ""),
     phone: String(raw.phone ?? ""),
-    isInterviewee: Boolean(raw.isInterviewee),
+    avatar: typeof raw.avatar === "string" ? raw.avatar : null,
     banned: Boolean(raw.banned),
     isAdmin: Boolean(raw.isAdmin),
     accessibleProfiles: idArr(raw.accessibleProfiles),
@@ -322,7 +318,6 @@ function EditUserDialog({
   const [phone, setPhone] = useState("");
   const [banned, setBanned] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [isInterviewee, setIsInterviewee] = useState(false);
   const [accessibleProfiles, setAccessibleProfiles] = useState<string[]>([]);
   const [accessibleTemplates, setAccessibleTemplates] = useState<string[]>([]);
   const [accessibleInterviewees, setAccessibleInterviewees] = useState<string[]>([]);
@@ -336,7 +331,6 @@ function EditUserDialog({
     setPhone(user.phone);
     setBanned(user.banned);
     setIsAdmin(user.isAdmin);
-    setIsInterviewee(user.isInterviewee);
     setAccessibleProfiles([...user.accessibleProfiles]);
     setAccessibleTemplates([...user.accessibleTemplates]);
     const ivs = user.accessibleInterviewees.includes(user._id)
@@ -368,7 +362,6 @@ function EditUserDialog({
         phone: phone.trim(),
         banned,
         isAdmin,
-        isInterviewee,
         accessibleProfiles,
         accessibleTemplates,
         accessibleInterviewees: interviewees,
@@ -447,16 +440,6 @@ function EditUserDialog({
                   />
                   <Label htmlFor="edit-admin" className="font-normal">
                     Admin
-                  </Label>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Checkbox
-                    id="edit-interviewee"
-                    checked={isInterviewee}
-                    onCheckedChange={(checked) => setIsInterviewee(checked === true)}
-                  />
-                  <Label htmlFor="edit-interviewee" className="font-normal">
-                    Interviewee (assignable for interviews)
                   </Label>
                 </div>
               </div>
@@ -566,7 +549,6 @@ export default function UserManagementPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
-  const [interviewees, setInterviewees] = useState<Interviewee[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -578,7 +560,6 @@ export default function UserManagementPage() {
   const [addPassword, setAddPassword] = useState("");
   const [addBanned, setAddBanned] = useState(true);
   const [addIsAdmin, setAddIsAdmin] = useState(false);
-  const [addIsInterviewee, setAddIsInterviewee] = useState(false);
   const [addName, setAddName] = useState("");
   const [addSubmitting, setAddSubmitting] = useState(false);
   const [addError, setAddError] = useState("");
@@ -594,7 +575,6 @@ export default function UserManagementPage() {
     setAddName("");
     setAddBanned(true);
     setAddIsAdmin(false);
-    setAddIsInterviewee(false);
     setAddError("");
   }, []);
 
@@ -603,21 +583,12 @@ export default function UserManagementPage() {
       loadUsers(),
       loadProfileOptions(),
       loadTemplateOptions(),
-      loadIntervieweeOptions(),
     ])
-      .then(([u, p, t, iv]) => {
+      .then(([u, p, t]) => {
         const list = Array.isArray(u) ? u : [];
         setUsers(list.map((row: Record<string, unknown>) => normalizeUser(row)));
         setProfiles((Array.isArray(p) ? p : []) as unknown as Profile[]);
         setTemplates(Array.isArray(t) ? t : []);
-        setInterviewees(
-          Array.isArray(iv)
-            ? iv.map((row) => ({
-              _id: String(row._id),
-              name: String(row.name ?? "").trim() || String(row._id),
-            }))
-            : [],
-        );
       })
       .catch(() => { })
       .finally(() => setLoading(false));
@@ -643,16 +614,6 @@ export default function UserManagementPage() {
   );
 
   const intervieweeOptions = useMemo(
-    () =>
-      interviewees.map((iv) => ({
-        id: String(iv._id),
-        label: iv.name?.trim() ? iv.name : String(iv._id),
-      })),
-    [interviewees],
-  );
-
-  /** Labels for ACL badges — all users, so non-interviewee ids still show name/email. */
-  const intervieweeBadgeOptions = useMemo(
     () =>
       users.map((u) => ({
         id: u._id,
@@ -680,20 +641,7 @@ export default function UserManagementPage() {
     setSaving(userId);
     try {
       await updateUser({ id: userId, ...updates });
-      setUsers((prev) => {
-        const next = prev.map((u) => (u._id === userId ? { ...u, ...updates } : u));
-        if (
-          Object.prototype.hasOwnProperty.call(updates, "isInterviewee") ||
-          Object.prototype.hasOwnProperty.call(updates, "name")
-        ) {
-          setInterviewees(
-            next
-              .filter((u) => u.isInterviewee)
-              .map((u) => ({ _id: u._id, name: u.name.trim() || u.email })),
-          );
-        }
-        return next;
-      });
+      setUsers((prev) => prev.map((u) => (u._id === userId ? { ...u, ...updates } : u)));
     } catch (err) {
       throw err instanceof Error ? err : new Error("Save failed");
     } finally {
@@ -712,16 +660,9 @@ export default function UserManagementPage() {
         banned: addBanned,
         isAdmin: addIsAdmin,
         name: addName.trim(),
-        isInterviewee: addIsInterviewee,
       });
       const created = normalizeUser(data);
       setUsers((prev) => [created, ...prev]);
-      if (created.isInterviewee) {
-        setInterviewees((prev) => [
-          ...prev,
-          { _id: created._id, name: created.name.trim() || created.email },
-        ]);
-      }
       resetCreateForm();
       setCreateOpen(false);
     } catch (err) {
@@ -833,6 +774,34 @@ export default function UserManagementPage() {
         ),
       },
       {
+        id: "avatar",
+        accessorKey: "avatar",
+        size: 48,
+        minSize: 48,
+        maxSize: 48,
+        enableResizing: false,
+        enableSorting: false,
+        enableHiding: false,
+        enableColumnFilter: false,
+        meta: { label: "Avatar", className: "px-2" },
+        header: () => <span className="sr-only">Avatar</span>,
+        cell: ({ row }) => {
+          const u = row.original;
+          const label = u.name.trim() || u.email;
+          const parts = label.split(/[\s.@_\-]+/).filter(Boolean);
+          const initials =
+            parts.length >= 2
+              ? (parts[0]![0]! + parts[1]![0]!).toUpperCase()
+              : label.slice(0, 2).toUpperCase() || "?";
+          return (
+            <Avatar size="sm" className="size-8 data-[size=sm]:size-8">
+              <AvatarImage src={resolveAvatarUrl(u.avatar)} alt="" />
+              <AvatarFallback className="text-[10px]">{initials}</AvatarFallback>
+            </Avatar>
+          );
+        },
+      },
+      {
         accessorKey: "email",
         meta: { label: "Email", widthRatio: 1.5 },
         header: ({ column }) => (
@@ -929,7 +898,7 @@ export default function UserManagementPage() {
         cell: ({ row }) => (
           <ResourceAccessBadges
             selectedIds={row.original.accessibleInterviewees ?? []}
-            options={intervieweeBadgeOptions}
+            options={intervieweeOptions}
           />
         ),
       },
@@ -971,28 +940,6 @@ export default function UserManagementPage() {
         cell: ({ row }) =>
           row.original.isAdmin ? (
             <Badge variant="secondary">admin</Badge>
-          ) : null,
-      },
-      {
-        accessorKey: "isInterviewee",
-        enableSorting: false,
-        enableColumnFilter: true,
-        filterFn: (row, _columnId, filterValue) =>
-          booleanMultiSelectFilter(row.original.isInterviewee, filterValue),
-        meta: {
-          label: "Interviewee",
-          variant: "multiSelect",
-          options: BOOL_FILTER_OPTIONS,
-          widthRatio: 0.6,
-        },
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} label="Interviewee" />
-        ),
-        cell: ({ row }) =>
-          row.original.isInterviewee ? (
-            <Badge variant="default">
-              yes
-            </Badge>
           ) : null,
       },
       {
@@ -1060,7 +1007,6 @@ export default function UserManagementPage() {
     [
       deletingId,
       handleDeleteUser,
-      intervieweeBadgeOptions,
       intervieweeFilterOptions,
       intervieweeOptions,
       myUserId,
@@ -1179,16 +1125,6 @@ export default function UserManagementPage() {
                     />
                     <Label htmlFor="add-admin" className="font-normal">
                       Admin
-                    </Label>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Checkbox
-                      id="add-interviewee"
-                      checked={addIsInterviewee}
-                      onCheckedChange={(checked) => setAddIsInterviewee(checked === true)}
-                    />
-                    <Label htmlFor="add-interviewee" className="font-normal">
-                      Interviewee (assignable for interviews)
                     </Label>
                   </div>
                 </div>

@@ -17,7 +17,7 @@ export interface CollectionConfig {
   accessField?: AccessField;
   /** When true, only admins may read at all (prompts, users). */
   adminOnlyRead?: boolean;
-  /** Always applied to list/byId filters (e.g. `{ isInterviewee: true }`). */
+  /** Always applied to list/byId filters. */
   baseFilter?: Record<string, unknown>;
   /** Default sort for list queries. */
   sort?: Record<string, 1 | -1>;
@@ -143,10 +143,9 @@ export const COLLECTION_CONFIGS = {
     },
   },
   interviewees: {
-    /** Interviewees are users flagged with isInterviewee. */
+    /** Interviewees are all users. */
     collection: "users",
     accessField: "accessibleInterviewees",
-    baseFilter: { isInterviewee: true },
     sort: { name: 1 },
     projectionMap: {
       name: "name",
@@ -154,6 +153,7 @@ export const COLLECTION_CONFIGS = {
       location: "location",
       linkedin: "linkedin",
       phone: "phone",
+      avatar: "avatar",
       createdAt: "createdAt",
       updatedAt: "updatedAt",
     },
@@ -168,7 +168,7 @@ export const COLLECTION_CONFIGS = {
       location: "location",
       linkedin: "linkedin",
       phone: "phone",
-      isInterviewee: "isInterviewee",
+      avatar: "avatar",
       banned: "banned",
       isAdmin: "isAdmin",
       accessibleProfiles: "accessibleProfiles",

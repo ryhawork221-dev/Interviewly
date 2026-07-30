@@ -53,6 +53,7 @@ interface InterviewPayload {
 interface IntervieweeOption {
   _id: string;
   name: string;
+  avatar?: string | null;
 }
 
 interface Profile {

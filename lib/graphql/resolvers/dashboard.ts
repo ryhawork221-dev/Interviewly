@@ -284,7 +284,7 @@ export const dashboardQueryResolvers = {
       db.collection(collections.interviews).aggregate(intervieweeMetricsPipeline).toArray(),
       db
         .collection(collections.users)
-        .find({ isInterviewee: true })
+        .find({})
         .project({ _id: 1, name: 1 })
         .toArray(),
     ]);

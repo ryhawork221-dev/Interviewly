@@ -275,7 +275,9 @@ function InterviewsPageContent() {
     Record<string, ApplicationInterviewListRow[]>
   >({});
   const [profiles, setProfiles] = useState<ProfileOption[]>([]);
-  const [interviewees, setInterviewees] = useState<{ _id: string; name: string }[]>([]);
+  const [interviewees, setInterviewees] = useState<
+    { _id: string; name: string; avatar?: string | null }[]
+  >([]);
   const [slotsLoading, setSlotsLoading] = useState(true);
   const fetchGenRef = useRef(0);
 
@@ -473,6 +475,13 @@ function InterviewsPageContent() {
     [profiles],
   );
   const intervieweeMap = Object.fromEntries(interviewees.map((p) => [p._id, p.name || p._id]));
+  const avatarMap = useMemo(
+    () =>
+      Object.fromEntries(
+        interviewees.map((p) => [p._id, p.avatar ?? null] as const)
+      ),
+    [interviewees]
+  );
 
   const whoLabel = useCallback((iv: InterviewDetails | null | undefined): string => {
     if (!iv) return "—";
@@ -813,6 +822,7 @@ function InterviewsPageContent() {
                 profileDetailLinks={profileDetailLinks}
                 profileColors={profileColors}
                 whoLabel={whoLabel}
+                avatarMap={avatarMap}
                 onOpenInterview={openInterviewFromTimeline}
                 onDescriptionSaved={handleDescriptionSaved}
                 onBeforeOpenSheet={handleBeforeOpenSheet}
@@ -835,6 +845,7 @@ function InterviewsPageContent() {
                 profileDetailLinks={profileDetailLinks}
                 profileColors={profileColors}
                 whoLabel={whoLabel}
+                avatarMap={avatarMap}
                 onOpenInterview={openInterviewFromTimeline}
                 onDescriptionSaved={handleDescriptionSaved}
                 onBeforeOpenSheet={handleBeforeOpenSheet}

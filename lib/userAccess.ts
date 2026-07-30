@@ -40,7 +40,7 @@ export async function loadIntervieweeAccessKeys(
   const idStrings = intervieweeIds.map((id) => id.toString());
   const docs = await db
     .collection(collections.users)
-    .find({ _id: { $in: intervieweeIds }, isInterviewee: true })
+    .find({ _id: { $in: intervieweeIds } })
     .project({ name: 1 })
     .toArray();
   const names = [

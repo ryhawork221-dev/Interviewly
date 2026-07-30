@@ -545,12 +545,15 @@ export interface IntervieweeFull {
 }
 
 export async function loadIntervieweeOptions() {
-  const data = await runQuery<{ interviewees: { _id: string; name: string }[] }>(
+  const data = await runQuery<{
+    interviewees: { _id: string; name: string; avatar?: string | null }[];
+  }>(
     gql`
       query IntervieweeOptions {
         interviewees {
           _id
           name
+          avatar
         }
       }
     `,
@@ -708,7 +711,7 @@ export async function loadUsers() {
           location
           linkedin
           phone
-          isInterviewee
+          avatar
           banned
           isAdmin
           accessibleProfiles
@@ -732,7 +735,6 @@ export async function createUser(input: {
   location?: string;
   linkedin?: string;
   phone?: string;
-  isInterviewee?: boolean;
 }) {
   const data = await runMutation<{ createUser: Record<string, unknown> }>(
     gql`
@@ -745,7 +747,6 @@ export async function createUser(input: {
         $location: String
         $linkedin: String
         $phone: String
-        $isInterviewee: Boolean
       ) {
         createUser(
           email: $email
@@ -756,7 +757,6 @@ export async function createUser(input: {
           location: $location
           linkedin: $linkedin
           phone: $phone
-          isInterviewee: $isInterviewee
         ) {
           _id
           email
@@ -764,7 +764,7 @@ export async function createUser(input: {
           location
           linkedin
           phone
-          isInterviewee
+          avatar
           banned
           isAdmin
           accessibleProfiles
@@ -788,7 +788,6 @@ export async function updateUser(input: {
   location?: string;
   linkedin?: string;
   phone?: string;
-  isInterviewee?: boolean;
   accessibleProfiles?: string[];
   accessibleTemplates?: string[];
   accessibleInterviewees?: string[];
@@ -803,7 +802,6 @@ export async function updateUser(input: {
         $location: String
         $linkedin: String
         $phone: String
-        $isInterviewee: Boolean
         $accessibleProfiles: [ID!]
         $accessibleTemplates: [ID!]
         $accessibleInterviewees: [ID!]
@@ -816,7 +814,6 @@ export async function updateUser(input: {
           location: $location
           linkedin: $linkedin
           phone: $phone
-          isInterviewee: $isInterviewee
           accessibleProfiles: $accessibleProfiles
           accessibleTemplates: $accessibleTemplates
           accessibleInterviewees: $accessibleInterviewees

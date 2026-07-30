@@ -40,9 +40,11 @@ import {
 import { InterviewCalendarSlotHoverCard } from "@/components/InterviewCalendarSlotHoverCard";
 import { InterviewDescriptionSheet } from "@/components/InterviewDescriptionSheet";
 import type { ApplicationInterviewListRow } from "@/components/applicationDetailTypes";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { BubbleReactions } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
+import { resolveAvatarUrl } from "@/lib/avatar";
 import { cn } from "@/lib/utils";
 
 /** Past-slot statuses that get a status bubble on the calendar. */
@@ -219,6 +221,16 @@ function SlotRoundBadge({
   );
 }
 
+function slotInitials(label: string): string {
+  const trimmed = label.trim();
+  if (!trimmed || trimmed === "—") return "?";
+  const parts = trimmed.split(/[\s—\-]+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return (parts[0]![0]! + parts[1]![0]!).toUpperCase();
+  }
+  return trimmed.slice(0, 2).toUpperCase();
+}
+
 function InterviewTimelineSlot({
   row,
   headline,
@@ -231,6 +243,7 @@ function InterviewTimelineSlot({
   profileDetailLinks,
   profileColors,
   whoLabel,
+  avatarUrl,
   history,
   onOpenInterview,
   onDescriptionSaved,
@@ -247,6 +260,7 @@ function InterviewTimelineSlot({
   profileDetailLinks?: Record<string, string>;
   profileColors?: Record<string, string>;
   whoLabel: (iv: InterviewDetails | null | undefined) => string;
+  avatarUrl: string;
   history?: ApplicationInterviewListRow[];
   onOpenInterview: (row: TimelineInterviewRow) => void;
   onDescriptionSaved: (interviewId: string, description: string) => void;
@@ -324,7 +338,12 @@ function InterviewTimelineSlot({
   }
 
   return (
-    <InterviewCalendarSlotHoverCard row={row} whoLabel={whoLabel} history={history}>
+    <InterviewCalendarSlotHoverCard
+      row={row}
+      whoLabel={whoLabel}
+      avatarUrl={avatarUrl}
+      history={history}
+    >
       <div
         data-interview-slot={row._id}
         className={wrapperClass}
@@ -350,18 +369,29 @@ function InterviewTimelineSlot({
             className={slotClass}
             style={colorStyle}
           >
-            <span className="flex h-full w-full min-h-0 flex-col overflow-hidden">
-              <span
-                className={
-                  isCanceled
-                    ? "relative z-1 flex w-full items-start justify-between gap-0.5"
-                    : "flex w-full items-start justify-between gap-0.5"
-                }
+            <span className="flex h-full w-full min-h-0 items-start gap-1 overflow-hidden">
+              <Avatar
+                size="sm"
+                className="mt-px size-4 shrink-0 after:border-white/40 data-[size=sm]:size-4"
               >
-                <span className={headlineClass}>{headline}</span>
-                {round ? <SlotRoundBadge round={round} variant={badgeVariant} /> : null}
+                <AvatarImage src={avatarUrl} alt="" />
+                <AvatarFallback className="text-[7px] leading-none">
+                  {slotInitials(whoLabel(row.interview))}
+                </AvatarFallback>
+              </Avatar>
+              <span className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                <span
+                  className={
+                    isCanceled
+                      ? "relative z-1 flex w-full items-start justify-between gap-0.5"
+                      : "flex w-full items-start justify-between gap-0.5"
+                  }
+                >
+                  <span className={headlineClass}>{headline}</span>
+                  {round ? <SlotRoundBadge round={round} variant={badgeVariant} /> : null}
+                </span>
+                {subtitle ? <span className={subtitleClass}>{subtitle}</span> : null}
               </span>
-              {subtitle ? <span className={subtitleClass}>{subtitle}</span> : null}
             </span>
           </button>
         </InterviewDescriptionSheet>
@@ -396,6 +426,7 @@ export function InterviewCalendarTimeline({
   profileDetailLinks,
   profileColors,
   whoLabel,
+  avatarMap,
   onOpenInterview,
   onDescriptionSaved,
   onBeforeOpenSheet,
@@ -415,6 +446,8 @@ export function InterviewCalendarTimeline({
   profileDetailLinks?: Record<string, string>;
   profileColors?: Record<string, string>;
   whoLabel: (iv: InterviewDetails | null | undefined) => string;
+  /** intervieweeId → avatar path (null/missing uses default). */
+  avatarMap?: Record<string, string | null | undefined>;
   onOpenInterview: (row: TimelineInterviewRow) => void;
   onDescriptionSaved: (interviewId: string, description: string) => void;
   /** Return false to defer sheet open (call `open` later, e.g. after a gate dialog). */
@@ -628,6 +661,9 @@ export function InterviewCalendarTimeline({
                         const headline =
                           (headlineParts.join(" — ") + platformSuffix).trim() || "—";
                         const round = slotRoundLabel(iv);
+                        const avatarUrl = resolveAvatarUrl(
+                          iv?.intervieweeId ? avatarMap?.[iv.intervieweeId] : null
+                        );
 
                         const slotStyle: CSSProperties = {
                           top,
@@ -658,6 +694,7 @@ export function InterviewCalendarTimeline({
                             profileDetailLinks={profileDetailLinks}
                             profileColors={profileColors}
                             whoLabel={whoLabel}
+                            avatarUrl={avatarUrl}
                             history={historyByApplication?.[ev.row.associatedApplication]}
                             onOpenInterview={onOpenInterview}
                             onDescriptionSaved={onDescriptionSaved}

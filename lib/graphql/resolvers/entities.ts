@@ -67,6 +67,7 @@ export const entityTypeResolvers = {
     location: (doc: Doc) => String(doc.location ?? ""),
     linkedin: (doc: Doc) => String(doc.linkedin ?? ""),
     phone: (doc: Doc) => String(doc.phone ?? ""),
+    avatar: (doc: Doc) => (typeof doc.avatar === "string" ? doc.avatar : null),
   },
   User: {
     ...common,
@@ -76,7 +77,6 @@ export const entityTypeResolvers = {
     linkedin: (doc: Doc) => String(doc.linkedin ?? ""),
     phone: (doc: Doc) => String(doc.phone ?? ""),
     avatar: (doc: Doc) => (typeof doc.avatar === "string" ? doc.avatar : null),
-    isInterviewee: (doc: Doc) => Boolean(doc.isInterviewee),
     banned: (doc: Doc) => Boolean(doc.banned),
     isAdmin: (doc: Doc) => Boolean(doc.isAdmin),
     accessibleProfiles: (doc: Doc) => idArray(doc.accessibleProfiles),
@@ -260,7 +260,7 @@ export const entityMutationResolvers = {
     }
   ),
 
-  // Interviewees (stored as users with isInterviewee: true)
+  // Interviewees (all users)
   createInterviewee: requireAdmin(
     async (
       _p: unknown,
@@ -275,7 +275,7 @@ export const entityMutationResolvers = {
       let email = (args.email ?? "").trim().toLowerCase();
       if (email && !EMAIL_RE.test(email)) throw badRequest("Invalid email");
       const now = new Date();
-      const contact = { name, location, linkedin, phone, isInterviewee: true, updatedAt: now };
+      const contact = { name, location, linkedin, phone, updatedAt: now };
 
       if (email) {
         const existing = await ctx.db.collection(collections.users).findOne({ email });
@@ -322,10 +322,7 @@ export const entityMutationResolvers = {
       ctx: GraphQLContext
     ) => {
       const oid = requireValidId(args.id);
-      const existing = await ctx.db.collection(collections.users).findOne({
-        _id: oid,
-        isInterviewee: true,
-      });
+      const existing = await ctx.db.collection(collections.users).findOne({ _id: oid });
       if (!existing) throw notFound();
       const update: Record<string, unknown> = { updatedAt: new Date() };
       if (args.name !== undefined) {
@@ -354,11 +351,14 @@ export const entityMutationResolvers = {
   deleteInterviewee: requireAdmin(
     async (_p: unknown, args: { id: string }, ctx: GraphQLContext) => {
       const oid = requireValidId(args.id);
-      const result = await ctx.db.collection(collections.users).updateOne(
-        { _id: oid, isInterviewee: true },
-        { $set: { isInterviewee: false, updatedAt: new Date() } }
-      );
-      if (result.matchedCount === 0) throw notFound();
+      const me = ctx.email
+        ? await ctx.db.collection(collections.users).findOne({ email: ctx.email.toLowerCase() })
+        : null;
+      if (me && (me._id as ObjectId).equals(oid)) {
+        throw badRequest("You cannot delete your own account");
+      }
+      const result = await ctx.db.collection(collections.users).deleteOne({ _id: oid });
+      if (result.deletedCount === 0) throw notFound();
       return { ok: true };
     }
   ),
@@ -376,7 +376,6 @@ export const entityMutationResolvers = {
         location?: string | null;
         linkedin?: string | null;
         phone?: string | null;
-        isInterviewee?: boolean;
       },
       ctx: GraphQLContext
     ) => {
@@ -397,7 +396,6 @@ export const entityMutationResolvers = {
         location: typeof args.location === "string" ? args.location.trim() : "",
         linkedin: typeof args.linkedin === "string" ? args.linkedin.trim() : "",
         phone: typeof args.phone === "string" ? args.phone.trim() : "",
-        isInterviewee: typeof args.isInterviewee === "boolean" ? args.isInterviewee : false,
         accessibleProfiles: [] as ObjectId[],
         accessibleTemplates: [] as ObjectId[],
         accessibleInterviewees: [id],
@@ -420,7 +418,6 @@ export const entityMutationResolvers = {
         location?: string | null;
         linkedin?: string | null;
         phone?: string | null;
-        isInterviewee?: boolean;
         accessibleProfiles?: string[];
         accessibleTemplates?: string[];
         accessibleInterviewees?: string[];
@@ -431,7 +428,6 @@ export const entityMutationResolvers = {
       const update: Record<string, unknown> = { updatedAt: new Date() };
       if (typeof args.banned === "boolean") update.banned = args.banned;
       if (typeof args.isAdmin === "boolean") update.isAdmin = args.isAdmin;
-      if (typeof args.isInterviewee === "boolean") update.isInterviewee = args.isInterviewee;
       if (args.name !== undefined) update.name = String(args.name ?? "").trim();
       if (args.location !== undefined) update.location = String(args.location ?? "").trim();
       if (args.linkedin !== undefined) update.linkedin = String(args.linkedin ?? "").trim();
