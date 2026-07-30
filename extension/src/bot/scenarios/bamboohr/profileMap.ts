@@ -1,5 +1,6 @@
 import type { BotProfileDetail } from "../../types";
 
+/** BambooHR input `name` attributes that map to profile data. */
 const PROFILE_FIELD_NAMES = new Set([
   "firstName",
   "lastName",
@@ -11,56 +12,33 @@ const PROFILE_FIELD_NAMES = new Set([
   "zip.value",
   "countryId.value",
   "linkedinUrl",
+  "websiteUrl",
 ]);
-
-const PROFILE_LABEL_PREFIXES = [
-  "first name",
-  "last name",
-  "email",
-  "phone",
-  "address",
-  "city",
-  "state",
-  "zip",
-  "country",
-  "resume",
-  "linkedin",
-  "website",
-] as const;
 
 export function isProfileFieldName(name: string): boolean {
   return PROFILE_FIELD_NAMES.has(name);
 }
 
-export function isProfileFieldLabel(label: string): boolean {
-  const norm = label.trim().toLowerCase();
-  return PROFILE_LABEL_PREFIXES.some((prefix) => norm.startsWith(prefix));
-}
-
-/** Fill values keyed by BambooHR's normalized visible labels. */
+/** Fill values keyed by BambooHR input `name` attributes. */
 export function buildProfileFormValues(profile: BotProfileDetail): Record<string, string> {
   const values: Record<string, string> = {};
 
-  if (profile.firstName?.trim()) values["First Name"] = profile.firstName.trim();
-  if (profile.lastName?.trim()) values["Last Name"] = profile.lastName.trim();
-  if (profile.email?.trim()) values.Email = profile.email.trim();
-  if (profile.phone?.trim()) values.Phone = profile.phone.trim();
-  if (profile.addressLine1?.trim()) values.Address = profile.addressLine1.trim();
-  if (profile.city?.trim()) values.City = profile.city.trim();
-  if (profile.state?.trim()) values.State = profile.state.trim();
-  if (profile.zipCode?.trim()) values.ZIP = profile.zipCode.trim();
-  values.Country = "United States";
+  if (profile.firstName?.trim()) values.firstName = profile.firstName.trim();
+  if (profile.lastName?.trim()) values.lastName = profile.lastName.trim();
+  if (profile.email?.trim()) values.email = profile.email.trim();
+  if (profile.phone?.trim()) values.phone = profile.phone.trim();
+  if (profile.addressLine1?.trim()) values["streetAddress.value"] = profile.addressLine1.trim();
+  if (profile.city?.trim()) values["city.value"] = profile.city.trim();
+  if (profile.state?.trim()) values["state.value"] = profile.state.trim();
+  if (profile.zipCode?.trim()) values["zip.value"] = profile.zipCode.trim();
+  values["countryId.value"] = "United States";
 
   const linkedin = profile.linkedin?.trim();
-  if (linkedin) {
-    values["LinkedIn URL"] = linkedin;
-    values.LinkedIn = linkedin;
-  }
+  if (linkedin) values.linkedinUrl = linkedin;
 
-  const link = profile.link?.trim();
-  if (link) {
-    values["Website, Blog or Portfolio"] = link;
-  }
+  // Required website/portfolio: prefer profile.link, fall back to LinkedIn.
+  const website = profile.link?.trim() || linkedin || "";
+  if (website) values.websiteUrl = website;
 
   return values;
 }

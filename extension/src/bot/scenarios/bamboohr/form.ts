@@ -95,19 +95,24 @@ export async function extractForm(options: {
 
 function fieldValue(
   field: BotFormField,
+  ref: BambooFieldRef,
   profileValues: Record<string, string>,
   answers: Record<string, string | string[]>
 ): string | string[] {
-  if (field.source === "profile") return profileValues[field.label] ?? "";
+  if (field.source === "profile") {
+    if (!ref.name) return "";
+    return profileValues[ref.name] ?? "";
+  }
   return answers[field.id] ?? "";
 }
 
 function fieldValueString(
   field: BotFormField,
+  ref: BambooFieldRef,
   profileValues: Record<string, string>,
   answers: Record<string, string | string[]>
 ): string {
-  const value = fieldValue(field, profileValues, answers);
+  const value = fieldValue(field, ref, profileValues, answers);
   return Array.isArray(value) ? value.join(", ") : value;
 }
 
@@ -180,7 +185,7 @@ export async function fillForm(
       }
 
       if (field.type === "select") {
-        const value = fieldValueString(field, profileValues, answers);
+        const value = fieldValueString(field, ref, profileValues, answers);
         const ok = value && ref.name ? await fillSelectByName(ref.name, value) : false;
         if (ok) filled.push(field.id);
         else if (field.required) missingRequired.push(field.id);
@@ -188,7 +193,7 @@ export async function fillForm(
       }
 
       if (field.type === "radio") {
-        const value = fieldValueString(field, profileValues, answers);
+        const value = fieldValueString(field, ref, profileValues, answers);
         const ok = value && fillRadioGroup(ref.element as HTMLFieldSetElement, value);
         if (ok) filled.push(field.id);
         else if (field.required) missingRequired.push(field.id);
@@ -196,14 +201,14 @@ export async function fillForm(
       }
 
       if (field.type === "date") {
-        const value = fieldValueString(field, profileValues, answers);
+        const value = fieldValueString(field, ref, profileValues, answers);
         const ok = value && (await fillDateRef(ref, value));
         if (ok) filled.push(field.id);
         else if (field.required) missingRequired.push(field.id);
         continue;
       }
 
-      const value = fieldValueString(field, profileValues, answers);
+      const value = fieldValueString(field, ref, profileValues, answers);
       if (value && fillTextRef(ref, value)) filled.push(field.id);
       else if (field.required) missingRequired.push(field.id);
     } catch (e) {

@@ -1,6 +1,6 @@
 // BambooHR careers site DOM helpers.
 
-import { isProfileFieldLabel, isProfileFieldName } from "./profileMap";
+import { isProfileFieldName } from "./profileMap";
 
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -627,7 +627,6 @@ export function fieldSource(ref: BambooFieldRef): "profile" | "question" {
   // Required BambooHR checkboxes are acknowledgments (consent / certify) — auto-check.
   if (ref.kind === "checkbox") return "profile";
   if (ref.name && isProfileFieldName(ref.name)) return "profile";
-  if (isProfileFieldLabel(ref.label)) return "profile";
   return "question";
 }
 
