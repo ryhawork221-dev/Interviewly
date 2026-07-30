@@ -19,6 +19,11 @@ export const miscQueryResolvers = {
     return {
       _id: user?._id ? String(user._id) : null,
       email: ctx.email,
+      name: typeof user?.name === "string" ? user.name : "",
+      location: typeof user?.location === "string" ? user.location : "",
+      linkedin: typeof user?.linkedin === "string" ? user.linkedin : "",
+      phone: typeof user?.phone === "string" ? user.phone : "",
+      avatar: typeof user?.avatar === "string" ? user.avatar : null,
       isAdmin: ctx.isAdmin,
     };
   }),
@@ -62,6 +67,30 @@ export const miscMutationResolvers = {
           },
         }
       );
+      return { ok: true };
+    }
+  ),
+
+  updateMyProfile: requireAuth(
+    async (
+      _p: unknown,
+      args: {
+        name?: string | null;
+        location?: string | null;
+        linkedin?: string | null;
+        phone?: string | null;
+      },
+      ctx: GraphQLContext
+    ) => {
+      const user = await ctx.loadUser();
+      if (!user?._id) throw notFound("User not found");
+      const update: Record<string, unknown> = { updatedAt: new Date() };
+      if (args.name !== undefined) update.name = String(args.name ?? "").trim();
+      if (args.location !== undefined) update.location = String(args.location ?? "").trim();
+      if (args.linkedin !== undefined) update.linkedin = String(args.linkedin ?? "").trim();
+      if (args.phone !== undefined) update.phone = String(args.phone ?? "").trim();
+      if (Object.keys(update).length === 1) throw badRequest("Nothing to update");
+      await ctx.db.collection(collections.users).updateOne({ _id: user._id }, { $set: update });
       return { ok: true };
     }
   ),

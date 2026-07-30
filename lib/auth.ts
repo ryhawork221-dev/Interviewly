@@ -27,23 +27,32 @@ export const authOptions: NextAuthOptions = {
           id: user._id.toString(),
           email: user.email,
           isAdmin: user.isAdmin ?? false,
+          avatar: typeof user.avatar === "string" ? user.avatar : null,
         };
       },
     }),
   ],
   callbacks: {
-    async jwt({ token, user }) {
+    async jwt({ token, user, trigger, session }) {
       if (user) {
         token.id = user.id;
         token.email = user.email;
         token.isAdmin = (user as { isAdmin?: boolean }).isAdmin;
+        token.avatar = (user as { avatar?: string | null }).avatar ?? null;
+      }
+      if (trigger === "update" && session && typeof session === "object") {
+        const next = session as { avatar?: string | null };
+        if ("avatar" in next) {
+          token.avatar = next.avatar ?? null;
+        }
       }
       return token;
     },
     async session({ session, token }) {
       if (session.user) {
-        (session.user as { id?: string }).id = token.id as string;
-        (session.user as { isAdmin?: boolean }).isAdmin = token.isAdmin as boolean;
+        session.user.id = token.id as string;
+        session.user.isAdmin = token.isAdmin as boolean;
+        session.user.avatar = (token.avatar as string | null | undefined) ?? null;
       }
       return session;
     },

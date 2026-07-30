@@ -58,3 +58,7 @@ yarn-error.log*
 next-env.d.ts
 
 backup/
+
+# user-uploaded avatars (keep folder via .gitkeep)
+/public/uploads/avatars/*
+!/public/uploads/avatars/.gitkeep

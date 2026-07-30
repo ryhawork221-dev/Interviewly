@@ -124,6 +124,8 @@ export interface UserDoc {
   location?: string;
   linkedin?: string;
   phone?: string;
+  /** Public URL path under `/uploads/avatars/…`, or null/undefined for default. */
+  avatar?: string | null;
   /** When true, appears in interviewee pickers and ACL targets. */
   isInterviewee?: boolean;
   accessibleProfiles: ObjectId[];

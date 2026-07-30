@@ -5,7 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import { LogOut, Settings } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { resolveAvatarUrl } from "@/lib/avatar";
 import { BubbleReactions } from "@/components/ui/bubble";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -58,6 +59,7 @@ export function Navbar() {
 
   const email = session?.user?.email ?? "";
   const initials = useMemo(() => initialsFromEmail(email), [email]);
+  const avatarSrc = resolveAvatarUrl(session?.user?.avatar);
 
   useEffect(() => {
     const tick = () => setClockNow(new Date());
@@ -148,6 +150,7 @@ export function Navbar() {
               aria-label="Account menu"
             >
               <Avatar className="cursor-pointer">
+                <AvatarImage src={avatarSrc} alt="" />
                 <AvatarFallback>{initials}</AvatarFallback>
               </Avatar>
             </DropdownMenuTrigger>

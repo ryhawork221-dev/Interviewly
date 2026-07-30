@@ -75,6 +75,7 @@ export const entityTypeResolvers = {
     location: (doc: Doc) => String(doc.location ?? ""),
     linkedin: (doc: Doc) => String(doc.linkedin ?? ""),
     phone: (doc: Doc) => String(doc.phone ?? ""),
+    avatar: (doc: Doc) => (typeof doc.avatar === "string" ? doc.avatar : null),
     isInterviewee: (doc: Doc) => Boolean(doc.isInterviewee),
     banned: (doc: Doc) => Boolean(doc.banned),
     isAdmin: (doc: Doc) => Boolean(doc.isAdmin),

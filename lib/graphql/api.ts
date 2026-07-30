@@ -855,6 +855,75 @@ export async function updatePassword(currentPassword: string, newPassword: strin
   );
 }
 
+export type MeProfile = {
+  _id: string | null;
+  email: string | null;
+  name: string;
+  location: string;
+  linkedin: string;
+  phone: string;
+  avatar: string | null;
+  isAdmin: boolean;
+};
+
+export async function loadMe(): Promise<MeProfile> {
+  const data = await runQuery<{ me: MeProfile | null }>(
+    gql`
+      query Me {
+        me {
+          _id
+          email
+          name
+          location
+          linkedin
+          phone
+          avatar
+          isAdmin
+        }
+      }
+    `
+  );
+  const me = data.me;
+  return {
+    _id: me?._id ?? null,
+    email: me?.email ?? null,
+    name: me?.name ?? "",
+    location: me?.location ?? "",
+    linkedin: me?.linkedin ?? "",
+    phone: me?.phone ?? "",
+    avatar: typeof me?.avatar === "string" ? me.avatar : null,
+    isAdmin: Boolean(me?.isAdmin),
+  };
+}
+
+export async function updateMyProfile(input: {
+  name?: string;
+  location?: string;
+  linkedin?: string;
+  phone?: string;
+}) {
+  await runMutation(
+    gql`
+      mutation UpdateMyProfile(
+        $name: String
+        $location: String
+        $linkedin: String
+        $phone: String
+      ) {
+        updateMyProfile(
+          name: $name
+          location: $location
+          linkedin: $linkedin
+          phone: $phone
+        ) {
+          ok
+        }
+      }
+    `,
+    input
+  );
+}
+
 // ----- Applications -----
 
 export async function loadApplications(vars: {

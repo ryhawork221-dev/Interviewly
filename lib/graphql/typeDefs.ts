@@ -151,6 +151,7 @@ export const typeDefs = /* GraphQL */ `
     location: String
     linkedin: String
     phone: String
+    avatar: String
     isInterviewee: Boolean
     banned: Boolean
     isAdmin: Boolean
@@ -164,6 +165,11 @@ export const typeDefs = /* GraphQL */ `
   type Me {
     _id: ID
     email: String
+    name: String
+    location: String
+    linkedin: String
+    phone: String
+    avatar: String
     isAdmin: Boolean
   }
 
@@ -403,6 +409,12 @@ export const typeDefs = /* GraphQL */ `
     ): MutationResult!
     deleteUser(id: ID!): MutationResult!
     updatePassword(currentPassword: String!, newPassword: String!): MutationResult!
+    updateMyProfile(
+      name: String
+      location: String
+      linkedin: String
+      phone: String
+    ): MutationResult!
 
     createApplication(input: ApplicationInput!): CreateResult!
     updateApplication(id: ID!, input: ApplicationInput!): MutationResult!
