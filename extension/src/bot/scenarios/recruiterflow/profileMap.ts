@@ -1,5 +1,6 @@
 import type {
   BotApplicationResume,
+  BotEducationItem,
   BotExperienceItem,
   BotProfileDetail,
 } from "../../types";
@@ -18,6 +19,8 @@ export const RECRUITERFLOW_PROFILE_FIELDS = {
   country: "country",
   company: "candidate_profile.company-name.0",
   title: "candidate_profile.designation.0",
+  school: "candidate_profile.school.0",
+  degree: "candidate_profile.degree.0",
 } as const;
 
 export const RECRUITERFLOW_PROFILE_COUNTRY = "United States";
@@ -107,6 +110,19 @@ export function buildProfileValuesByName(profile: BotProfileDetail): Record<stri
 export function primaryExperience(resume: BotApplicationResume): BotExperienceItem | null {
   const items = resume.experience ?? [];
   return items.find((item) => item.title?.trim() || item.company?.trim()) ?? null;
+}
+
+export function primaryEducation(resume: BotApplicationResume): BotEducationItem | null {
+  const items = resume.education ?? [];
+  return items.find((item) => item.school?.trim() || item.degree?.trim() || item.major?.trim()) ?? null;
+}
+
+/** Recruiterflow has a single Degree field — combine degree + major when both exist. */
+export function formatEducationDegree(edu: BotEducationItem): string {
+  const degree = edu.degree?.trim() ?? "";
+  const major = edu.major?.trim() ?? "";
+  if (degree && major) return `${degree}, ${major}`;
+  return degree || major;
 }
 
 function isExactDateFormat(dateStr: string): boolean {

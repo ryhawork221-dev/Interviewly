@@ -10,6 +10,7 @@ import {
   countryHasValue,
   customQuestionHasValue,
   customQuestions,
+  educationIsFilled,
   experienceIsFilled,
   extractCheckboxOptions,
   extractRadioOptions,
@@ -28,6 +29,7 @@ import {
   fillYesNo,
   getForm,
   isCountryRequired,
+  isEducationRequired,
   isExperienceRequired,
   isResumeRequired,
   requiredProfileFieldNames,
@@ -43,6 +45,7 @@ import {
 } from "./profileMap";
 
 const EXPERIENCE_FIELD_ID = "candidate_profile.experience";
+const EDUCATION_FIELD_ID = "candidate_profile.education";
 const COUNTRY_FIELD_ID = RECRUITERFLOW_PROFILE_FIELDS.country;
 
 function customQuestionFieldType(question: CustomQuestion): BotFormField["type"] {
@@ -135,6 +138,17 @@ export async function extractForm(options: {
     if (!onlyInvalid || !experienceIsFilled()) fields.push(experienceField);
   }
 
+  if (isEducationRequired()) {
+    const educationField: BotFormField = {
+      id: EDUCATION_FIELD_ID,
+      label: "Education",
+      type: "text",
+      required: true,
+      source: "profile",
+    };
+    if (!onlyInvalid || !educationIsFilled()) fields.push(educationField);
+  }
+
   for (const question of customQuestions(form)) {
     if (onlyInvalid && customQuestionHasValue(question)) continue;
 
@@ -206,6 +220,12 @@ export async function fillForm(
 
       if (field.id === EXPERIENCE_FIELD_ID) {
         if (experienceIsFilled()) filled.push(field.id);
+        else if (field.required) missingRequired.push(field.id);
+        continue;
+      }
+
+      if (field.id === EDUCATION_FIELD_ID) {
+        if (educationIsFilled()) filled.push(field.id);
         else if (field.required) missingRequired.push(field.id);
         continue;
       }
@@ -296,6 +316,11 @@ export function validateForm(fields: BotFormField[]): { valid: boolean; missing:
 
     if (field.id === EXPERIENCE_FIELD_ID) {
       if (!experienceIsFilled()) missing.push(field.id);
+      continue;
+    }
+
+    if (field.id === EDUCATION_FIELD_ID) {
+      if (!educationIsFilled()) missing.push(field.id);
       continue;
     }
 

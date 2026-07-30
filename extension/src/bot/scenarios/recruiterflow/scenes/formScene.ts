@@ -7,6 +7,7 @@ import {
   checkDataPolicy,
   clickSubmit,
   dataPolicyIsChecked,
+  fillEducationFromResume,
   fillExperienceFromResume,
   fillProfileFields,
   getForm,
@@ -40,6 +41,7 @@ export class RecruiterflowFormScene implements BotSceneHandler {
 
     await fillProfileFields(config.profileDetail);
     fillExperienceFromResume(config.applicationResume);
+    fillEducationFromResume(config.applicationResume);
     checkDataPolicy();
 
     let answers = { ...loadPageAnswers() };

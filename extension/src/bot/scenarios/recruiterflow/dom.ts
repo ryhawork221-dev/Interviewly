@@ -5,8 +5,10 @@ import {
   RECRUITERFLOW_PROFILE_COUNTRY,
   RECRUITERFLOW_PROFILE_FIELDS,
   buildProfileValuesByName,
+  formatEducationDegree,
   isCurrentRole,
   isProfileInputName,
+  primaryEducation,
   primaryExperience,
   toPickerDate,
 } from "./profileMap";
@@ -610,6 +612,79 @@ export function fillExperienceFromResume(resume: BotApplicationResume | null | u
   }
 
   return experienceIsFilled();
+}
+
+// --- Education -------------------------------------------------------------
+
+function educationSection(): Element | null {
+  const form = getForm();
+  if (!form) return null;
+  return form.querySelector(".education-input-wrapper, .education-inputs-container");
+}
+
+export function isEducationRequired(): boolean {
+  const section = educationSection();
+  if (!section) return false;
+  const label =
+    section.querySelector(".form-label") ??
+    section.closest(".education-inputs-container")?.querySelector(".form-label") ??
+    null;
+  return labelLooksRequired(label);
+}
+
+export function educationIsFilled(): boolean {
+  const school = inputByName(RECRUITERFLOW_PROFILE_FIELDS.school);
+  const degree = inputByName(RECRUITERFLOW_PROFILE_FIELDS.degree);
+  const hasSchool = (school?.value ?? "").trim().length > 0;
+  const hasDegree = (degree?.value ?? "").trim().length > 0;
+  if (!hasSchool && !hasDegree) return false;
+
+  const section = educationSection();
+  const start = section?.querySelector<HTMLInputElement>("input.start-date-picker");
+  if (start && !(start.value ?? "").trim()) return false;
+
+  const end = section?.querySelector<HTMLInputElement>("input.end-date-picker");
+  if (end && !(end.value ?? "").trim()) return false;
+
+  return true;
+}
+
+/** Fill the first education row from the tailored resume. */
+export function fillEducationFromResume(resume: BotApplicationResume | null | undefined): boolean {
+  if (!isEducationRequired()) return true;
+  if (educationIsFilled()) return true;
+
+  const edu = resume ? primaryEducation(resume) : null;
+  if (!edu) return false;
+
+  if (edu.school?.trim()) {
+    fillTextInputByName(RECRUITERFLOW_PROFILE_FIELDS.school, edu.school.trim());
+  }
+
+  const degree = formatEducationDegree(edu);
+  if (degree) {
+    fillTextInputByName(RECRUITERFLOW_PROFILE_FIELDS.degree, degree);
+  }
+
+  const section = educationSection();
+  const startInput = section?.querySelector<HTMLInputElement>("input.start-date-picker") ?? null;
+  const endInput = section?.querySelector<HTMLInputElement>("input.end-date-picker") ?? null;
+
+  const start = toPickerDate(edu.startDate);
+  if (start) fillDatePicker(startInput, start);
+
+  // Education has no "currently enrolled" checkbox — end date is required when the picker exists.
+  const endRaw = (edu.endDate ?? "").trim();
+  if (endRaw && !/present|current|now/i.test(endRaw)) {
+    const end = toPickerDate(edu.endDate);
+    if (end) fillDatePicker(endInput, end);
+  } else if (/present|current|now/i.test(endRaw) && endInput && !(endInput.value ?? "").trim()) {
+    const now = new Date();
+    const end = `${String(now.getMonth() + 1).padStart(2, "0")}/01/${now.getFullYear()}`;
+    fillDatePicker(endInput, end);
+  }
+
+  return educationIsFilled();
 }
 
 // --- Custom questions ------------------------------------------------------
