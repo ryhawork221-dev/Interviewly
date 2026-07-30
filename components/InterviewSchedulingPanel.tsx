@@ -27,14 +27,14 @@ export interface InterviewPanelPayload {
   interview: InterviewDetails | null;
 }
 
-interface InterviewerOption {
+interface IntervieweeOption {
   _id: string;
   name: string;
 }
 
 interface InterviewSchedulingPanelProps {
   data: InterviewPanelPayload;
-  interviewers: InterviewerOption[];
+  interviewees: IntervieweeOption[];
   saving: boolean;
   rescheduling?: boolean;
   patchField: (key: "status" | "scheduleQueueMode", value: string | InterviewWorkflowStatus | ScheduleQueueMode | null) => void;
@@ -44,11 +44,11 @@ interface InterviewSchedulingPanelProps {
   onReschedule?: () => void | Promise<void>;
 }
 
-const EMPTY_INTERVIEWER = "__none__";
+const EMPTY_INTERVIEWEE = "__none__";
 
 export function InterviewSchedulingPanel({
   data,
-  interviewers,
+  interviewees,
   saving,
   rescheduling = false,
   patchField,
@@ -144,23 +144,23 @@ export function InterviewSchedulingPanel({
           </div>
           <div className="min-w-0 space-y-1">
             <span className="block text-xs font-medium text-muted-foreground">
-              Interviewer
+              Interviewee
             </span>
             <NativeSelect
               size="sm"
               className="h-7 w-full"
-              value={iv.interviewerId ?? EMPTY_INTERVIEWER}
+              value={iv.intervieweeId ?? EMPTY_INTERVIEWEE}
               onChange={(e) =>
                 patchInterview({
-                  interviewerId:
-                    !e.target.value || e.target.value === EMPTY_INTERVIEWER
+                  intervieweeId:
+                    !e.target.value || e.target.value === EMPTY_INTERVIEWEE
                       ? undefined
                       : e.target.value,
                 })
               }
             >
-              <NativeSelectOption value={EMPTY_INTERVIEWER}>—</NativeSelectOption>
-              {interviewers.map((p) => (
+              <NativeSelectOption value={EMPTY_INTERVIEWEE}>—</NativeSelectOption>
+              {interviewees.map((p) => (
                 <NativeSelectOption key={p._id} value={p._id}>
                   {p.name}
                 </NativeSelectOption>

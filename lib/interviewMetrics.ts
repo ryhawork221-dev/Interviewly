@@ -19,7 +19,7 @@ export function isSupersededRescheduleInterview(
   return false;
 }
 
-/** Counts toward interviewer list/calendar tallies (excludes superseded reschedule rows). */
+/** Counts toward interviewee list/calendar tallies (excludes superseded reschedule rows). */
 export function countsTowardRealInterviewTotal(
   status: InterviewWorkflowStatus | string | null | undefined,
   rescheduledToInterviewId?: unknown
@@ -58,41 +58,41 @@ export type DashboardRoundAgg = { byRound: Map<number, number>; other: number };
 export const DASHBOARD_INTERVIEW_ROUND_CAP = 25;
 
 /**
- * Funnel-style round column counts per interviewer (distinct applications):
+ * Funnel-style round column counts per interviewee (distinct applications):
  * - 1st round: conducted at round 1 only
  * - Nth round (N>1): passed at round N−1, plus upcoming or scheduling at round N
  */
-export function computeDashboardRoundCountsByInterviewer(
+export function computeDashboardRoundCountsByInterviewee(
   rows: DashboardRoundSourceRow[],
   opts?: { nowMs?: number; roundCap?: number }
 ): Map<string, DashboardRoundAgg> {
   const nowMs = opts?.nowMs ?? Date.now();
   const roundCap = opts?.roundCap ?? DASHBOARD_INTERVIEW_ROUND_CAP;
-  const appsByInterviewerRound = new Map<string, Map<number, Set<string>>>();
-  const otherAppsByInterviewer = new Map<string, Set<string>>();
+  const appsByIntervieweeRound = new Map<string, Map<number, Set<string>>>();
+  const otherAppsByInterviewee = new Map<string, Set<string>>();
 
-  function addApp(interviewerKey: string, roundCol: number, appId: string) {
+  function addApp(intervieweeKey: string, roundCol: number, appId: string) {
     const col = Math.min(Math.floor(roundCol), roundCap);
     if (col < 1) return;
-    if (!appsByInterviewerRound.has(interviewerKey)) {
-      appsByInterviewerRound.set(interviewerKey, new Map());
+    if (!appsByIntervieweeRound.has(intervieweeKey)) {
+      appsByIntervieweeRound.set(intervieweeKey, new Map());
     }
-    const byRound = appsByInterviewerRound.get(interviewerKey)!;
+    const byRound = appsByIntervieweeRound.get(intervieweeKey)!;
     if (!byRound.has(col)) byRound.set(col, new Set());
     byRound.get(col)!.add(appId);
   }
 
-  function addOther(interviewerKey: string, appId: string) {
-    if (!otherAppsByInterviewer.has(interviewerKey)) {
-      otherAppsByInterviewer.set(interviewerKey, new Set());
+  function addOther(intervieweeKey: string, appId: string) {
+    if (!otherAppsByInterviewee.has(intervieweeKey)) {
+      otherAppsByInterviewee.set(intervieweeKey, new Set());
     }
-    otherAppsByInterviewer.get(interviewerKey)!.add(appId);
+    otherAppsByInterviewee.get(intervieweeKey)!.add(appId);
   }
 
   for (const row of rows) {
     if (isSupersededRescheduleInterview(row.status, row.rescheduledToInterviewId)) continue;
-    const interviewerKey = row.groupKey.trim();
-    if (!interviewerKey) continue;
+    const intervieweeKey = row.groupKey.trim();
+    if (!intervieweeKey) continue;
     const appId = String(row.associatedApplication);
     const rawRound = row.effectiveRound;
     const conducted = interviewHasBeenConducted(row.status);
@@ -103,51 +103,51 @@ export function computeDashboardRoundCountsByInterviewer(
     const scheduling = row.status === "scheduling";
 
     if (rawRound == null || !Number.isFinite(rawRound) || rawRound < 1) {
-      if (conducted || upcoming) addOther(interviewerKey, appId);
+      if (conducted || upcoming) addOther(intervieweeKey, appId);
       continue;
     }
 
     const round = Math.min(Math.floor(rawRound), roundCap);
 
     if (round === 1 && conducted) {
-      addApp(interviewerKey, 1, appId);
+      addApp(intervieweeKey, 1, appId);
     }
     if (passed) {
-      addApp(interviewerKey, round + 1, appId);
+      addApp(intervieweeKey, round + 1, appId);
     }
     if (round >= 2 && upcoming) {
-      addApp(interviewerKey, round, appId);
+      addApp(intervieweeKey, round, appId);
     }
     if (round >= 2 && scheduling) {
-      addApp(interviewerKey, round, appId);
+      addApp(intervieweeKey, round, appId);
     }
   }
 
   const result = new Map<string, DashboardRoundAgg>();
-  const interviewerKeys = new Set([
-    ...appsByInterviewerRound.keys(),
-    ...otherAppsByInterviewer.keys(),
+  const intervieweeKeys = new Set([
+    ...appsByIntervieweeRound.keys(),
+    ...otherAppsByInterviewee.keys(),
   ]);
-  for (const interviewerKey of interviewerKeys) {
-    const byRoundSets = appsByInterviewerRound.get(interviewerKey);
+  for (const intervieweeKey of intervieweeKeys) {
+    const byRoundSets = appsByIntervieweeRound.get(intervieweeKey);
     const byRound = new Map<number, number>();
     if (byRoundSets) {
       for (const [roundCol, apps] of byRoundSets) {
         byRound.set(roundCol, apps.size);
       }
     }
-    result.set(interviewerKey, {
+    result.set(intervieweeKey, {
       byRound,
-      other: otherAppsByInterviewer.get(interviewerKey)?.size ?? 0,
+      other: otherAppsByInterviewee.get(intervieweeKey)?.size ?? 0,
     });
   }
   return result;
 }
 
-export function interviewInterviewerKey(
-  interview: { interviewerId?: string; who?: string } | null | undefined
+export function interviewIntervieweeKey(
+  interview: { intervieweeId?: string; who?: string } | null | undefined
 ): string {
-  const id = interview?.interviewerId?.trim();
+  const id = interview?.intervieweeId?.trim();
   if (id) return id;
   return interview?.who?.trim() ?? "";
 }
@@ -164,7 +164,7 @@ export function matchesInterviewTimingFilter(
   return !isInterviewPast(interview, nowMs);
 }
 
-export type InterviewerWorkflowCounts = {
+export type IntervieweeWorkflowCounts = {
   pass: number;
   failed: number;
   waiting_feedback: number;
@@ -177,17 +177,17 @@ export type InterviewerWorkflowCounts = {
  * Dashboard "Total" column: conducted outcomes only (pass, failed, waiting for feedback).
  */
 export function dashboardInterviewTotalFromWorkflowCounts(
-  c: Pick<InterviewerWorkflowCounts, "pass" | "failed" | "waiting_feedback">
+  c: Pick<IntervieweeWorkflowCounts, "pass" | "failed" | "waiting_feedback">
 ): number {
   return c.pass + c.failed + c.waiting_feedback;
 }
 
 /** @deprecated Use dashboardInterviewTotalFromWorkflowCounts */
-export function realInterviewTotalFromWorkflowCounts(c: InterviewerWorkflowCounts): number {
+export function realInterviewTotalFromWorkflowCounts(c: IntervieweeWorkflowCounts): number {
   return dashboardInterviewTotalFromWorkflowCounts(c);
 }
 
-/** @deprecated Use computeDashboardRoundCountsByInterviewer */
+/** @deprecated Use computeDashboardRoundCountsByInterviewee */
 export const mongoCountsTowardDashboardRound: Document = {
   $cond: [
     {

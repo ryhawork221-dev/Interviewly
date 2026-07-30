@@ -16,8 +16,8 @@ export function normalizeInterviewForStorage(raw: Record<string, unknown>): Reco
       delete out.platform;
     }
   }
-  if (typeof out.interviewerId === "string" && !out.interviewerId.trim()) {
-    delete out.interviewerId;
+  if (typeof out.intervieweeId === "string" && !out.intervieweeId.trim()) {
+    delete out.intervieweeId;
   }
   if (typeof out.description === "string") {
     const d = out.description.trim();

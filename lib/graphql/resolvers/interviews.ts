@@ -24,10 +24,10 @@ import {
   type ScheduleQueueMode,
 } from "@/types";
 import {
-  interviewHasInterviewerAccess,
-  interviewInterviewerAccessMatch,
-  loadInterviewerAccessKeys,
-  userInterviewerIds,
+  interviewHasIntervieweeAccess,
+  interviewIntervieweeAccessMatch,
+  loadIntervieweeAccessKeys,
+  userIntervieweeIds,
   userProfileIds,
   type UserAccessFields,
 } from "@/lib/userAccess";
@@ -42,9 +42,9 @@ async function loadUserAccess(ctx: GraphQLContext) {
   if (!user) return null;
   const isAdmin = ctx.isAdmin;
   const profileIds = userProfileIds(user as UserAccessFields);
-  const interviewerIds = userInterviewerIds(user as UserAccessFields);
-  const interviewerAccess = await loadInterviewerAccessKeys(ctx.db, isAdmin, interviewerIds);
-  return { isAdmin, profileIds, interviewerAccess };
+  const intervieweeIds = userIntervieweeIds(user as UserAccessFields);
+  const intervieweeAccess = await loadIntervieweeAccessKeys(ctx.db, isAdmin, intervieweeIds);
+  return { isAdmin, profileIds, intervieweeAccess };
 }
 
 function canAccessProfile(isAdmin: boolean, profileIds: ObjectId[], profileOid: ObjectId): boolean {
@@ -56,12 +56,12 @@ function canAccessInterview(
   profileIds: ObjectId[],
   profileOid: ObjectId,
   interviewDetails: InterviewDetails | null | undefined,
-  interviewerAccess: Awaited<ReturnType<typeof loadInterviewerAccessKeys>>
+  intervieweeAccess: Awaited<ReturnType<typeof loadIntervieweeAccessKeys>>
 ): boolean {
   if (!canAccessProfile(isAdmin, profileIds, profileOid)) return false;
-  return interviewHasInterviewerAccess(
-    interviewerAccess,
-    interviewDetails as { interviewerId?: string; who?: string } | null | undefined
+  return interviewHasIntervieweeAccess(
+    intervieweeAccess,
+    interviewDetails as { intervieweeId?: string; who?: string } | null | undefined
   );
 }
 
@@ -131,13 +131,13 @@ export const interviewQueryResolvers = {
 
       const auth = await loadUserAccess(ctx);
       if (!auth) throw notFound("User not found");
-      const { isAdmin, profileIds, interviewerAccess } = auth;
+      const { isAdmin, profileIds, intervieweeAccess } = auth;
       if (!isAdmin && !profileIds.length) return { interviews: [], total: 0 };
 
       const ivColl = ctx.db.collection(collections.interviews);
 
-      const interviewerMatch = interviewsTab
-        ? interviewInterviewerAccessMatch(interviewerAccess)
+      const intervieweeMatch = interviewsTab
+        ? interviewIntervieweeAccessMatch(intervieweeAccess)
         : null;
 
       const match: Record<string, unknown> = {};
@@ -159,8 +159,8 @@ export const interviewQueryResolvers = {
           ? []
           : [{ $match: { "app.associatedProfile": { $in: profileIds } } }];
 
-      const interviewerFilterStages: Document[] =
-        interviewsTab && interviewerMatch ? [interviewerMatch] : [];
+      const intervieweeFilterStages: Document[] =
+        interviewsTab && intervieweeMatch ? [intervieweeMatch] : [];
 
       const dateRangeStages: Document[] =
         /^\d{4}-\d{2}-\d{2}$/.test(dateFrom) && /^\d{4}-\d{2}-\d{2}$/.test(dateTo)
@@ -236,7 +236,7 @@ export const interviewQueryResolvers = {
         },
         { $unwind: "$app" },
         ...profileMatch,
-        ...interviewerFilterStages,
+        ...intervieweeFilterStages,
         ...sortStages,
         { $project: projectShape },
         { $skip: skip },
@@ -256,7 +256,7 @@ export const interviewQueryResolvers = {
         },
         { $unwind: "$app" },
         ...profileMatch,
-        ...interviewerFilterStages,
+        ...intervieweeFilterStages,
         { $count: "c" },
       ];
 
@@ -289,7 +289,7 @@ export const interviewQueryResolvers = {
 
     const auth = await loadUserAccess(ctx);
     if (!auth) throw notFound("User not found");
-    const { isAdmin, profileIds, interviewerAccess } = auth;
+    const { isAdmin, profileIds, intervieweeAccess } = auth;
     if (!isAdmin && !profileIds.length) throw forbidden();
 
     const ivColl = ctx.db.collection(collections.interviews);
@@ -308,7 +308,7 @@ export const interviewQueryResolvers = {
         profileIds,
         profileOid,
         interview.interview as InterviewDetails | undefined,
-        interviewerAccess
+        intervieweeAccess
       )
     ) {
       throw forbidden();
@@ -327,12 +327,12 @@ export const interviewQueryResolvers = {
   interviewsTodayCount: requireAuth(async (_p: unknown, _a: unknown, ctx: GraphQLContext) => {
     const auth = await loadUserAccess(ctx);
     if (!auth) throw notFound("User not found");
-    const { isAdmin, profileIds, interviewerAccess } = auth;
+    const { isAdmin, profileIds, intervieweeAccess } = auth;
     if (!isAdmin && !profileIds.length) return { count: 0, dayKey: todayDayKey() };
 
     const todayKey = todayDayKey();
     const nowMs = Date.now();
-    const interviewerMatch = interviewInterviewerAccessMatch(interviewerAccess);
+    const intervieweeMatch = interviewIntervieweeAccessMatch(intervieweeAccess);
     const profileMatch: Document[] =
       isAdmin || !profileIds.length
         ? []
@@ -360,7 +360,7 @@ export const interviewQueryResolvers = {
       },
       { $unwind: "$app" },
       ...profileMatch,
-      ...(interviewerMatch ? [interviewerMatch] : []),
+      ...(intervieweeMatch ? [intervieweeMatch] : []),
       { $project: { interview: 1 } },
     ];
 
@@ -475,7 +475,7 @@ export const interviewMutationResolvers = {
 
       const auth = await loadUserAccess(ctx);
       if (!auth) throw notFound("User not found");
-      const { isAdmin, profileIds, interviewerAccess } = auth;
+      const { isAdmin, profileIds, intervieweeAccess } = auth;
       if (!isAdmin && !profileIds.length) throw forbidden();
 
       const ivColl = ctx.db.collection(collections.interviews);
@@ -494,7 +494,7 @@ export const interviewMutationResolvers = {
           profileIds,
           profileOid,
           existing.interview as InterviewDetails | undefined,
-          interviewerAccess
+          intervieweeAccess
         )
       ) {
         throw forbidden();
@@ -649,7 +649,7 @@ export const interviewMutationResolvers = {
 
       const auth = await loadUserAccess(ctx);
       if (!auth) throw notFound("User not found");
-      const { isAdmin, profileIds, interviewerAccess } = auth;
+      const { isAdmin, profileIds, intervieweeAccess } = auth;
       if (!isAdmin && !profileIds.length) throw forbidden();
 
       const ivColl = ctx.db.collection(collections.interviews);
@@ -668,7 +668,7 @@ export const interviewMutationResolvers = {
           profileIds,
           profileOid,
           interview.interview as InterviewDetails | undefined,
-          interviewerAccess
+          intervieweeAccess
         )
       ) {
         throw forbidden();

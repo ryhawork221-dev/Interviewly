@@ -133,7 +133,7 @@ export const typeDefs = /* GraphQL */ `
     name: String!
   }
 
-  type Interviewer {
+  type Interviewee {
     _id: ID!
     name: String!
     email: String
@@ -147,11 +147,16 @@ export const typeDefs = /* GraphQL */ `
   type User {
     _id: ID!
     email: String!
+    name: String
+    location: String
+    linkedin: String
+    phone: String
+    isInterviewee: Boolean
     banned: Boolean
     isAdmin: Boolean
     accessibleProfiles: [ID!]
     accessibleTemplates: [ID!]
-    accessibleInterviewers: [ID!]
+    accessibleInterviewees: [ID!]
     createdAt: String
     updatedAt: String
   }
@@ -284,8 +289,8 @@ export const typeDefs = /* GraphQL */ `
     prompts(ids: [ID!]): [Prompt!]!
     prompt(id: ID!): Prompt
 
-    interviewers(ids: [ID!]): [Interviewer!]!
-    interviewer(id: ID!): Interviewer
+    interviewees(ids: [ID!]): [Interviewee!]!
+    interviewee(id: ID!): Interviewee
 
     users(ids: [ID!]): [User!]!
     user(id: ID!): User
@@ -323,7 +328,7 @@ export const typeDefs = /* GraphQL */ `
       from: String
       to: String
       period: String
-      interviewer: String
+      interviewee: String
       interviewTiming: String
     ): JSON!
 
@@ -355,31 +360,46 @@ export const typeDefs = /* GraphQL */ `
     updatePrompt(id: ID!, name: String, prompt: String): MutationResult!
     deletePrompt(id: ID!): MutationResult!
 
-    createInterviewer(
+    createInterviewee(
       name: String
       email: String
       location: String
       linkedin: String
       phone: String
-    ): Interviewer!
-    updateInterviewer(
+    ): Interviewee!
+    updateInterviewee(
       id: ID!
       name: String
       email: String
       location: String
       linkedin: String
       phone: String
-    ): Interviewer!
-    deleteInterviewer(id: ID!): MutationResult!
+    ): Interviewee!
+    deleteInterviewee(id: ID!): MutationResult!
 
-    createUser(email: String!, password: String!, banned: Boolean, isAdmin: Boolean): User!
+    createUser(
+      email: String!
+      password: String!
+      banned: Boolean
+      isAdmin: Boolean
+      name: String
+      location: String
+      linkedin: String
+      phone: String
+      isInterviewee: Boolean
+    ): User!
     updateUser(
       id: ID!
       banned: Boolean
       isAdmin: Boolean
+      name: String
+      location: String
+      linkedin: String
+      phone: String
+      isInterviewee: Boolean
       accessibleProfiles: [ID!]
       accessibleTemplates: [ID!]
-      accessibleInterviewers: [ID!]
+      accessibleInterviewees: [ID!]
     ): MutationResult!
     deleteUser(id: ID!): MutationResult!
     updatePassword(currentPassword: String!, newPassword: String!): MutationResult!

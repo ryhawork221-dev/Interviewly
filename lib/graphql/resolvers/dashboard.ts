@@ -17,14 +17,14 @@ import {
   type InterviewTimingFilter,
 } from "@/types";
 import {
-  interviewerKeyAccessMatch,
-  loadInterviewerAccessKeys,
-  userInterviewerIds,
+  intervieweeKeyAccessMatch,
+  loadIntervieweeAccessKeys,
+  userIntervieweeIds,
   userProfileIds,
   type UserAccessFields,
 } from "@/lib/userAccess";
 import {
-  computeDashboardRoundCountsByInterviewer,
+  computeDashboardRoundCountsByInterviewee,
   DASHBOARD_INTERVIEW_ROUND_CAP,
   dashboardInterviewTotalFromWorkflowCounts,
   matchesInterviewTimingFilter,
@@ -37,7 +37,7 @@ interface DashboardArgs {
   from?: string;
   to?: string;
   period?: string;
-  interviewer?: string;
+  interviewee?: string;
   interviewTiming?: string;
 }
 
@@ -47,14 +47,14 @@ export const dashboardQueryResolvers = {
     if (!user) throw notFound("User not found");
     const isAdmin = ctx.isAdmin;
     const profileIds = userProfileIds(user as UserAccessFields);
-    const interviewerIds = userInterviewerIds(user as UserAccessFields);
-    const interviewerAccess = await loadInterviewerAccessKeys(ctx.db, isAdmin, interviewerIds);
+    const intervieweeIds = userIntervieweeIds(user as UserAccessFields);
+    const intervieweeAccess = await loadIntervieweeAccessKeys(ctx.db, isAdmin, intervieweeIds);
     const db = ctx.db;
 
     const appFilter: { associatedProfile?: { $in: ObjectId[] } } = {};
     if (!isAdmin) appFilter.associatedProfile = { $in: profileIds };
 
-    const interviewerParam = (args.interviewer ?? "").trim();
+    const intervieweeParam = (args.interviewee ?? "").trim();
     const interviewTimingRaw = args.interviewTiming ?? "both";
     const interviewTiming: InterviewTimingFilter = (
       ["both", "past", "upcoming"] as const
@@ -107,7 +107,7 @@ export const dashboardQueryResolvers = {
         : [{ $match: { "app.associatedProfile": { $in: profileIds } } }];
 
     const dashboardWorkflowStatuses = [...DASHBOARD_INTERVIEW_WORKFLOW_STATUSES];
-    const interviewerAccessMatch = interviewerKeyAccessMatch(interviewerAccess);
+    const intervieweeAccessMatch = intervieweeKeyAccessMatch(intervieweeAccess);
 
     let timingIdMatch: Document[] = [];
     if (interviewTiming !== "both") {
@@ -128,19 +128,19 @@ export const dashboardQueryResolvers = {
       timingIdMatch = [{ $match: { _id: { $in: ids } } }];
     }
 
-    const interviewerMetricsPipeline: Document[] = [
+    const intervieweeMetricsPipeline: Document[] = [
       ...timingIdMatch,
       ...interviewJoinStages,
       ...interviewProfileMatch,
       {
         $addFields: {
-          _iid: { $convert: { input: "$interview.interviewerId", to: "string", onError: "", onNull: "" } },
+          _iid: { $convert: { input: "$interview.intervieweeId", to: "string", onError: "", onNull: "" } },
           _iwho: { $convert: { input: "$interview.who", to: "string", onError: "", onNull: "" } },
         },
       },
       {
         $addFields: {
-          interviewerKey: {
+          intervieweeKey: {
             $trim: {
               input: {
                 $cond: [
@@ -153,12 +153,12 @@ export const dashboardQueryResolvers = {
           },
         },
       },
-      { $match: { $expr: { $gt: [{ $strLenCP: "$interviewerKey" }, 0] } } },
-      ...(interviewerAccessMatch ? [interviewerAccessMatch] : []),
-      ...(interviewerParam ? [{ $match: { interviewerKey: interviewerParam } }] : []),
+      { $match: { $expr: { $gt: [{ $strLenCP: "$intervieweeKey" }, 0] } } },
+      ...(intervieweeAccessMatch ? [intervieweeAccessMatch] : []),
+      ...(intervieweeParam ? [{ $match: { intervieweeKey: intervieweeParam } }] : []),
       {
         $addFields: {
-          groupKey: "$interviewerKey",
+          groupKey: "$intervieweeKey",
           _roundRaw: { $convert: { input: "$interview.round", to: "double", onError: null, onNull: null } },
           _dateTrim: { $trim: { input: { $ifNull: [{ $toString: "$interview.date" }, ""] } } },
           _timeTrim: { $trim: { input: { $ifNull: [{ $toString: "$interview.time" }, ""] } } },
@@ -199,7 +199,7 @@ export const dashboardQueryResolvers = {
       },
       {
         $facet: {
-          byInterviewer: [
+          byInterviewee: [
             {
               $group: {
                 _id: "$groupKey",
@@ -216,7 +216,7 @@ export const dashboardQueryResolvers = {
             },
             { $sort: { _id: 1 } },
           ],
-          byInterviewerRound: [
+          byIntervieweeRound: [
             {
               $project: {
                 groupKey: 1,
@@ -240,8 +240,8 @@ export const dashboardQueryResolvers = {
       byProfileStageRows,
       byStageGlobalRows,
       profileDocs,
-      interviewerFacetResult,
-      interviewerDocs,
+      intervieweeFacetResult,
+      intervieweeDocs,
     ] = await Promise.all([
       db.collection(collections.applications).countDocuments(appFilter),
       isAdmin
@@ -281,8 +281,12 @@ export const dashboardQueryResolvers = {
         .find(profileQuery)
         .project({ _id: 1, "profile.info.name": 1, detail: 1, detailLink: 1 })
         .toArray(),
-      db.collection(collections.interviews).aggregate(interviewerMetricsPipeline).toArray(),
-      db.collection(collections.interviewers).find({}).project({ _id: 1, name: 1 }).toArray(),
+      db.collection(collections.interviews).aggregate(intervieweeMetricsPipeline).toArray(),
+      db
+        .collection(collections.users)
+        .find({ isInterviewee: true })
+        .project({ _id: 1, name: 1 })
+        .toArray(),
     ]);
 
     const globalByStatus = Object.fromEntries(
@@ -347,27 +351,27 @@ export const dashboardQueryResolvers = {
         : []),
     ];
 
-    const interviewerNameById = new Map(
-      interviewerDocs.map((d) => [
+    const intervieweeNameById = new Map(
+      intervieweeDocs.map((d) => [
         (d._id as ObjectId).toString(),
         String((d as { name?: string }).name ?? "").trim() || "Unnamed",
       ])
     );
 
-    const interviewerFacet = (interviewerFacetResult[0] ?? {}) as {
-      byInterviewer?: Document[];
-      byInterviewerRound?: Document[];
+    const intervieweeFacet = (intervieweeFacetResult[0] ?? {}) as {
+      byInterviewee?: Document[];
+      byIntervieweeRound?: Document[];
     };
-    const interviewerMetricAggRows = interviewerFacet.byInterviewer ?? [];
+    const intervieweeMetricAggRows = intervieweeFacet.byInterviewee ?? [];
 
-    const showOtherWorkflowCol = interviewerMetricAggRows.some(
+    const showOtherWorkflowCol = intervieweeMetricAggRows.some(
       (r) => ((r as { otherWorkflow?: number }).otherWorkflow ?? 0) > 0
     );
 
-    const interviewerRoundRows = interviewerFacet.byInterviewerRound ?? [];
+    const intervieweeRoundRows = intervieweeFacet.byIntervieweeRound ?? [];
     const nowMs = Date.now();
-    const roundByInterviewer = computeDashboardRoundCountsByInterviewer(
-      interviewerRoundRows.map((row) => ({
+    const roundByInterviewee = computeDashboardRoundCountsByInterviewee(
+      intervieweeRoundRows.map((row) => ({
         groupKey: String((row as { groupKey?: unknown }).groupKey ?? ""),
         associatedApplication: String(
           (row as { associatedApplication?: ObjectId }).associatedApplication ?? ""
@@ -384,20 +388,20 @@ export const dashboardQueryResolvers = {
     );
 
     let globalMaxRound = 0;
-    for (const v of roundByInterviewer.values()) {
+    for (const v of roundByInterviewee.values()) {
       for (const rk of v.byRound.keys()) {
         if (rk > globalMaxRound) globalMaxRound = rk;
       }
     }
     globalMaxRound = Math.min(globalMaxRound, DASHBOARD_INTERVIEW_ROUND_CAP);
 
-    const showRoundOtherCol = [...roundByInterviewer.values()].some((v) => v.other > 0);
+    const showRoundOtherCol = [...roundByInterviewee.values()].some((v) => v.other > 0);
 
-    const interviewerMetrics = (interviewerMetricAggRows as Document[])
+    const intervieweeMetrics = (intervieweeMetricAggRows as Document[])
       .map((r) => {
-        const interviewerId = String(r._id ?? "");
-        const name = interviewerNameById.get(interviewerId) ?? `Unknown (${interviewerId})`;
-        const rm = roundByInterviewer.get(interviewerId);
+        const intervieweeId = String(r._id ?? "");
+        const name = intervieweeNameById.get(intervieweeId) ?? `Unknown (${intervieweeId})`;
+        const rm = roundByInterviewee.get(intervieweeId);
         const roundCounts = Array.from({ length: globalMaxRound }, (_, i) => rm?.byRound.get(i + 1) ?? 0);
         const pass = Number(r.pass ?? 0);
         const failed = Number(r.failed ?? 0);
@@ -408,7 +412,7 @@ export const dashboardQueryResolvers = {
         const otherWorkflow = Number(r.otherWorkflow ?? 0);
         const workflowTotal = dashboardInterviewTotalFromWorkflowCounts({ pass, failed, waiting_feedback });
         return {
-          interviewerId,
+          intervieweeId,
           name,
           pass,
           failed,
@@ -472,8 +476,8 @@ export const dashboardQueryResolvers = {
       chart,
       profileStatusBreakdown,
       statusTotalsForPie,
-      interviewerMetrics,
-      interviewerMetricsMeta: {
+      intervieweeMetrics,
+      intervieweeMetricsMeta: {
         showOtherWorkflowColumn: showOtherWorkflowCol,
         maxInterviewRound: globalMaxRound,
         showRoundOtherColumn: showRoundOtherCol,

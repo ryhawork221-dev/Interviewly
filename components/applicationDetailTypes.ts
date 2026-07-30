@@ -35,7 +35,7 @@ export interface ApplicationInterviewListRow {
     date?: string;
     time?: string;
     durationMinutes?: number | null | string;
-    interviewerId?: string;
+    intervieweeId?: string;
     who?: string;
     platform?: string;
   } | null;

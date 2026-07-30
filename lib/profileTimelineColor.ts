@@ -155,7 +155,7 @@ export function profileDotClassNames(profileId: string): string {
   return PROFILE_DOT_COLORS[i] ?? PROFILE_DOT_COLORS[0];
 }
 
-export const INTERVIEWER_CHECKBOX_COLORS = [
+export const INTERVIEWEE_CHECKBOX_COLORS = [
   "bg-blue-600 border-blue-600",
   "bg-teal-600 border-teal-600",
   "bg-purple-600 border-purple-600",
@@ -168,7 +168,7 @@ export const INTERVIEWER_CHECKBOX_COLORS = [
   "bg-cyan-700 border-cyan-700",
 ] as const;
 
-export function interviewerCheckboxClassNames(interviewerId: string): string {
-  const i = profileColorIndex(interviewerId, INTERVIEWER_CHECKBOX_COLORS.length);
-  return INTERVIEWER_CHECKBOX_COLORS[i] ?? INTERVIEWER_CHECKBOX_COLORS[0];
+export function intervieweeCheckboxClassNames(intervieweeId: string): string {
+  const i = profileColorIndex(intervieweeId, INTERVIEWEE_CHECKBOX_COLORS.length);
+  return INTERVIEWEE_CHECKBOX_COLORS[i] ?? INTERVIEWEE_CHECKBOX_COLORS[0];
 }

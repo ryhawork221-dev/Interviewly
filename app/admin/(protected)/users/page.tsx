@@ -14,7 +14,7 @@ import {
   type VisibilityState,
 } from "@tanstack/react-table";
 import { useSession } from "next-auth/react";
-import { MoreVertical, Trash2 } from "lucide-react";
+import { MoreVertical, Pencil, Trash2 } from "lucide-react";
 import { DataTable } from "@/components/data-table/data-table";
 import { DataTableColumnHeader } from "@/components/data-table/data-table-column-header";
 import { DataTableToolbar } from "@/components/data-table/data-table-toolbar";
@@ -35,21 +35,18 @@ import {
 } from "@/components/ui/dialog";
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   createUser,
   deleteUser,
-  loadInterviewerOptions,
+  loadIntervieweeOptions,
   loadProfileOptions,
   loadTemplateOptions,
   loadUsers,
@@ -60,11 +57,16 @@ import { profileBadgeStyle, resolveProfileColor } from "@/lib/profileTimelineCol
 interface User {
   _id: string;
   email: string;
+  name: string;
+  location: string;
+  linkedin: string;
+  phone: string;
+  isInterviewee: boolean;
   banned: boolean;
   isAdmin: boolean;
   accessibleProfiles: string[];
   accessibleTemplates: string[];
-  accessibleInterviewers: string[];
+  accessibleInterviewees: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -80,7 +82,7 @@ interface Template {
   name?: string;
 }
 
-interface Interviewer {
+interface Interviewee {
   _id: string;
   name: string;
 }
@@ -98,11 +100,16 @@ function normalizeUser(raw: Record<string, unknown>): User {
   return {
     _id: String(raw._id),
     email: String(raw.email ?? ""),
+    name: String(raw.name ?? ""),
+    location: String(raw.location ?? ""),
+    linkedin: String(raw.linkedin ?? ""),
+    phone: String(raw.phone ?? ""),
+    isInterviewee: Boolean(raw.isInterviewee),
     banned: Boolean(raw.banned),
     isAdmin: Boolean(raw.isAdmin),
     accessibleProfiles: idArr(raw.accessibleProfiles),
     accessibleTemplates: idArr(raw.accessibleTemplates),
-    accessibleInterviewers: idArr(raw.accessibleInterviewers),
+    accessibleInterviewees: idArr(raw.accessibleInterviewees),
     createdAt: dateStr(raw.createdAt),
     updatedAt: dateStr(raw.updatedAt),
   };
@@ -218,31 +225,302 @@ function toggleId(ids: string[], id: string, checked: boolean) {
   return ids.filter((x) => x !== id);
 }
 
+function AccessChecklist({
+  label,
+  options,
+  selectedIds,
+  onToggle,
+  lockedIds,
+  colored = false,
+}: {
+  label: string;
+  options: ResourceOption[];
+  selectedIds: string[];
+  onToggle: (optionId: string, checked: boolean) => void;
+  /** Always checked and not toggleable (e.g. user cannot remove self). */
+  lockedIds?: string[];
+  colored?: boolean;
+}) {
+  const locked = new Set(lockedIds ?? []);
+  return (
+    <div className="space-y-2">
+      <Label className="text-sm font-medium">{label}</Label>
+      {options.length === 0 ? (
+        <p className="text-xs text-muted-foreground">None available</p>
+      ) : (
+        <ScrollArea className="h-36 rounded-md border border-border">
+          <div className="space-y-1 p-2">
+            {options.map((option) => {
+              const isLocked = locked.has(option.id);
+              const checked = isLocked || selectedIds.includes(option.id);
+              return (
+                <label
+                  key={option.id}
+                  className={`flex items-center gap-2 rounded-md px-1.5 py-1 text-sm ${
+                    isLocked
+                      ? "cursor-not-allowed opacity-80"
+                      : "cursor-pointer hover:bg-muted/60"
+                  }`}
+                >
+                  <Checkbox
+                    checked={checked}
+                    disabled={isLocked}
+                    onCheckedChange={(next) => {
+                      if (isLocked) return;
+                      onToggle(option.id, next === true);
+                    }}
+                  />
+                  <span
+                    className="min-w-0 truncate"
+                    style={
+                      colored
+                        ? {
+                          borderLeft: `3px solid ${resolveProfileColor(option.id, option.color)}`,
+                          paddingLeft: "6px",
+                        }
+                        : undefined
+                    }
+                    title={isLocked ? `${option.label} (required)` : option.label}
+                  >
+                    {option.label}
+                    {isLocked ? (
+                      <span className="ml-1 text-xs text-muted-foreground">(you)</span>
+                    ) : null}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </ScrollArea>
+      )}
+    </div>
+  );
+}
+
+function EditUserDialog({
+  user,
+  open,
+  onOpenChange,
+  profileOptions,
+  templateOptions,
+  intervieweeOptions,
+  saving,
+  onSave,
+}: {
+  user: User | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  profileOptions: ResourceOption[];
+  templateOptions: ResourceOption[];
+  intervieweeOptions: ResourceOption[];
+  saving: boolean;
+  onSave: (userId: string, updates: Partial<User>) => Promise<void>;
+}) {
+  const [name, setName] = useState("");
+  const [location, setLocation] = useState("");
+  const [linkedin, setLinkedin] = useState("");
+  const [phone, setPhone] = useState("");
+  const [banned, setBanned] = useState(true);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [isInterviewee, setIsInterviewee] = useState(false);
+  const [accessibleProfiles, setAccessibleProfiles] = useState<string[]>([]);
+  const [accessibleTemplates, setAccessibleTemplates] = useState<string[]>([]);
+  const [accessibleInterviewees, setAccessibleInterviewees] = useState<string[]>([]);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!user || !open) return;
+    setName(user.name);
+    setLocation(user.location);
+    setLinkedin(user.linkedin);
+    setPhone(user.phone);
+    setBanned(user.banned);
+    setIsAdmin(user.isAdmin);
+    setIsInterviewee(user.isInterviewee);
+    setAccessibleProfiles([...user.accessibleProfiles]);
+    setAccessibleTemplates([...user.accessibleTemplates]);
+    const ivs = user.accessibleInterviewees.includes(user._id)
+      ? [...user.accessibleInterviewees]
+      : [user._id, ...user.accessibleInterviewees];
+    setAccessibleInterviewees(ivs);
+    setError("");
+  }, [user, open]);
+
+  const intervieweeChecklistOptions = useMemo(() => {
+    if (!user) return intervieweeOptions;
+    const selfLabel = user.name.trim() || user.email || user._id;
+    if (intervieweeOptions.some((o) => o.id === user._id)) return intervieweeOptions;
+    return [{ id: user._id, label: selfLabel }, ...intervieweeOptions];
+  }, [user, intervieweeOptions]);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    setError("");
+    const interviewees = accessibleInterviewees.includes(user._id)
+      ? accessibleInterviewees
+      : [user._id, ...accessibleInterviewees];
+    try {
+      await onSave(user._id, {
+        name: name.trim(),
+        location: location.trim(),
+        linkedin: linkedin.trim(),
+        phone: phone.trim(),
+        banned,
+        isAdmin,
+        isInterviewee,
+        accessibleProfiles,
+        accessibleTemplates,
+        accessibleInterviewees: interviewees,
+      });
+      onOpenChange(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Save failed");
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
+        <form onSubmit={(e) => void handleSubmit(e)} className="flex min-h-0 flex-1 flex-col">
+          <DialogHeader className="shrink-0 border-b border-border px-6 py-4">
+            <DialogTitle>Edit user</DialogTitle>
+            <DialogDescription>
+              {user?.email ?? "Update account details, access, and roles."}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+            <div className="flex flex-col gap-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5 sm:col-span-2">
+                  <Label htmlFor="edit-name">Name</Label>
+                  <Input
+                    id="edit-name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Display name"
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="edit-location">Location</Label>
+                  <Input
+                    id="edit-location"
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="edit-phone">Phone</Label>
+                  <Input
+                    id="edit-phone"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5 sm:col-span-2">
+                  <Label htmlFor="edit-linkedin">LinkedIn</Label>
+                  <Input
+                    id="edit-linkedin"
+                    value={linkedin}
+                    onChange={(e) => setLinkedin(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-3">
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="edit-banned"
+                    checked={banned}
+                    onCheckedChange={(checked) => setBanned(checked === true)}
+                  />
+                  <Label htmlFor="edit-banned" className="font-normal">
+                    Banned (cannot sign in)
+                  </Label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="edit-admin"
+                    checked={isAdmin}
+                    onCheckedChange={(checked) => setIsAdmin(checked === true)}
+                  />
+                  <Label htmlFor="edit-admin" className="font-normal">
+                    Admin
+                  </Label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="edit-interviewee"
+                    checked={isInterviewee}
+                    onCheckedChange={(checked) => setIsInterviewee(checked === true)}
+                  />
+                  <Label htmlFor="edit-interviewee" className="font-normal">
+                    Interviewee (assignable for interviews)
+                  </Label>
+                </div>
+              </div>
+
+              <AccessChecklist
+                label="Profiles"
+                options={profileOptions}
+                selectedIds={accessibleProfiles}
+                colored
+                onToggle={(id, checked) =>
+                  setAccessibleProfiles((prev) => toggleId(prev, id, checked))
+                }
+              />
+              <AccessChecklist
+                label="Templates"
+                options={templateOptions}
+                selectedIds={accessibleTemplates}
+                onToggle={(id, checked) =>
+                  setAccessibleTemplates((prev) => toggleId(prev, id, checked))
+                }
+              />
+              <AccessChecklist
+                label="Interviewees"
+                options={intervieweeChecklistOptions}
+                selectedIds={accessibleInterviewees}
+                lockedIds={user ? [user._id] : []}
+                onToggle={(id, checked) =>
+                  setAccessibleInterviewees((prev) => toggleId(prev, id, checked))
+                }
+              />
+
+              {error ? (
+                <Alert variant="destructive">
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              ) : null}
+            </div>
+          </div>
+
+          <DialogFooter className="shrink-0 border-t border-border px-6 py-4">
+            <DialogClose render={<Button type="button" variant="outline">Cancel</Button>} />
+            <Button type="submit" disabled={saving || !user}>
+              {saving ? "Saving…" : "Save"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function UserRowActionsMenu({
   user,
   myUserId,
-  profileOptions,
-  templateOptions,
-  interviewerOptions,
   saving,
   deleting,
-  onToggleAccess,
-  onUpdateFlags,
+  onEdit,
   onDelete,
 }: {
   user: User;
   myUserId?: string;
-  profileOptions: ResourceOption[];
-  templateOptions: ResourceOption[];
-  interviewerOptions: ResourceOption[];
   saving: boolean;
   deleting: boolean;
-  onToggleAccess: (
-    field: "accessibleProfiles" | "accessibleTemplates" | "accessibleInterviewers",
-    optionId: string,
-    checked: boolean,
-  ) => void;
-  onUpdateFlags: (updates: Partial<Pick<User, "banned" | "isAdmin">>) => void;
+  onEdit: () => void;
   onDelete: () => void;
 }) {
   const isSelf = user._id === myUserId;
@@ -257,113 +535,11 @@ function UserRowActionsMenu({
         >
           <MoreVertical className="size-4 text-muted-foreground" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-48">
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>Profiles</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="max-h-64 w-56 overflow-y-auto">
-              {profileOptions.length === 0 ? (
-                <div className="px-2 py-1.5 text-xs text-muted-foreground">No profiles</div>
-              ) : (
-                profileOptions.map((option) => {
-                  const checked = user.accessibleProfiles.includes(option.id);
-                  return (
-                    <DropdownMenuCheckboxItem
-                      key={option.id}
-                      checked={checked}
-                      closeOnClick={false}
-                      disabled={busy}
-                      onCheckedChange={(next) =>
-                        onToggleAccess("accessibleProfiles", option.id, next === true)
-                      }
-                    >
-                      <span className="truncate">{option.label}</span>
-                    </DropdownMenuCheckboxItem>
-                  );
-                })
-              )}
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>Templates</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="max-h-64 w-56 overflow-y-auto">
-              {templateOptions.length === 0 ? (
-                <div className="px-2 py-1.5 text-xs text-muted-foreground">No templates</div>
-              ) : (
-                templateOptions.map((option) => {
-                  const checked = user.accessibleTemplates.includes(option.id);
-                  return (
-                    <DropdownMenuCheckboxItem
-                      key={option.id}
-                      checked={checked}
-                      closeOnClick={false}
-                      disabled={busy}
-                      onCheckedChange={(next) =>
-                        onToggleAccess("accessibleTemplates", option.id, next === true)
-                      }
-                    >
-                      <span className="truncate">{option.label}</span>
-                    </DropdownMenuCheckboxItem>
-                  );
-                })
-              )}
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>Interviewers</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="max-h-64 w-56 overflow-y-auto">
-              {interviewerOptions.length === 0 ? (
-                <div className="px-2 py-1.5 text-xs text-muted-foreground">No interviewers</div>
-              ) : (
-                interviewerOptions.map((option) => {
-                  const checked = user.accessibleInterviewers.includes(option.id);
-                  return (
-                    <DropdownMenuCheckboxItem
-                      key={option.id}
-                      checked={checked}
-                      closeOnClick={false}
-                      disabled={busy}
-                      onCheckedChange={(next) =>
-                        onToggleAccess(
-                          "accessibleInterviewers",
-                          option.id,
-                          next === true,
-                        )
-                      }
-                    >
-                      <span className="truncate">{option.label}</span>
-                    </DropdownMenuCheckboxItem>
-                  );
-                })
-              )}
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-
-          <DropdownMenuSeparator />
-
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>More</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="w-44">
-              <DropdownMenuCheckboxItem
-                checked={user.banned}
-                closeOnClick={false}
-                disabled={busy}
-                onCheckedChange={(next) => onUpdateFlags({ banned: next === true })}
-              >
-                Banned
-              </DropdownMenuCheckboxItem>
-              <DropdownMenuCheckboxItem
-                checked={user.isAdmin}
-                closeOnClick={false}
-                disabled={busy}
-                onCheckedChange={(next) => onUpdateFlags({ isAdmin: next === true })}
-              >
-                Admin
-              </DropdownMenuCheckboxItem>
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-
+        <DropdownMenuContent align="end" className="w-40">
+          <DropdownMenuItem disabled={busy} onClick={onEdit}>
+            <Pencil />
+            Edit
+          </DropdownMenuItem>
           {!isSelf ? (
             <>
               <DropdownMenuSeparator />
@@ -390,17 +566,20 @@ export default function UserManagementPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
-  const [interviewers, setInterviewers] = useState<Interviewer[]>([]);
+  const [interviewees, setInterviewees] = useState<Interviewee[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [batchDeleting, setBatchDeleting] = useState(false);
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState<User | null>(null);
   const [addEmail, setAddEmail] = useState("");
   const [addPassword, setAddPassword] = useState("");
   const [addBanned, setAddBanned] = useState(true);
   const [addIsAdmin, setAddIsAdmin] = useState(false);
+  const [addIsInterviewee, setAddIsInterviewee] = useState(false);
+  const [addName, setAddName] = useState("");
   const [addSubmitting, setAddSubmitting] = useState(false);
   const [addError, setAddError] = useState("");
 
@@ -412,8 +591,10 @@ export default function UserManagementPage() {
   const resetCreateForm = useCallback(() => {
     setAddEmail("");
     setAddPassword("");
+    setAddName("");
     setAddBanned(true);
     setAddIsAdmin(false);
+    setAddIsInterviewee(false);
     setAddError("");
   }, []);
 
@@ -422,23 +603,23 @@ export default function UserManagementPage() {
       loadUsers(),
       loadProfileOptions(),
       loadTemplateOptions(),
-      loadInterviewerOptions(),
+      loadIntervieweeOptions(),
     ])
       .then(([u, p, t, iv]) => {
         const list = Array.isArray(u) ? u : [];
         setUsers(list.map((row: Record<string, unknown>) => normalizeUser(row)));
         setProfiles((Array.isArray(p) ? p : []) as unknown as Profile[]);
         setTemplates(Array.isArray(t) ? t : []);
-        setInterviewers(
+        setInterviewees(
           Array.isArray(iv)
             ? iv.map((row) => ({
-                _id: String(row._id),
-                name: String(row.name ?? "").trim() || String(row._id),
-              }))
+              _id: String(row._id),
+              name: String(row.name ?? "").trim() || String(row._id),
+            }))
             : [],
         );
       })
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => setLoading(false));
   }, []);
 
@@ -461,13 +642,23 @@ export default function UserManagementPage() {
     [templates],
   );
 
-  const interviewerOptions = useMemo(
+  const intervieweeOptions = useMemo(
     () =>
-      interviewers.map((iv) => ({
+      interviewees.map((iv) => ({
         id: String(iv._id),
         label: iv.name?.trim() ? iv.name : String(iv._id),
       })),
-    [interviewers],
+    [interviewees],
+  );
+
+  /** Labels for ACL badges — all users, so non-interviewee ids still show name/email. */
+  const intervieweeBadgeOptions = useMemo(
+    () =>
+      users.map((u) => ({
+        id: u._id,
+        label: u.name.trim() || u.email || u._id,
+      })),
+    [users],
   );
 
   const profileFilterOptions = useMemo(
@@ -480,69 +671,35 @@ export default function UserManagementPage() {
     [templateOptions],
   );
 
-  const interviewerFilterOptions = useMemo(
-    () => interviewerOptions.map((o) => ({ label: o.label, value: o.id })),
-    [interviewerOptions],
+  const intervieweeFilterOptions = useMemo(
+    () => intervieweeOptions.map((o) => ({ label: o.label, value: o.id })),
+    [intervieweeOptions],
   );
 
   const handleUpdate = useCallback(async (userId: string, updates: Partial<User>) => {
-    const touchesAccessLists =
-      Object.prototype.hasOwnProperty.call(updates, "accessibleProfiles") ||
-      Object.prototype.hasOwnProperty.call(updates, "accessibleTemplates") ||
-      Object.prototype.hasOwnProperty.call(updates, "accessibleInterviewers");
-
-    let snapshot: User | undefined;
-    if (touchesAccessLists) {
-      setUsers((prev) => {
-        snapshot = prev.find((u) => u._id === userId);
-        return prev.map((u) => (u._id === userId ? { ...u, ...updates } : u));
-      });
-    } else {
-      setSaving(userId);
-    }
-
+    setSaving(userId);
     try {
       await updateUser({ id: userId, ...updates });
-      if (!touchesAccessLists) {
-        setUsers((prev) => prev.map((u) => (u._id === userId ? { ...u, ...updates } : u)));
-      }
-    } catch {
-      if (touchesAccessLists && snapshot) {
-        setUsers((prev) => prev.map((u) => (u._id === userId ? snapshot! : u)));
-      }
-    } finally {
-      if (!touchesAccessLists) setSaving(null);
-    }
-  }, []);
-
-  const toggleUserAccess = useCallback(
-    (
-      userId: string,
-      field: "accessibleProfiles" | "accessibleTemplates" | "accessibleInterviewers",
-      optionId: string,
-      checked: boolean,
-    ) => {
-      let snapshot: User | undefined;
-      let nextIds: string[] = [];
       setUsers((prev) => {
-        const current = prev.find((u) => u._id === userId);
-        if (!current) return prev;
-        snapshot = current;
-        nextIds = toggleId(current[field], optionId, checked);
-        return prev.map((u) =>
-          u._id === userId ? { ...u, [field]: nextIds } : u,
-        );
-      });
-      void updateUser({ id: userId, [field]: nextIds }).catch(() => {
-        if (snapshot) {
-          setUsers((prev) =>
-            prev.map((u) => (u._id === userId ? snapshot! : u)),
+        const next = prev.map((u) => (u._id === userId ? { ...u, ...updates } : u));
+        if (
+          Object.prototype.hasOwnProperty.call(updates, "isInterviewee") ||
+          Object.prototype.hasOwnProperty.call(updates, "name")
+        ) {
+          setInterviewees(
+            next
+              .filter((u) => u.isInterviewee)
+              .map((u) => ({ _id: u._id, name: u.name.trim() || u.email })),
           );
         }
+        return next;
       });
-    },
-    [],
-  );
+    } catch (err) {
+      throw err instanceof Error ? err : new Error("Save failed");
+    } finally {
+      setSaving(null);
+    }
+  }, []);
 
   const handleAddUser = async (e: FormEvent) => {
     e.preventDefault();
@@ -554,8 +711,17 @@ export default function UserManagementPage() {
         password: addPassword,
         banned: addBanned,
         isAdmin: addIsAdmin,
+        name: addName.trim(),
+        isInterviewee: addIsInterviewee,
       });
-      setUsers((prev) => [normalizeUser(data), ...prev]);
+      const created = normalizeUser(data);
+      setUsers((prev) => [created, ...prev]);
+      if (created.isInterviewee) {
+        setInterviewees((prev) => [
+          ...prev,
+          { _id: created._id, name: created.name.trim() || created.email },
+        ]);
+      }
       resetCreateForm();
       setCreateOpen(false);
     } catch (err) {
@@ -679,6 +845,18 @@ export default function UserManagementPage() {
         ),
       },
       {
+        accessorKey: "name",
+        meta: { label: "Name", widthRatio: 1 },
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} label="Name" />
+        ),
+        cell: ({ row }) => (
+          <span className="block truncate" title={row.original.name}>
+            {row.original.name || "—"}
+          </span>
+        ),
+      },
+      {
         id: "accessibleProfiles",
         accessorKey: "accessibleProfiles",
         enableSorting: false,
@@ -729,29 +907,29 @@ export default function UserManagementPage() {
         ),
       },
       {
-        id: "accessibleInterviewers",
-        accessorKey: "accessibleInterviewers",
+        id: "accessibleInterviewees",
+        accessorKey: "accessibleInterviewees",
         enableSorting: false,
         enableColumnFilter: true,
         filterFn: (row, _columnId, filterValue) =>
           idsMultiSelectFilter(
-            row.original.accessibleInterviewers ?? [],
+            row.original.accessibleInterviewees ?? [],
             filterValue,
           ),
         meta: {
-          label: "Interviewers",
+          label: "Interviewees",
           widthRatio: 1.5,
           truncate: false,
           variant: "multiSelect",
-          options: interviewerFilterOptions,
+          options: intervieweeFilterOptions,
         },
         header: ({ column }) => (
-          <DataTableColumnHeader column={column} label="Interviewers" />
+          <DataTableColumnHeader column={column} label="Interviewees" />
         ),
         cell: ({ row }) => (
           <ResourceAccessBadges
-            selectedIds={row.original.accessibleInterviewers ?? []}
-            options={interviewerOptions}
+            selectedIds={row.original.accessibleInterviewees ?? []}
+            options={intervieweeBadgeOptions}
           />
         ),
       },
@@ -791,7 +969,31 @@ export default function UserManagementPage() {
           <DataTableColumnHeader column={column} label="Admin" />
         ),
         cell: ({ row }) =>
-          row.original.isAdmin ? <Badge variant="secondary">admin</Badge> : null,
+          row.original.isAdmin ? (
+            <Badge variant="secondary">admin</Badge>
+          ) : null,
+      },
+      {
+        accessorKey: "isInterviewee",
+        enableSorting: false,
+        enableColumnFilter: true,
+        filterFn: (row, _columnId, filterValue) =>
+          booleanMultiSelectFilter(row.original.isInterviewee, filterValue),
+        meta: {
+          label: "Interviewee",
+          variant: "multiSelect",
+          options: BOOL_FILTER_OPTIONS,
+          widthRatio: 0.6,
+        },
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} label="Interviewee" />
+        ),
+        cell: ({ row }) =>
+          row.original.isInterviewee ? (
+            <Badge variant="default">
+              yes
+            </Badge>
+          ) : null,
       },
       {
         accessorKey: "createdAt",
@@ -847,17 +1049,9 @@ export default function UserManagementPage() {
           <UserRowActionsMenu
             user={row.original}
             myUserId={myUserId}
-            profileOptions={profileOptions}
-            templateOptions={templateOptions}
-            interviewerOptions={interviewerOptions}
             saving={saving === row.original._id}
             deleting={deletingId === row.original._id}
-            onToggleAccess={(field, optionId, checked) =>
-              toggleUserAccess(row.original._id, field, optionId, checked)
-            }
-            onUpdateFlags={(updates) =>
-              void handleUpdate(row.original._id, updates)
-            }
+            onEdit={() => setEditingUser(row.original)}
             onDelete={() => void handleDeleteUser(row.original)}
           />
         ),
@@ -866,16 +1060,15 @@ export default function UserManagementPage() {
     [
       deletingId,
       handleDeleteUser,
-      handleUpdate,
-      interviewerFilterOptions,
-      interviewerOptions,
+      intervieweeBadgeOptions,
+      intervieweeFilterOptions,
+      intervieweeOptions,
       myUserId,
       profileFilterOptions,
       profileOptions,
       saving,
       templateFilterOptions,
       templateOptions,
-      toggleUserAccess,
     ],
   );
 
@@ -901,7 +1094,11 @@ export default function UserManagementPage() {
     globalFilterFn: (row, _columnId, filterValue) => {
       const q = String(filterValue ?? "").trim().toLowerCase();
       if (!q) return true;
-      return row.original.email.toLowerCase().includes(q);
+      const u = row.original;
+      return (
+        u.email.toLowerCase().includes(q) ||
+        u.name.toLowerCase().includes(q)
+      );
     },
   });
 
@@ -927,6 +1124,17 @@ export default function UserManagementPage() {
                 </DialogDescription>
               </DialogHeader>
               <div className="flex flex-col gap-4 py-2">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="add-name">Name</Label>
+                  <Input
+                    id="add-name"
+                    type="text"
+                    autoComplete="off"
+                    value={addName}
+                    onChange={(e) => setAddName(e.target.value)}
+                    placeholder="Display name (for interviewees)"
+                  />
+                </div>
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="add-email">Email</Label>
                   <Input
@@ -973,6 +1181,16 @@ export default function UserManagementPage() {
                       Admin
                     </Label>
                   </div>
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id="add-interviewee"
+                      checked={addIsInterviewee}
+                      onCheckedChange={(checked) => setAddIsInterviewee(checked === true)}
+                    />
+                    <Label htmlFor="add-interviewee" className="font-normal">
+                      Interviewee (assignable for interviews)
+                    </Label>
+                  </div>
                 </div>
                 {addError ? (
                   <Alert variant="destructive">
@@ -990,6 +1208,19 @@ export default function UserManagementPage() {
           </DialogContent>
         </Dialog>
       </div>
+
+      <EditUserDialog
+        user={editingUser}
+        open={editingUser != null}
+        onOpenChange={(open) => {
+          if (!open) setEditingUser(null);
+        }}
+        profileOptions={profileOptions}
+        templateOptions={templateOptions}
+        intervieweeOptions={intervieweeOptions}
+        saving={editingUser != null && saving === editingUser._id}
+        onSave={handleUpdate}
+      />
 
       <DataTable
         table={table}

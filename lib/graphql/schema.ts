@@ -21,7 +21,7 @@ import {
 const profiles = buildReadResolvers(COLLECTION_CONFIGS.profiles);
 const templates = buildReadResolvers(COLLECTION_CONFIGS.templates);
 const prompts = buildReadResolvers(COLLECTION_CONFIGS.prompts);
-const interviewers = buildReadResolvers(COLLECTION_CONFIGS.interviewers);
+const interviewees = buildReadResolvers(COLLECTION_CONFIGS.interviewees);
 const users = buildReadResolvers(COLLECTION_CONFIGS.users);
 
 export const schema = createSchema<GraphQLContext>({
@@ -39,8 +39,8 @@ export const schema = createSchema<GraphQLContext>({
       template: templates.byId,
       prompts: prompts.list,
       prompt: prompts.byId,
-      interviewers: interviewers.list,
-      interviewer: interviewers.byId,
+      interviewees: interviewees.list,
+      interviewee: interviewees.byId,
       users: users.list,
       user: users.byId,
       ...applicationQueryResolvers,

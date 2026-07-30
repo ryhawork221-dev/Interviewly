@@ -25,7 +25,7 @@ import {
   deleteApplications,
   loadApplication,
   loadInterview,
-  loadInterviewerOptions,
+  loadIntervieweeOptions,
   loadInterviews,
   loadProfileOptions,
   loadTemplatesWithContent,
@@ -50,7 +50,7 @@ interface InterviewPayload {
   rescheduledToInterviewId?: string | null;
 }
 
-interface InterviewerOption {
+interface IntervieweeOption {
   _id: string;
   name: string;
 }
@@ -75,7 +75,7 @@ export default function InterviewDetailPage() {
   const [templates, setTemplates] = useState<ResumeTemplateOption[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [interviews, setInterviews] = useState<ApplicationInterviewListRow[]>([]);
-  const [interviewers, setInterviewers] = useState<InterviewerOption[]>([]);
+  const [interviewees, setInterviewees] = useState<IntervieweeOption[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [activeTab, setActiveTab] = useState<ApplicationContentTab>("resume");
   const [loading, setLoading] = useState(true);
@@ -122,9 +122,9 @@ export default function InterviewDetailPage() {
   }, [load]);
 
   useEffect(() => {
-    loadInterviewerOptions()
+    loadIntervieweeOptions()
       .then((arr) => {
-        if (Array.isArray(arr)) setInterviewers(arr as InterviewerOption[]);
+        if (Array.isArray(arr)) setInterviewees(arr as IntervieweeOption[]);
       })
       .catch(() => {});
   }, []);
@@ -300,8 +300,8 @@ export default function InterviewDetailPage() {
   const profileColors = Object.fromEntries(
     profiles.map((p) => [p._id, p.color ?? ""])
   );
-  const interviewerMap = Object.fromEntries(
-    interviewers.map((p) => [p._id, p.name?.trim() || p._id])
+  const intervieweeMap = Object.fromEntries(
+    interviewees.map((p) => [p._id, p.name?.trim() || p._id])
   );
 
   return (
@@ -345,7 +345,7 @@ export default function InterviewDetailPage() {
             profileMap={profileMap}
             profileDetailLinks={profileDetailLinks}
             profileColors={profileColors}
-            interviewerMap={interviewerMap}
+            intervieweeMap={intervieweeMap}
             interviews={interviews}
             onStartNewInterview={startNewInterview}
             onDeleteApplication={handleDeleteApplication}
@@ -376,7 +376,7 @@ export default function InterviewDetailPage() {
               scheduleQueueMode: data.scheduleQueueMode,
               interview: data.interview,
             }}
-            interviewers={interviewers}
+            interviewees={interviewees}
             saving={saving}
             rescheduling={rescheduling}
             patchField={(key, value) =>

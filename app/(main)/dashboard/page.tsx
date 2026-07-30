@@ -49,7 +49,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
-import { loadDashboardStats, loadInterviewerOptions } from "@/lib/graphql/api";
+import { loadDashboardStats, loadIntervieweeOptions } from "@/lib/graphql/api";
 import { formatDate } from "@/lib/format";
 import {
   type ColumnDef,
@@ -87,8 +87,8 @@ interface ProfileBreakdown {
   total: number;
 }
 
-interface InterviewerMetricRow {
-  interviewerId: string;
+interface IntervieweeMetricRow {
+  intervieweeId: string;
   name: string;
   pass: number;
   failed: number;
@@ -105,8 +105,8 @@ interface InterviewerMetricRow {
 interface Stats {
   chart: ChartDayRow[];
   profileStatusBreakdown?: ProfileBreakdown[];
-  interviewerMetrics?: InterviewerMetricRow[];
-  interviewerMetricsMeta?: {
+  intervieweeMetrics?: IntervieweeMetricRow[];
+  intervieweeMetricsMeta?: {
     showOtherWorkflowColumn: boolean;
     maxInterviewRound: number;
     showRoundOtherColumn: boolean;
@@ -191,9 +191,9 @@ export default function DashboardPage() {
 
   const [stats, setStats] = useState<Stats | null>(null);
   const [dateRange, setDateRange] = useState<DateRange | undefined>(defaultDateRange);
-  const [interviewerFilter, setInterviewerFilter] = useState("");
+  const [intervieweeFilter, setIntervieweeFilter] = useState("");
   const [timingFilter, setTimingFilter] = useState<InterviewTimingFilter>("both");
-  const [interviewers, setInterviewers] = useState<{ _id: string; name: string }[]>([]);
+  const [interviewees, setInterviewees] = useState<{ _id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
 
   const from = dateRange?.from ? toDateParam(dateRange.from) : "";
@@ -206,9 +206,9 @@ export default function DashboardPage() {
         : "Select a date range";
 
   useEffect(() => {
-    loadInterviewerOptions()
+    loadIntervieweeOptions()
       .then((data) => {
-        if (Array.isArray(data)) setInterviewers(data);
+        if (Array.isArray(data)) setInterviewees(data);
       })
       .catch(() => {});
   }, []);
@@ -219,7 +219,7 @@ export default function DashboardPage() {
     loadDashboardStats({
       from,
       to,
-      ...(interviewerFilter ? { interviewer: interviewerFilter } : {}),
+      ...(intervieweeFilter ? { interviewee: intervieweeFilter } : {}),
       ...(timingFilter !== "both" ? { interviewTiming: timingFilter } : {}),
     })
       .then((data) => {
@@ -227,22 +227,22 @@ export default function DashboardPage() {
         setLoading(false);
       })
       .catch(() => setLoading(false));
-  }, [from, to, interviewerFilter, timingFilter]);
+  }, [from, to, intervieweeFilter, timingFilter]);
 
   const breakdown = stats?.profileStatusBreakdown ?? [];
   const showOtherColumn = breakdown.some((r) => r.other > 0);
-  const interviewerRows = stats?.interviewerMetrics ?? [];
+  const intervieweeRows = stats?.intervieweeMetrics ?? [];
   const showIvOtherWorkflow =
-    stats?.interviewerMetricsMeta?.showOtherWorkflowColumn ??
-    interviewerRows.some((r) => r.otherWorkflow > 0);
-  const maxIvRound = stats?.interviewerMetricsMeta?.maxInterviewRound ?? 0;
+    stats?.intervieweeMetricsMeta?.showOtherWorkflowColumn ??
+    intervieweeRows.some((r) => r.otherWorkflow > 0);
+  const maxIvRound = stats?.intervieweeMetricsMeta?.maxInterviewRound ?? 0;
   const showIvRoundOther =
-    stats?.interviewerMetricsMeta?.showRoundOtherColumn ??
-    interviewerRows.some((r) => r.roundOther > 0);
+    stats?.intervieweeMetricsMeta?.showRoundOtherColumn ??
+    intervieweeRows.some((r) => r.roundOther > 0);
   const ivRoundColCount = maxIvRound + (showIvRoundOther ? 1 : 0);
 
-  const interviewerColumns = useMemo<ColumnDef<InterviewerMetricRow>[]>(() => {
-    const workflowColumns: ColumnDef<InterviewerMetricRow>[] =
+  const intervieweeColumns = useMemo<ColumnDef<IntervieweeMetricRow>[]>(() => {
+    const workflowColumns: ColumnDef<IntervieweeMetricRow>[] =
       DASHBOARD_INTERVIEW_WORKFLOW_STATUSES.map((s) => ({
         id: s,
         accessorFn: (row) => row[s],
@@ -280,7 +280,7 @@ export default function DashboardPage() {
       ),
     });
 
-    const roundColumns: ColumnDef<InterviewerMetricRow>[] = Array.from(
+    const roundColumns: ColumnDef<IntervieweeMetricRow>[] = Array.from(
       { length: maxIvRound },
       (_, i) => ({
         id: `round-${i + 1}`,
@@ -311,11 +311,11 @@ export default function DashboardPage() {
       });
     }
 
-    const cols: ColumnDef<InterviewerMetricRow>[] = [
+    const cols: ColumnDef<IntervieweeMetricRow>[] = [
       {
-        id: "interviewer",
+        id: "interviewee",
         accessorKey: "name",
-        header: "Interviewer",
+        header: "Interviewee",
         cell: ({ row }) => (
           <span className="font-medium text-foreground">{row.original.name}</span>
         ),
@@ -403,11 +403,11 @@ export default function DashboardPage() {
     return cols;
   }, [showOtherColumn]);
 
-  const interviewerTable = useReactTable({
-    data: interviewerRows,
-    columns: interviewerColumns,
+  const intervieweeTable = useReactTable({
+    data: intervieweeRows,
+    columns: intervieweeColumns,
     getCoreRowModel: getCoreRowModel(),
-    getRowId: (row) => row.interviewerId,
+    getRowId: (row) => row.intervieweeId,
   });
 
   const profileTable = useReactTable({
@@ -565,18 +565,18 @@ export default function DashboardPage() {
       ) : null}
 
       <section className={isAdmin ? "mb-10" : ""}>
-        <h2 className="mb-1 text-lg font-semibold text-foreground">Interviews by interviewer</h2>
+        <h2 className="mb-1 text-lg font-semibold text-foreground">Interviews by interviewee</h2>
         <div className="mb-4 flex flex-wrap items-end gap-3">
           <div className="space-y-2">
-            <Label htmlFor="dashboard-interviewer">Interviewer</Label>
+            <Label htmlFor="dashboard-interviewee">Interviewee</Label>
             <NativeSelect
-              id="dashboard-interviewer"
+              id="dashboard-interviewee"
               className="min-w-44"
-              value={interviewerFilter || "all"}
-              onChange={(e) => setInterviewerFilter(e.target.value === "all" ? "" : e.target.value)}
+              value={intervieweeFilter || "all"}
+              onChange={(e) => setIntervieweeFilter(e.target.value === "all" ? "" : e.target.value)}
             >
-              <NativeSelectOption value="all">All interviewers</NativeSelectOption>
-              {interviewers.map((p) => (
+              <NativeSelectOption value="all">All interviewees</NativeSelectOption>
+              {interviewees.map((p) => (
                 <NativeSelectOption key={p._id} value={p._id}>
                   {p.name || p._id}
                 </NativeSelectOption>
@@ -600,10 +600,10 @@ export default function DashboardPage() {
           </div>
         </div>
         <p className="mb-4 text-sm text-muted-foreground">
-          Only interviews with an assigned interviewer are included (rows still in scheduling without one are omitted).
+          Only interviews with an assigned interviewee are included (rows still in scheduling without one are omitted).
           Workflow columns use each interview&apos;s status; round columns use <span className="font-medium text-foreground">interview.round</span>, or{" "}
           <span className="font-medium text-foreground">1st round</span> when date and time are set
-          but round is missing (legacy). Assignment is read from <span className="font-medium text-foreground">interviewerId</span> on the interview details (legacy{" "}
+          but round is missing (legacy). Assignment is read from <span className="font-medium text-foreground">intervieweeId</span> on the interview details (legacy{" "}
           <span className="font-medium text-foreground">who</span> if empty).{" "}
           <span className="font-medium text-foreground">Total</span> is pass + failed + waiting for feedback.
           Round columns are a funnel: 1st round is conducted interviews at round 1 only; each later round is
@@ -611,10 +611,10 @@ export default function DashboardPage() {
           round. Superseded rescheduled rows are excluded. Past/upcoming filters use interview date and time in US Eastern.
         </p>
         <DataTable
-          table={interviewerTable}
+          table={intervieweeTable}
           showPagination={false}
           className="min-w-240"
-          emptyMessage="No interviews with an assigned interviewer in scope."
+          emptyMessage="No interviews with an assigned interviewee in scope."
         />
         {showIvOtherWorkflow ? (
           <p className="mt-2 text-xs text-muted-foreground">

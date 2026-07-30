@@ -8,7 +8,7 @@ import { requireAdmin, requireAuth, type Resolver } from "./middleware";
 type AccessField =
   | "accessibleProfiles"
   | "accessibleTemplates"
-  | "accessibleInterviewers";
+  | "accessibleInterviewees";
 
 export interface CollectionConfig {
   /** Mongo collection name. */
@@ -17,6 +17,8 @@ export interface CollectionConfig {
   accessField?: AccessField;
   /** When true, only admins may read at all (prompts, users). */
   adminOnlyRead?: boolean;
+  /** Always applied to list/byId filters (e.g. `{ isInterviewee: true }`). */
+  baseFilter?: Record<string, unknown>;
   /** Default sort for list queries. */
   sort?: Record<string, 1 | -1>;
   /** GraphQL-field -> Mongo-path projection map. */
@@ -36,7 +38,7 @@ export async function findManyDocs(
   config: CollectionConfig,
   opts: { ids?: readonly string[] | null; info: GraphQLResolveInfo }
 ): Promise<WithId<Document>[]> {
-  const filter: Record<string, unknown> = {};
+  const filter: Record<string, unknown> = { ...(config.baseFilter ?? {}) };
 
   // Access scope: restrict non-admins to the ids on their user record.
   if (config.accessField && !ctx.isAdmin) {
@@ -140,9 +142,11 @@ export const COLLECTION_CONFIGS = {
       updatedAt: "updatedAt",
     },
   },
-  interviewers: {
-    collection: "interviewers",
-    accessField: "accessibleInterviewers",
+  interviewees: {
+    /** Interviewees are users flagged with isInterviewee. */
+    collection: "users",
+    accessField: "accessibleInterviewees",
+    baseFilter: { isInterviewee: true },
     sort: { name: 1 },
     projectionMap: {
       name: "name",
@@ -160,11 +164,16 @@ export const COLLECTION_CONFIGS = {
     sort: { updatedAt: -1 },
     projectionMap: {
       email: "email",
+      name: "name",
+      location: "location",
+      linkedin: "linkedin",
+      phone: "phone",
+      isInterviewee: "isInterviewee",
       banned: "banned",
       isAdmin: "isAdmin",
       accessibleProfiles: "accessibleProfiles",
       accessibleTemplates: "accessibleTemplates",
-      accessibleInterviewers: "accessibleInterviewers",
+      accessibleInterviewees: "accessibleInterviewees",
       createdAt: "createdAt",
       updatedAt: "updatedAt",
     },

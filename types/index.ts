@@ -119,9 +119,17 @@ export interface UserDoc {
   _id?: ObjectId;
   email: string;
   password: string;
+  /** Display name when this user is an interviewee / assignee. */
+  name?: string;
+  location?: string;
+  linkedin?: string;
+  phone?: string;
+  /** When true, appears in interviewee pickers and ACL targets. */
+  isInterviewee?: boolean;
   accessibleProfiles: ObjectId[];
   accessibleTemplates: ObjectId[];
-  accessibleInterviewers: ObjectId[];
+  /** User ObjectIds of users with `isInterviewee` (formerly interviewers collection ids). */
+  accessibleInterviewees: ObjectId[];
   banned: boolean;
   isAdmin: boolean;
   createdAt: Date;
@@ -191,7 +199,7 @@ export const INTERVIEW_TAB_STATUSES: readonly InterviewWorkflowStatus[] = [
   "canceled",
 ];
 
-/** Per-interviewer dashboard columns (scheduling and unknown → otherWorkflow). */
+/** Per-interviewee dashboard columns (scheduling and unknown → otherWorkflow). */
 export const DASHBOARD_INTERVIEW_WORKFLOW_STATUSES = [
   "pass",
   "failed",
@@ -242,9 +250,9 @@ export interface InterviewDetails {
   date?: string;
   time?: string;
   durationMinutes?: number;
-  /** Interviewer document id (from admin Interviewer management). */
-  interviewerId?: string;
-  /** @deprecated Use interviewerId */
+  /** Interviewee user id (`users` with `isInterviewee: true`). */
+  intervieweeId?: string;
+  /** @deprecated Use intervieweeId */
   who?: string;
   platform?: InterviewPlatform | string;
   round?: number | string;
@@ -255,7 +263,8 @@ export interface InterviewDetails {
   archivedAt?: string;
 }
 
-export interface InterviewerDoc {
+export interface IntervieweeDoc {
+  /** @deprecated Interviewees live on `users` with `isInterviewee: true`. Kept for typing legacy reads. */
   _id: ObjectId;
   name: string;
   email: string;

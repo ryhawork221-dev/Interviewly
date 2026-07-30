@@ -16,7 +16,7 @@ export const apolloClient = new ApolloClient({
       Profile: { keyFields: ["_id"] },
       Template: { keyFields: ["_id"] },
       Prompt: { keyFields: ["_id"] },
-      Interviewer: { keyFields: ["_id"] },
+      Interviewee: { keyFields: ["_id"] },
       User: { keyFields: ["_id"] },
       Application: { keyFields: ["_id"] },
     },
@@ -531,9 +531,9 @@ export async function deletePrompt(id: string) {
   );
 }
 
-// ----- Interviewers -----
+// ----- Interviewees -----
 
-export interface InterviewerFull {
+export interface IntervieweeFull {
   _id: string;
   name: string;
   email: string;
@@ -544,11 +544,11 @@ export interface InterviewerFull {
   updatedAt: string;
 }
 
-export async function loadInterviewerOptions() {
-  const data = await runQuery<{ interviewers: { _id: string; name: string }[] }>(
+export async function loadIntervieweeOptions() {
+  const data = await runQuery<{ interviewees: { _id: string; name: string }[] }>(
     gql`
-      query InterviewerOptions {
-        interviewers {
+      query IntervieweeOptions {
+        interviewees {
           _id
           name
         }
@@ -557,14 +557,14 @@ export async function loadInterviewerOptions() {
     undefined,
     "cache-first"
   );
-  return data.interviewers;
+  return data.interviewees;
 }
 
-export async function loadInterviewers(): Promise<InterviewerFull[]> {
-  const data = await runQuery<{ interviewers: InterviewerFull[] }>(
+export async function loadInterviewees(): Promise<IntervieweeFull[]> {
+  const data = await runQuery<{ interviewees: IntervieweeFull[] }>(
     gql`
-      query Interviewers {
-        interviewers {
+      query Interviewees {
+        interviewees {
           _id
           name
           email
@@ -577,14 +577,14 @@ export async function loadInterviewers(): Promise<InterviewerFull[]> {
       }
     `
   );
-  return data.interviewers;
+  return data.interviewees;
 }
 
-export async function loadInterviewer(id: string) {
-  const data = await runQuery<{ interviewer: InterviewerFull | null }>(
+export async function loadInterviewee(id: string) {
+  const data = await runQuery<{ interviewee: IntervieweeFull | null }>(
     gql`
-      query Interviewer($id: ID!) {
-        interviewer(id: $id) {
+      query Interviewee($id: ID!) {
+        interviewee(id: $id) {
           _id
           name
           email
@@ -598,26 +598,26 @@ export async function loadInterviewer(id: string) {
     `,
     { id }
   );
-  return data.interviewer;
+  return data.interviewee;
 }
 
-export async function createInterviewer(input: {
+export async function createInterviewee(input: {
   name?: string;
   email?: string;
   location?: string;
   linkedin?: string;
   phone?: string;
-}): Promise<InterviewerFull> {
-  const data = await runMutation<{ createInterviewer: InterviewerFull }>(
+}): Promise<IntervieweeFull> {
+  const data = await runMutation<{ createInterviewee: IntervieweeFull }>(
     gql`
-      mutation CreateInterviewer(
+      mutation CreateInterviewee(
         $name: String
         $email: String
         $location: String
         $linkedin: String
         $phone: String
       ) {
-        createInterviewer(
+        createInterviewee(
           name: $name
           email: $email
           location: $location
@@ -637,20 +637,20 @@ export async function createInterviewer(input: {
     `,
     input
   );
-  return data.createInterviewer;
+  return data.createInterviewee;
 }
 
-export async function updateInterviewer(input: {
+export async function updateInterviewee(input: {
   id: string;
   name?: string;
   email?: string;
   location?: string;
   linkedin?: string;
   phone?: string;
-}): Promise<InterviewerFull> {
-  const data = await runMutation<{ updateInterviewer: InterviewerFull }>(
+}): Promise<IntervieweeFull> {
+  const data = await runMutation<{ updateInterviewee: IntervieweeFull }>(
     gql`
-      mutation UpdateInterviewer(
+      mutation UpdateInterviewee(
         $id: ID!
         $name: String
         $email: String
@@ -658,7 +658,7 @@ export async function updateInterviewer(input: {
         $linkedin: String
         $phone: String
       ) {
-        updateInterviewer(
+        updateInterviewee(
           id: $id
           name: $name
           email: $email
@@ -679,14 +679,14 @@ export async function updateInterviewer(input: {
     `,
     input
   );
-  return data.updateInterviewer;
+  return data.updateInterviewee;
 }
 
-export async function deleteInterviewer(id: string) {
+export async function deleteInterviewee(id: string) {
   await runMutation(
     gql`
-      mutation DeleteInterviewer($id: ID!) {
-        deleteInterviewer(id: $id) {
+      mutation DeleteInterviewee($id: ID!) {
+        deleteInterviewee(id: $id) {
           ok
         }
       }
@@ -704,11 +704,16 @@ export async function loadUsers() {
         users {
           _id
           email
+          name
+          location
+          linkedin
+          phone
+          isInterviewee
           banned
           isAdmin
           accessibleProfiles
           accessibleTemplates
-          accessibleInterviewers
+          accessibleInterviewees
           createdAt
           updatedAt
         }
@@ -723,18 +728,48 @@ export async function createUser(input: {
   password: string;
   banned?: boolean;
   isAdmin?: boolean;
+  name?: string;
+  location?: string;
+  linkedin?: string;
+  phone?: string;
+  isInterviewee?: boolean;
 }) {
   const data = await runMutation<{ createUser: Record<string, unknown> }>(
     gql`
-      mutation CreateUser($email: String!, $password: String!, $banned: Boolean, $isAdmin: Boolean) {
-        createUser(email: $email, password: $password, banned: $banned, isAdmin: $isAdmin) {
+      mutation CreateUser(
+        $email: String!
+        $password: String!
+        $banned: Boolean
+        $isAdmin: Boolean
+        $name: String
+        $location: String
+        $linkedin: String
+        $phone: String
+        $isInterviewee: Boolean
+      ) {
+        createUser(
+          email: $email
+          password: $password
+          banned: $banned
+          isAdmin: $isAdmin
+          name: $name
+          location: $location
+          linkedin: $linkedin
+          phone: $phone
+          isInterviewee: $isInterviewee
+        ) {
           _id
           email
+          name
+          location
+          linkedin
+          phone
+          isInterviewee
           banned
           isAdmin
           accessibleProfiles
           accessibleTemplates
-          accessibleInterviewers
+          accessibleInterviewees
           createdAt
           updatedAt
         }
@@ -749,9 +784,14 @@ export async function updateUser(input: {
   id: string;
   banned?: boolean;
   isAdmin?: boolean;
+  name?: string;
+  location?: string;
+  linkedin?: string;
+  phone?: string;
+  isInterviewee?: boolean;
   accessibleProfiles?: string[];
   accessibleTemplates?: string[];
-  accessibleInterviewers?: string[];
+  accessibleInterviewees?: string[];
 }) {
   await runMutation(
     gql`
@@ -759,17 +799,27 @@ export async function updateUser(input: {
         $id: ID!
         $banned: Boolean
         $isAdmin: Boolean
+        $name: String
+        $location: String
+        $linkedin: String
+        $phone: String
+        $isInterviewee: Boolean
         $accessibleProfiles: [ID!]
         $accessibleTemplates: [ID!]
-        $accessibleInterviewers: [ID!]
+        $accessibleInterviewees: [ID!]
       ) {
         updateUser(
           id: $id
           banned: $banned
           isAdmin: $isAdmin
+          name: $name
+          location: $location
+          linkedin: $linkedin
+          phone: $phone
+          isInterviewee: $isInterviewee
           accessibleProfiles: $accessibleProfiles
           accessibleTemplates: $accessibleTemplates
-          accessibleInterviewers: $accessibleInterviewers
+          accessibleInterviewees: $accessibleInterviewees
         ) {
           ok
         }
@@ -1130,7 +1180,7 @@ export async function loadDashboardStats(vars: {
   from?: string;
   to?: string;
   period?: string;
-  interviewer?: string;
+  interviewee?: string;
   interviewTiming?: string;
 }) {
   const data = await runQuery<{ dashboardStats: Record<string, unknown> }>(
@@ -1139,14 +1189,14 @@ export async function loadDashboardStats(vars: {
         $from: String
         $to: String
         $period: String
-        $interviewer: String
+        $interviewee: String
         $interviewTiming: String
       ) {
         dashboardStats(
           from: $from
           to: $to
           period: $period
-          interviewer: $interviewer
+          interviewee: $interviewee
           interviewTiming: $interviewTiming
         )
       }

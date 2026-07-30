@@ -29,8 +29,8 @@ interface ApplicationDetailsSidebarProps {
   profileDetailLinks?: Record<string, string>;
   /** Profile id → `#RRGGBB` accent color */
   profileColors?: Record<string, string>;
-  /** Interviewer id → display name */
-  interviewerMap?: Record<string, string>;
+  /** Interviewee id → display name */
+  intervieweeMap?: Record<string, string>;
   interviews: ApplicationInterviewListRow[];
   onStartNewInterview: () => void;
   onDeleteApplication: () => void;
@@ -50,7 +50,7 @@ export function ApplicationDetailsSidebar({
   profileMap,
   profileDetailLinks,
   profileColors,
-  interviewerMap = {},
+  intervieweeMap = {},
   interviews,
   onStartNewInterview,
   onDeleteApplication,
@@ -62,13 +62,13 @@ export function ApplicationDetailsSidebar({
   const whoLabel = useCallback(
     (iv: TimelineInterview): string => {
       if (!iv) return "—";
-      if (iv.interviewerId && interviewerMap[iv.interviewerId]) {
-        return interviewerMap[iv.interviewerId]!;
+      if (iv.intervieweeId && intervieweeMap[iv.intervieweeId]) {
+        return intervieweeMap[iv.intervieweeId]!;
       }
       if (iv.who?.trim()) return iv.who.trim();
       return "—";
     },
-    [interviewerMap]
+    [intervieweeMap]
   );
 
   const interviewCountLabel = useMemo(() => {

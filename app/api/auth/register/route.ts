@@ -26,12 +26,19 @@ export async function POST(request: Request) {
     }
     const hashed = await bcrypt.hash(password, 10);
     const now = new Date();
+    const id = new ObjectId();
     const doc = {
+      _id: id,
       email: email.toLowerCase(),
       password: hashed,
+      name: "",
+      location: "",
+      linkedin: "",
+      phone: "",
+      isInterviewee: false,
       accessibleProfiles: [] as ObjectId[],
       accessibleTemplates: [] as ObjectId[],
-      accessibleInterviewers: [] as ObjectId[],
+      accessibleInterviewees: [id] as ObjectId[],
       banned: true,
       isAdmin: false,
       createdAt: now,

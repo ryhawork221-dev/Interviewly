@@ -19,7 +19,7 @@ import {
   createInterview,
   deleteApplications,
   loadApplication,
-  loadInterviewerOptions,
+  loadIntervieweeOptions,
   loadInterviews,
   loadProfileOptions,
   loadTemplatesWithContent,
@@ -44,7 +44,7 @@ export default function ApplicationDetailPage() {
   const [application, setApplication] = useState<ApplicationDetailModel | null>(null);
   const [templates, setTemplates] = useState<ResumeTemplateOption[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
-  const [interviewerMap, setInterviewerMap] = useState<Record<string, string>>({});
+  const [intervieweeMap, setIntervieweeMap] = useState<Record<string, string>>({});
   const [interviews, setInterviews] = useState<ApplicationInterviewListRow[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
   const [activeTab, setActiveTab] = useState<ApplicationContentTab>("resume");
@@ -65,16 +65,16 @@ export default function ApplicationDetailPage() {
       loadApplication(id),
       loadTemplatesWithContent(),
       loadProfileOptions(),
-      loadInterviewerOptions(),
+      loadIntervieweeOptions(),
     ])
-      .then(([app, tmpls, profs, interviewers]) => {
+      .then(([app, tmpls, profs, interviewees]) => {
         const appModel = app as unknown as ApplicationDetailModel;
         setApplication(appModel);
         setTemplates(tmpls as ResumeTemplateOption[]);
         setProfiles(profs);
-        setInterviewerMap(
+        setIntervieweeMap(
           Object.fromEntries(
-            (interviewers ?? []).map((p) => [p._id, p.name?.trim() || p._id])
+            (interviewees ?? []).map((p) => [p._id, p.name?.trim() || p._id])
           )
         );
         const tmplList = tmpls as ResumeTemplateOption[];
@@ -159,7 +159,7 @@ export default function ApplicationDetailPage() {
           profileMap={profileMap}
           profileDetailLinks={profileDetailLinks}
           profileColors={profileColors}
-          interviewerMap={interviewerMap}
+          intervieweeMap={intervieweeMap}
           interviews={interviews}
           onStartNewInterview={startNewInterview}
           onDeleteApplication={handleDelete}

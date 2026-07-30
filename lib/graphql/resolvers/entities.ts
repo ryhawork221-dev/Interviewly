@@ -60,7 +60,7 @@ export const entityTypeResolvers = {
     name: (doc: Doc) => String(doc.name ?? ""),
     prompt: (doc: Doc) => (typeof doc.prompt === "string" ? doc.prompt : ""),
   },
-  Interviewer: {
+  Interviewee: {
     ...common,
     name: (doc: Doc) => String(doc.name ?? ""),
     email: (doc: Doc) => String(doc.email ?? ""),
@@ -71,11 +71,16 @@ export const entityTypeResolvers = {
   User: {
     ...common,
     email: (doc: Doc) => String(doc.email ?? ""),
+    name: (doc: Doc) => String(doc.name ?? ""),
+    location: (doc: Doc) => String(doc.location ?? ""),
+    linkedin: (doc: Doc) => String(doc.linkedin ?? ""),
+    phone: (doc: Doc) => String(doc.phone ?? ""),
+    isInterviewee: (doc: Doc) => Boolean(doc.isInterviewee),
     banned: (doc: Doc) => Boolean(doc.banned),
     isAdmin: (doc: Doc) => Boolean(doc.isAdmin),
     accessibleProfiles: (doc: Doc) => idArray(doc.accessibleProfiles),
     accessibleTemplates: (doc: Doc) => idArray(doc.accessibleTemplates),
-    accessibleInterviewers: (doc: Doc) => idArray(doc.accessibleInterviewers),
+    accessibleInterviewees: (doc: Doc) => idArray(doc.accessibleInterviewees),
   },
 };
 
@@ -254,28 +259,55 @@ export const entityMutationResolvers = {
     }
   ),
 
-  // Interviewers
-  createInterviewer: requireAdmin(
+  // Interviewees (stored as users with isInterviewee: true)
+  createInterviewee: requireAdmin(
     async (
       _p: unknown,
       args: { name?: string; email?: string; location?: string; linkedin?: string; phone?: string },
       ctx: GraphQLContext
     ) => {
       if (!args.name?.trim()) throw badRequest("Name is required");
+      const name = args.name.trim();
+      const location = (args.location ?? "").trim();
+      const linkedin = (args.linkedin ?? "").trim();
+      const phone = (args.phone ?? "").trim();
+      let email = (args.email ?? "").trim().toLowerCase();
+      if (email && !EMAIL_RE.test(email)) throw badRequest("Invalid email");
       const now = new Date();
-      const result = await ctx.db.collection(collections.interviewers).insertOne({
-        name: args.name.trim(),
-        email: (args.email ?? "").trim(),
-        location: (args.location ?? "").trim(),
-        linkedin: (args.linkedin ?? "").trim(),
-        phone: (args.phone ?? "").trim(),
+      const contact = { name, location, linkedin, phone, isInterviewee: true, updatedAt: now };
+
+      if (email) {
+        const existing = await ctx.db.collection(collections.users).findOne({ email });
+        if (existing) {
+          await ctx.db.collection(collections.users).updateOne(
+            { _id: existing._id },
+            { $set: contact }
+          );
+          return reloadById(ctx, collections.users, existing._id as ObjectId);
+        }
+      } else {
+        email = `interviewee.${new ObjectId().toString()}@banned.local`;
+      }
+
+      const result = await ctx.db.collection(collections.users).insertOne({
+        email,
+        password: await bcrypt.hash(`${Date.now()}-${Math.random()}`, 10),
+        ...contact,
+        accessibleProfiles: [] as ObjectId[],
+        accessibleTemplates: [] as ObjectId[],
+        accessibleInterviewees: [] as ObjectId[],
+        banned: true,
+        isAdmin: false,
         createdAt: now,
-        updatedAt: now,
       });
-      return reloadById(ctx, collections.interviewers, result.insertedId);
+      await ctx.db.collection(collections.users).updateOne(
+        { _id: result.insertedId },
+        { $set: { accessibleInterviewees: [result.insertedId] } }
+      );
+      return reloadById(ctx, collections.users, result.insertedId);
     }
   ),
-  updateInterviewer: requireAdmin(
+  updateInterviewee: requireAdmin(
     async (
       _p: unknown,
       args: {
@@ -289,26 +321,43 @@ export const entityMutationResolvers = {
       ctx: GraphQLContext
     ) => {
       const oid = requireValidId(args.id);
-      const existing = await ctx.db.collection(collections.interviewers).findOne({ _id: oid });
+      const existing = await ctx.db.collection(collections.users).findOne({
+        _id: oid,
+        isInterviewee: true,
+      });
       if (!existing) throw notFound();
       const update: Record<string, unknown> = { updatedAt: new Date() };
       if (args.name !== undefined) {
         if (!String(args.name).trim()) throw badRequest("Name cannot be empty");
         update.name = String(args.name).trim();
       }
-      if (args.email !== undefined) update.email = String(args.email).trim();
+      if (args.email !== undefined) {
+        const email = String(args.email).trim().toLowerCase();
+        if (email) {
+          if (!EMAIL_RE.test(email)) throw badRequest("Invalid email");
+          const clash = await ctx.db.collection(collections.users).findOne({
+            email,
+            _id: { $ne: oid },
+          });
+          if (clash) throw badRequest("A user with this email already exists");
+          update.email = email;
+        }
+      }
       if (args.location !== undefined) update.location = String(args.location).trim();
       if (args.linkedin !== undefined) update.linkedin = String(args.linkedin).trim();
       if (args.phone !== undefined) update.phone = String(args.phone).trim();
-      await ctx.db.collection(collections.interviewers).updateOne({ _id: oid }, { $set: update });
-      return reloadById(ctx, collections.interviewers, oid);
+      await ctx.db.collection(collections.users).updateOne({ _id: oid }, { $set: update });
+      return reloadById(ctx, collections.users, oid);
     }
   ),
-  deleteInterviewer: requireAdmin(
+  deleteInterviewee: requireAdmin(
     async (_p: unknown, args: { id: string }, ctx: GraphQLContext) => {
       const oid = requireValidId(args.id);
-      const result = await ctx.db.collection(collections.interviewers).deleteOne({ _id: oid });
-      if (result.deletedCount === 0) throw notFound();
+      const result = await ctx.db.collection(collections.users).updateOne(
+        { _id: oid, isInterviewee: true },
+        { $set: { isInterviewee: false, updatedAt: new Date() } }
+      );
+      if (result.matchedCount === 0) throw notFound();
       return { ok: true };
     }
   ),
@@ -317,7 +366,17 @@ export const entityMutationResolvers = {
   createUser: requireAdmin(
     async (
       _p: unknown,
-      args: { email?: string; password?: string; banned?: boolean; isAdmin?: boolean },
+      args: {
+        email?: string;
+        password?: string;
+        banned?: boolean;
+        isAdmin?: boolean;
+        name?: string | null;
+        location?: string | null;
+        linkedin?: string | null;
+        phone?: string | null;
+        isInterviewee?: boolean;
+      },
       ctx: GraphQLContext
     ) => {
       const email = typeof args.email === "string" ? args.email.trim().toLowerCase() : "";
@@ -328,18 +387,25 @@ export const entityMutationResolvers = {
       const existing = await ctx.db.collection(collections.users).findOne({ email });
       if (existing) throw badRequest("A user with this email already exists");
       const now = new Date();
-      const result = await ctx.db.collection(collections.users).insertOne({
+      const id = new ObjectId();
+      await ctx.db.collection(collections.users).insertOne({
+        _id: id,
         email,
         password: await bcrypt.hash(password, 10),
+        name: typeof args.name === "string" ? args.name.trim() : "",
+        location: typeof args.location === "string" ? args.location.trim() : "",
+        linkedin: typeof args.linkedin === "string" ? args.linkedin.trim() : "",
+        phone: typeof args.phone === "string" ? args.phone.trim() : "",
+        isInterviewee: typeof args.isInterviewee === "boolean" ? args.isInterviewee : false,
         accessibleProfiles: [] as ObjectId[],
         accessibleTemplates: [] as ObjectId[],
-        accessibleInterviewers: [] as ObjectId[],
+        accessibleInterviewees: [id],
         banned: typeof args.banned === "boolean" ? args.banned : true,
         isAdmin: typeof args.isAdmin === "boolean" ? args.isAdmin : false,
         createdAt: now,
         updatedAt: now,
       });
-      return reloadById(ctx, collections.users, result.insertedId);
+      return reloadById(ctx, collections.users, id);
     }
   ),
   updateUser: requireAdmin(
@@ -349,9 +415,14 @@ export const entityMutationResolvers = {
         id: string;
         banned?: boolean;
         isAdmin?: boolean;
+        name?: string | null;
+        location?: string | null;
+        linkedin?: string | null;
+        phone?: string | null;
+        isInterviewee?: boolean;
         accessibleProfiles?: string[];
         accessibleTemplates?: string[];
-        accessibleInterviewers?: string[];
+        accessibleInterviewees?: string[];
       },
       ctx: GraphQLContext
     ) => {
@@ -359,14 +430,23 @@ export const entityMutationResolvers = {
       const update: Record<string, unknown> = { updatedAt: new Date() };
       if (typeof args.banned === "boolean") update.banned = args.banned;
       if (typeof args.isAdmin === "boolean") update.isAdmin = args.isAdmin;
+      if (typeof args.isInterviewee === "boolean") update.isInterviewee = args.isInterviewee;
+      if (args.name !== undefined) update.name = String(args.name ?? "").trim();
+      if (args.location !== undefined) update.location = String(args.location ?? "").trim();
+      if (args.linkedin !== undefined) update.linkedin = String(args.linkedin ?? "").trim();
+      if (args.phone !== undefined) update.phone = String(args.phone ?? "").trim();
       if (Array.isArray(args.accessibleProfiles)) {
         update.accessibleProfiles = args.accessibleProfiles.map((x) => new ObjectId(x));
       }
       if (Array.isArray(args.accessibleTemplates)) {
         update.accessibleTemplates = args.accessibleTemplates.map((x) => new ObjectId(x));
       }
-      if (Array.isArray(args.accessibleInterviewers)) {
-        update.accessibleInterviewers = args.accessibleInterviewers.map((x) => new ObjectId(x));
+      if (Array.isArray(args.accessibleInterviewees)) {
+        const ids = args.accessibleInterviewees
+          .filter((x) => ObjectId.isValid(x))
+          .map((x) => new ObjectId(x));
+        if (!ids.some((id) => id.equals(oid))) ids.unshift(oid);
+        update.accessibleInterviewees = ids;
       }
       const result = await ctx.db
         .collection(collections.users)

@@ -6,41 +6,41 @@ export type UserAccessFields = {
   isAdmin?: boolean;
   accessibleProfiles?: ObjectId[];
   accessibleTemplates?: ObjectId[];
-  accessibleInterviewers?: ObjectId[];
+  accessibleInterviewees?: ObjectId[];
 };
 
 export function userProfileIds(user: UserAccessFields): ObjectId[] {
   return (user.accessibleProfiles ?? []) as ObjectId[];
 }
 
-export function userInterviewerIds(user: UserAccessFields): ObjectId[] {
-  return (user.accessibleInterviewers ?? []) as ObjectId[];
+export function userIntervieweeIds(user: UserAccessFields): ObjectId[] {
+  return (user.accessibleInterviewees ?? []) as ObjectId[];
 }
 
-export type InterviewerAccessKeys = {
-  /** Restrict by assigned interviewer list (non-empty for non-admin). */
-  restrictByInterviewer: boolean;
+export type IntervieweeAccessKeys = {
+  /** Restrict by assigned interviewee list (non-empty for non-admin). */
+  restrictByInterviewee: boolean;
   idStrings: string[];
-  /** Trimmed display names (legacy `who` / dashboard interviewerKey). */
+  /** Trimmed display names (legacy `who` / dashboard intervieweeKey). */
   names: string[];
   namesLower: string[];
 };
 
-export async function loadInterviewerAccessKeys(
+export async function loadIntervieweeAccessKeys(
   db: Awaited<ReturnType<typeof getDb>>,
   isAdmin: boolean,
-  interviewerIds: ObjectId[]
-): Promise<InterviewerAccessKeys> {
+  intervieweeIds: ObjectId[]
+): Promise<IntervieweeAccessKeys> {
   if (isAdmin) {
-    return { restrictByInterviewer: false, idStrings: [], names: [], namesLower: [] };
+    return { restrictByInterviewee: false, idStrings: [], names: [], namesLower: [] };
   }
-  if (!interviewerIds.length) {
-    return { restrictByInterviewer: true, idStrings: [], names: [], namesLower: [] };
+  if (!intervieweeIds.length) {
+    return { restrictByInterviewee: true, idStrings: [], names: [], namesLower: [] };
   }
-  const idStrings = interviewerIds.map((id) => id.toString());
+  const idStrings = intervieweeIds.map((id) => id.toString());
   const docs = await db
-    .collection(collections.interviewers)
-    .find({ _id: { $in: interviewerIds } })
+    .collection(collections.users)
+    .find({ _id: { $in: intervieweeIds }, isInterviewee: true })
     .project({ name: 1 })
     .toArray();
   const names = [
@@ -49,16 +49,16 @@ export async function loadInterviewerAccessKeys(
     ),
   ];
   const namesLower = names.map((n) => n.toLowerCase());
-  return { restrictByInterviewer: true, idStrings, names, namesLower };
+  return { restrictByInterviewee: true, idStrings, names, namesLower };
 }
 
-/** Match interviews assigned to allowed interviewers (interviewerId or legacy who name). */
-export function interviewInterviewerAccessMatch(keys: InterviewerAccessKeys): Document | null {
-  if (!keys.restrictByInterviewer) return null;
+/** Match interviews assigned to allowed interviewees (intervieweeId or legacy who name). */
+export function interviewIntervieweeAccessMatch(keys: IntervieweeAccessKeys): Document | null {
+  if (!keys.restrictByInterviewee) return null;
   if (!keys.idStrings.length && !keys.namesLower.length) {
     return { $match: { _id: { $exists: false } } };
   }
-  const or: Document[] = [{ "interview.interviewerId": { $in: keys.idStrings } }];
+  const or: Document[] = [{ "interview.intervieweeId": { $in: keys.idStrings } }];
   if (keys.namesLower.length) {
     or.push({
       $expr: {
@@ -72,22 +72,22 @@ export function interviewInterviewerAccessMatch(keys: InterviewerAccessKeys): Do
   return { $match: { $or: or } };
 }
 
-/** After interviewerKey is computed (dashboard metrics pipeline). */
-export function interviewerKeyAccessMatch(keys: InterviewerAccessKeys): Document | null {
-  if (!keys.restrictByInterviewer) return null;
+/** After intervieweeKey is computed (dashboard metrics pipeline). */
+export function intervieweeKeyAccessMatch(keys: IntervieweeAccessKeys): Document | null {
+  if (!keys.restrictByInterviewee) return null;
   const allowedKeys = [...keys.idStrings, ...keys.names];
   if (!allowedKeys.length) {
     return { $match: { _id: { $exists: false } } };
   }
-  return { $match: { interviewerKey: { $in: allowedKeys } } };
+  return { $match: { intervieweeKey: { $in: allowedKeys } } };
 }
 
-export function interviewHasInterviewerAccess(
-  keys: InterviewerAccessKeys,
-  interview: { interviewerId?: string; who?: string } | null | undefined
+export function interviewHasIntervieweeAccess(
+  keys: IntervieweeAccessKeys,
+  interview: { intervieweeId?: string; who?: string } | null | undefined
 ): boolean {
-  if (!keys.restrictByInterviewer) return true;
-  const iid = String(interview?.interviewerId ?? "").trim();
+  if (!keys.restrictByInterviewee) return true;
+  const iid = String(interview?.intervieweeId ?? "").trim();
   if (iid && keys.idStrings.includes(iid)) return true;
   const who = String(interview?.who ?? "").trim().toLowerCase();
   return Boolean(who && keys.namesLower.includes(who));

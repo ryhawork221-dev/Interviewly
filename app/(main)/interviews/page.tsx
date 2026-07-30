@@ -45,16 +45,16 @@ import {
   type InterviewCalendarSettings,
   type InterviewCalendarViewport,
 } from "@/lib/interviewCalendarSettings";
-import { interviewInterviewerKey } from "@/lib/interviewMetrics";
+import { interviewIntervieweeKey } from "@/lib/interviewMetrics";
 import {
-  interviewerCheckboxClassNames,
+  intervieweeCheckboxClassNames,
   profileCheckboxStyle,
   resolveProfileColor,
 } from "@/lib/profileTimelineColor";
 import { isInterviewPast } from "@/lib/interviewScheduledAt";
 import { isVideoInterviewPlatform } from "@/lib/videoInterviewRecordingReminder";
 import {
-  loadInterviewerOptions,
+  loadIntervieweeOptions,
   loadInterviews as loadInterviewsApi,
   loadProfileOptions,
   promotePastScheduledToWaitingFeedback,
@@ -275,7 +275,7 @@ function InterviewsPageContent() {
     Record<string, ApplicationInterviewListRow[]>
   >({});
   const [profiles, setProfiles] = useState<ProfileOption[]>([]);
-  const [interviewers, setInterviewers] = useState<{ _id: string; name: string }[]>([]);
+  const [interviewees, setInterviewees] = useState<{ _id: string; name: string }[]>([]);
   const [slotsLoading, setSlotsLoading] = useState(true);
   const fetchGenRef = useRef(0);
 
@@ -308,7 +308,7 @@ function InterviewsPageContent() {
     if (isDayKey(paramFrom)) return selectedDayFromRange(calendarView, paramFrom);
     return dayKeyToReferenceDate(todayDayKey());
   });
-  const [hiddenInterviewerIds, setHiddenInterviewerIds] = useState<Set<string>>(() => new Set());
+  const [hiddenIntervieweeIds, setHiddenIntervieweeIds] = useState<Set<string>>(() => new Set());
   const [hiddenProfileIds, setHiddenProfileIds] = useState<Set<string>>(() => new Set());
   const [visibleStatuses, setVisibleStatuses] = useState<Set<InterviewWorkflowStatus>>(
     () => new Set(loadInterviewCalendarSettings().visibleStatuses)
@@ -452,12 +452,12 @@ function InterviewsPageContent() {
   }, []);
 
   useEffect(() => {
-    loadInterviewerOptions()
+    loadIntervieweeOptions()
       .then((data) => {
-        if (Array.isArray(data)) setInterviewers(data);
-        else setInterviewers([]);
+        if (Array.isArray(data)) setInterviewees(data);
+        else setInterviewees([]);
       })
-      .catch(() => setInterviewers([]));
+      .catch(() => setInterviewees([]));
   }, []);
 
   const profileMap = Object.fromEntries(profiles.map((p) => [p._id, p.profileName || p._id]));
@@ -472,22 +472,22 @@ function InterviewsPageContent() {
       ),
     [profiles],
   );
-  const interviewerMap = Object.fromEntries(interviewers.map((p) => [p._id, p.name || p._id]));
+  const intervieweeMap = Object.fromEntries(interviewees.map((p) => [p._id, p.name || p._id]));
 
   const whoLabel = useCallback((iv: InterviewDetails | null | undefined): string => {
     if (!iv) return "—";
-    if (iv.interviewerId && interviewerMap[iv.interviewerId]) return interviewerMap[iv.interviewerId];
+    if (iv.intervieweeId && intervieweeMap[iv.intervieweeId]) return intervieweeMap[iv.intervieweeId];
     if (iv.who?.trim()) return iv.who.trim();
     return "—";
-  }, [interviewerMap]);
+  }, [intervieweeMap]);
 
   const intervieweeFilterItems = useMemo(() => {
     const map = new Map<string, string>();
-    for (const p of interviewers) {
+    for (const p of interviewees) {
       map.set(p._id, p.name?.trim() || p._id);
     }
     for (const row of interviews) {
-      const key = interviewInterviewerKey(row.interview ?? undefined);
+      const key = interviewIntervieweeKey(row.interview ?? undefined);
       if (!key || map.has(key)) continue;
       const label = whoLabel(row.interview);
       map.set(key, label !== "—" ? label : key);
@@ -495,7 +495,7 @@ function InterviewsPageContent() {
     return [...map.entries()]
       .map(([id, name]) => ({ id, name }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [interviewers, interviews, whoLabel]);
+  }, [interviewees, interviews, whoLabel]);
 
   const profileFilterItems = useMemo(() => {
     const ids = new Set<string>();
@@ -512,8 +512,8 @@ function InterviewsPageContent() {
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [interviews, profiles, profileMap, profileDetailLinks]);
 
-  const toggleHiddenInterviewer = useCallback((id: string) => {
-    setHiddenInterviewerIds((prev) => {
+  const toggleHiddenInterviewee = useCallback((id: string) => {
+    setHiddenIntervieweeIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -533,12 +533,12 @@ function InterviewsPageContent() {
   const listFilteredInterviews = useMemo(() => {
     return interviews.filter((row) => {
       if (!visibleStatuses.has(row.status)) return false;
-      const interviewerKey = interviewInterviewerKey(row.interview ?? undefined);
-      if (interviewerKey && hiddenInterviewerIds.has(interviewerKey)) return false;
+      const intervieweeKey = interviewIntervieweeKey(row.interview ?? undefined);
+      if (intervieweeKey && hiddenIntervieweeIds.has(intervieweeKey)) return false;
       if (hiddenProfileIds.has(row.associatedProfile)) return false;
       return true;
     });
-  }, [interviews, hiddenInterviewerIds, hiddenProfileIds, visibleStatuses]);
+  }, [interviews, hiddenIntervieweeIds, hiddenProfileIds, visibleStatuses]);
 
   const handleSettingsSaved = useCallback((settings: InterviewCalendarSettings) => {
     setVisibleStatuses(new Set(settings.visibleStatuses));
@@ -682,9 +682,9 @@ function InterviewsPageContent() {
             <CalendarFilterSection
               title="Interviewees"
               items={intervieweeFilterItems}
-              hiddenIds={hiddenInterviewerIds}
-              onToggle={toggleHiddenInterviewer}
-              colorForId={interviewerCheckboxClassNames}
+              hiddenIds={hiddenIntervieweeIds}
+              onToggle={toggleHiddenInterviewee}
+              colorForId={intervieweeCheckboxClassNames}
               defaultOpen
             />
             <CalendarFilterSection

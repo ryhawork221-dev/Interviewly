@@ -34,7 +34,7 @@ export function effectivePrevRoundForArchive(
 export function interviewHasTrackableContent(iv: InterviewDetails | Record<string, unknown>): boolean {
   const d = String((iv as InterviewDetails).date ?? "").trim();
   const t = String((iv as InterviewDetails).time ?? "").trim();
-  const iid = String((iv as InterviewDetails).interviewerId ?? "").trim();
+  const iid = String((iv as InterviewDetails).intervieweeId ?? "").trim();
   const who = String((iv as InterviewDetails).who ?? "").trim();
   const n = String((iv as InterviewDetails).note ?? "").trim();
   const desc = String((iv as InterviewDetails).description ?? "").trim();

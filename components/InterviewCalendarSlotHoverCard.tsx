@@ -28,7 +28,7 @@ export type InterviewSlotHoverRow = {
 
 /** Minimal shape for who resolution — accepts both InterviewDetails and list-row interviews. */
 type WhoLabelInput = {
-  interviewerId?: string;
+  intervieweeId?: string;
   who?: string;
 } | null | undefined;
 

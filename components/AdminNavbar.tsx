@@ -20,7 +20,6 @@ import { cn } from "@/lib/utils";
 const adminNavItems = [
   { href: "/admin/users", label: "Users" },
   { href: "/admin/profiles", label: "Profiles" },
-  { href: "/admin/interviewers", label: "Interviewers" },
   { href: "/admin/banned-coms", label: "Banned COMs" },
   { href: "/admin/prompts", label: "Prompts" },
   { href: "/admin/templates", label: "Templates" },
