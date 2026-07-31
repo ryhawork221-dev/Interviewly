@@ -1060,14 +1060,13 @@ export function isAdpSubmitSuccess(): boolean {
     if (/thank\s*you/i.test(header) && /received your application/i.test(message)) return true;
   }
 
+  // Job description page after a prior apply — status chip "Application Submitted".
+  const statusChip = document.querySelector(
+    ".job-description-application-status.success, .job-list-application-status .job-description-application-status.success"
+  );
+  if (statusChip && /application\s+submitted/i.test(statusChip.textContent ?? "")) return true;
+
   const text = document.body?.textContent ?? "";
-  // if (
-  //   /thank you for applying|thank you!|application submitted|successfully submitted|application received|received your application|has been received|congratulations/i.test(
-  //     text
-  //   )
-  // ) {
-  //   return true;
-  // }
   if (/you['']ve applied|you have applied/i.test(text)) return true;
 
   const wizard = document.querySelector("#jobApplicationSubmit");
