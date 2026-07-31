@@ -295,6 +295,13 @@ export function attachQuickApplyResume(dataBase64: string, filename: string): bo
   }
 }
 
+/** True when the quick apply modal exposes a native resume file input. */
+export function hasQuickApplyResumeFileInput(): boolean {
+  const root = quickApplyRoot();
+  if (!root) return false;
+  return root.querySelector('input[type="file"]') instanceof HTMLInputElement;
+}
+
 export function quickApplyResumeUploaded(): boolean {
   const root = quickApplyRoot();
   if (!root) return false;

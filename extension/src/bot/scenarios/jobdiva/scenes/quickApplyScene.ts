@@ -1,5 +1,6 @@
 import { assertQuestionAnswers } from "../../../answers";
 import { requestAnswers } from "../../../contentRequests";
+import { WithheldError } from "../../../errors";
 import { loadPageAnswers, loadPageConfig, loadPageResume } from "../../../pageSession";
 import type { BotSceneHandler } from "../../base";
 import {
@@ -9,6 +10,7 @@ import {
   fillQuickApplyForm,
   fillQuickApplyQuestions,
   fillConsentCheckboxes,
+  hasQuickApplyResumeFileInput,
   hasSubmitApplicationButton,
   quickApplyFormValid,
   quickApplyResumeUploaded,
@@ -24,6 +26,11 @@ export class JobdivaQuickApplyScene implements BotSceneHandler {
   async make(): Promise<void> {
     const config = loadPageConfig();
     if (!config) throw new Error("Bot config missing");
+
+    // Accordion "My Application" modals use Add-to-expand sections with no file input.
+    if (!quickApplyResumeUploaded() && !hasQuickApplyResumeFileInput()) {
+      throw new WithheldError("JobDiva quick apply has no resume file input");
+    }
 
     fillQuickApplyForm(config.profileDetail);
     fillConsentCheckboxes();
@@ -43,7 +50,7 @@ export class JobdivaQuickApplyScene implements BotSceneHandler {
     const resume = loadPageResume();
     if (!resume) throw new Error("Resume missing — cannot upload to JobDiva");
     if (!attachQuickApplyResume(resume.dataBase64, resume.filename)) {
-      throw new Error("JobDiva resume file input not found");
+      throw new WithheldError("JobDiva resume file input not found");
     }
   }
 
