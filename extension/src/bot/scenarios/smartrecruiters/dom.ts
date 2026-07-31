@@ -1852,6 +1852,15 @@ export interface ScreeningQuestionEeoField {
   options: string[];
 }
 
+/** One control inside a multi-input screening question (e.g. lang + level). */
+export interface ScreeningSubField {
+  name: string;
+  label: string;
+  type: string;
+  required: boolean;
+  options: string[];
+}
+
 export interface ScreeningQuestionDef {
   id: string;
   type: string;
@@ -1860,6 +1869,8 @@ export interface ScreeningQuestionDef {
   options: string[];
   element: Element | null;
   eeoFields?: ScreeningQuestionEeoField[];
+  /** Present when the definition has multiple named inputs (not a single `value` field). */
+  subFields?: ScreeningSubField[];
   diversity?: boolean;
   profileKind?: ProfileScreeningKind | null;
 }
@@ -1910,7 +1921,7 @@ function closestQuestionContainer(el: Element | null): Element | null {
 function findQuestionContainer(questionId: string, label: string): Element | null {
   const host = deepQuerySelector<Element>(
     document,
-    `[id="question_${questionId}"], [name="question_${questionId}"], [id^="question_${questionId}_"], [name^="question_${questionId}_"]`
+    `[id="question_${questionId}"], [name="question_${questionId}"], [id^="question_${questionId}_"], [name^="question_${questionId}_"], [id^="question_${questionId}-"], [name^="question_${questionId}-"]`
   );
   const byHost = closestQuestionContainer(host);
   if (byHost) return byHost;
@@ -2062,13 +2073,34 @@ export function parseScreeningDefinition(): ScreeningQuestionDef[] {
           };
         }
 
+        const subFields: ScreeningSubField[] = fields
+          .map((f) => {
+            const name = (f.name ?? "").trim();
+            if (!name) return null;
+            return {
+              name,
+              label: (f.label ?? name).trim(),
+              type: f.type || "text",
+              required: f.required !== false,
+              options: (f.values ?? f.questionsFieldValues ?? [])
+                .map((v) => v.label)
+                .filter(Boolean),
+            };
+          })
+          .filter((f): f is ScreeningSubField => f != null);
+
+        // Multiple named inputs (not the usual single `value` control) → compound question.
+        const isCompound =
+          subFields.length > 1 && subFields.some((f) => f.name !== "value");
+
         return {
           id: q.id,
           type: q.type || field?.type || "text",
           label: q.label,
           required: true,
-          options,
+          options: isCompound ? [] : options,
           element: findQuestionContainer(q.id, q.label),
+          ...(isCompound ? { subFields } : {}),
           diversity,
           profileKind,
         };
@@ -2791,11 +2823,210 @@ export function checkboxQuestionMatchesAnswer(
   );
 }
 
+const COMPOUND_SUBFIELD_SEP = "__";
+
+export function isCompoundQuestion(question: ScreeningQuestionDef): boolean {
+  return (question.subFields?.length ?? 0) > 1;
+}
+
+export function compoundSubFieldId(questionId: string, subName: string): string {
+  return `${questionId}${COMPOUND_SUBFIELD_SEP}${subName}`;
+}
+
+export function parseCompoundSubFieldId(
+  fieldId: string
+): { questionId: string; subName: string } | null {
+  const idx = fieldId.indexOf(COMPOUND_SUBFIELD_SEP);
+  if (idx <= 0) return null;
+  const questionId = fieldId.slice(0, idx);
+  const subName = fieldId.slice(idx + COMPOUND_SUBFIELD_SEP.length);
+  if (!questionId || !subName || subName.includes(COMPOUND_SUBFIELD_SEP)) return null;
+  return { questionId, subName };
+}
+
+/** Host for a named sub-control inside a compound question (`-0-name` or `_name`). */
+export function compoundSubFieldHost(
+  container: Element | null,
+  questionId: string,
+  subName: string
+): Element | null {
+  const scope = container ?? document;
+  const selectors = [
+    `[id="question_${questionId}-0-${subName}"]`,
+    `[name="question_${questionId}-0-${subName}"]`,
+    `[id="question_${questionId}_${subName}"]`,
+    `[name="question_${questionId}_${subName}"]`,
+    `[id^="question_${questionId}-"][id$="-${subName}"]`,
+    `[name^="question_${questionId}-"][name$="-${subName}"]`,
+  ].join(", ");
+
+  return (
+    deepQuerySelector(scope, selectors) ??
+    deepQuerySelector(document, selectors)
+  );
+}
+
+export function controlPlaceholder(host: Element | null): string {
+  if (!host) return "";
+  const fromHost = host.getAttribute("placeholder")?.trim();
+  if (fromHost) return fromHost;
+  const nested = deepQuerySelector<HTMLInputElement | HTMLTextAreaElement>(
+    host,
+    "input.c-spl-input, input[type='text'], input[role='combobox'], textarea"
+  );
+  return nested?.getAttribute("placeholder")?.trim() || "";
+}
+
+/** Placeholder for a simple (non-compound) screening control. */
+export function questionPlaceholder(question: ScreeningQuestionDef): string {
+  const container = question.element ?? findQuestionContainer(question.id, question.label);
+  if (!container) return "";
+
+  const textHost = textQuestionHost(container, question.id);
+  const fromText = controlPlaceholder(textHost);
+  if (fromText) return fromText;
+
+  const selectHost = selectHostInContainer(container);
+  return controlPlaceholder(selectHost);
+}
+
+function hostInputValue(host: Element | null): string {
+  if (!host) return "";
+  if (host instanceof HTMLInputElement || host instanceof HTMLTextAreaElement) {
+    return (host.value ?? "").trim();
+  }
+  const input = deepQuerySelector<HTMLInputElement | HTMLTextAreaElement>(
+    host,
+    "input.c-spl-input, input[type='text'], textarea"
+  );
+  return (input?.value ?? "").trim();
+}
+
+function subFieldControlKind(
+  sub: ScreeningSubField
+): "radio" | "select" | "textarea" | "checkbox" | "text" {
+  if (sub.type === "radio") return "radio";
+  if (sub.type === "select" || sub.type === "multiselect") return "select";
+  if (sub.type === "textarea") return "textarea";
+  if (sub.type === "checkbox") return "checkbox";
+  if (sub.options.length > 0) return "select";
+  return "text";
+}
+
+export function compoundSubFieldHasValue(
+  container: Element | null,
+  questionId: string,
+  sub: ScreeningSubField
+): boolean {
+  const host = compoundSubFieldHost(container, questionId, sub.name);
+  if (!host) return false;
+
+  const kind = subFieldControlKind(sub);
+  if (kind === "select") return selectQuestionHasValue(host);
+  if (kind === "radio") return radioQuestionHasValue(host) || radioQuestionHasValue(container ?? host);
+  if (kind === "checkbox") return checkboxQuestionHasValue(host, `${questionId}-0-${sub.name}`);
+
+  const value = hostInputValue(host);
+  if (!value) return false;
+  const input =
+    host instanceof HTMLInputElement
+      ? host
+      : deepQuerySelector<HTMLInputElement>(host, "input.c-spl-input, input");
+  return input?.getAttribute("aria-invalid") !== "true";
+}
+
+export function compoundSubFieldMatchesAnswer(
+  container: Element | null,
+  questionId: string,
+  sub: ScreeningSubField,
+  answer: string
+): boolean {
+  const value = answer.trim();
+  if (!value) return false;
+  if (!compoundSubFieldHasValue(container, questionId, sub)) return false;
+
+  const host = compoundSubFieldHost(container, questionId, sub.name);
+  if (!host) return false;
+
+  const kind = subFieldControlKind(sub);
+  if (kind === "select") return selectQuestionMatchesAnswer(host, value, sub.options);
+  if (kind === "radio") {
+    return (
+      radioQuestionMatchesAnswer(host, value, sub.label) ||
+      (container ? radioQuestionMatchesAnswer(container, value, sub.label) : false)
+    );
+  }
+
+  const current = normalizeChoice(hostInputValue(host));
+  const wanted = normalizeChoice(value);
+  return current === wanted || current.includes(wanted) || wanted.includes(current);
+}
+
+export async function fillCompoundSubField(
+  container: Element | null,
+  questionId: string,
+  sub: ScreeningSubField,
+  answer: string
+): Promise<boolean> {
+  const value = answer.trim();
+  if (!value) return false;
+  if (compoundSubFieldMatchesAnswer(container, questionId, sub, value)) return true;
+
+  const host = compoundSubFieldHost(container, questionId, sub.name);
+  if (!host) return false;
+
+  const kind = subFieldControlKind(sub);
+  if (kind === "select") {
+    return fillSelectQuestion(host, value, sub.options);
+  }
+  if (kind === "radio") {
+    const ok =
+      fillRadioQuestion(host, value, sub.label) ||
+      (container ? fillRadioQuestion(container, value, sub.label) : false);
+    return ok;
+  }
+  if (kind === "checkbox") {
+    return fillCheckboxQuestion(host, `${questionId}-0-${sub.name}`);
+  }
+
+  const input =
+    host instanceof HTMLInputElement || host instanceof HTMLTextAreaElement
+      ? host
+      : deepQuerySelector<HTMLInputElement | HTMLTextAreaElement>(
+          host,
+          "input.c-spl-input, input[type='text'], textarea"
+        );
+  if (!input) return false;
+
+  const clamped = clampToMaxLength(value, textInputMaxLength(input));
+  if (!clamped) return false;
+
+  input.focus();
+  setNativeValue(input, clamped);
+  dispatchComposed(input, "blur");
+  host.setAttribute("value", clamped);
+  dispatchComposed(host, "change");
+  await sleep(100);
+  return compoundSubFieldMatchesAnswer(container, questionId, sub, clamped);
+}
+
+export function compoundQuestionHasValue(
+  question: ScreeningQuestionDef,
+  container: Element | null
+): boolean {
+  const subs = question.subFields ?? [];
+  if (subs.length === 0) return false;
+  return subs
+    .filter((s) => s.required)
+    .every((s) => compoundSubFieldHasValue(container, question.id, s));
+}
+
 export async function fillScreeningQuestion(
   question: ScreeningQuestionDef,
   value: string
 ): Promise<boolean> {
   if (!value.trim()) return false;
+  if (isCompoundQuestion(question)) return false;
   if (questionMatchesAnswer(question, value)) return true;
 
   const container = findQuestionContainer(question.id, question.label);
@@ -3035,6 +3266,10 @@ export function isScreeningQuestionRendered(question: ScreeningQuestionDef): boo
 export function questionHasValue(question: ScreeningQuestionDef): boolean {
   const container = resolveQuestionContainer(question);
 
+  if (isCompoundQuestion(question)) {
+    return compoundQuestionHasValue(question, container);
+  }
+
   switch (question.type) {
     case "eeo":
       return container ? eeoQuestionHasValue(container) : false;
@@ -3065,6 +3300,11 @@ export function questionMatchesAnswer(
 ): boolean {
   const value = String(Array.isArray(answer) ? answer[0] : answer);
   const container = resolveQuestionContainer(question);
+
+  if (isCompoundQuestion(question)) {
+    // Parent-level answers are not used for compounds — subfields are filled individually.
+    return compoundQuestionHasValue(question, container);
+  }
 
   switch (question.type) {
     case "eeo": {

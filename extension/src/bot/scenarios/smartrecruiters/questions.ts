@@ -2,20 +2,30 @@ import { findAnswerForField } from "../../answers";
 import { type BotFillResult, type BotFormField } from "../../types";
 import {
   checkConsent,
+  compoundSubFieldHasValue,
+  compoundSubFieldId,
+  compoundSubFieldMatchesAnswer,
+  compoundSubFieldHost,
   consentIsChecked,
+  controlPlaceholder,
   fillCheckboxQuestion,
+  fillCompoundSubField,
   fillProfileScreeningQuestion,
   fillScreeningQuestion,
   hasConsentSection,
+  isCompoundQuestion,
   isMultiselectContainer,
   isScreeningQuestionRendered,
+  parseCompoundSubFieldId,
   parseScreeningDefinition,
   profileScreeningQuestionMatches,
   questionHasValue,
   questionMatchesAnswer,
+  questionPlaceholder,
   questionTextMaxLength,
   sleep,
   type ScreeningQuestionDef,
+  type ScreeningSubField,
 } from "./dom";
 import { isAutoAgreeQuestion, isProfileQuestionLabel, SMARTRECRUITERS_CONSENT_FIELDS } from "./profileMap";
 
@@ -31,6 +41,15 @@ function questionFieldType(question: ScreeningQuestionDef): BotFormField["type"]
   return "text";
 }
 
+function subFieldType(sub: ScreeningSubField): BotFormField["type"] {
+  if (sub.type === "radio") return "radio";
+  if (sub.type === "select" || sub.type === "multiselect") return "select";
+  if (sub.type === "textarea") return "textarea";
+  if (sub.type === "checkbox") return "checkbox";
+  if (sub.options.length > 0) return "select";
+  return "text";
+}
+
 function questionFieldSource(question: ScreeningQuestionDef): BotFormField["source"] {
   return isProfileQuestionLabel(
     question.label,
@@ -40,6 +59,73 @@ function questionFieldSource(question: ScreeningQuestionDef): BotFormField["sour
   )
     ? "profile"
     : "question";
+}
+
+function placeholderDescription(placeholder: string | undefined): string | undefined {
+  const text = placeholder?.trim();
+  if (!text) return undefined;
+  return `Placeholder: "${text}"`;
+}
+
+function findSubField(question: ScreeningQuestionDef, subName: string): ScreeningSubField | null {
+  return question.subFields?.find((s) => s.name === subName) ?? null;
+}
+
+/** Expand a compound question into one BotFormField per sub-control. */
+function compoundBotFields(
+  question: ScreeningQuestionDef,
+  source: BotFormField["source"]
+): BotFormField[] {
+  return (question.subFields ?? []).map((sub) => {
+    const host = compoundSubFieldHost(question.element, question.id, sub.name);
+    const placeholder = controlPlaceholder(host) || sub.label;
+    const type = subFieldType(sub);
+    return {
+      id: compoundSubFieldId(question.id, sub.name),
+      label: `${question.label}: ${sub.label}`,
+      description: placeholderDescription(placeholder),
+      type,
+      required: sub.required || question.required,
+      source,
+      options: sub.options.length > 0 ? sub.options : undefined,
+      ...(type === "text" || type === "textarea" ? { maxLength: 4000 } : {}),
+    };
+  });
+}
+
+function compoundSubFieldFilled(
+  question: ScreeningQuestionDef,
+  sub: ScreeningSubField,
+  answers: Record<string, string | string[]>
+): boolean {
+  const fieldId = compoundSubFieldId(question.id, sub.name);
+  const stored = answers[fieldId];
+  const value = stored == null ? "" : String(Array.isArray(stored) ? stored[0] : stored).trim();
+  const container = question.element;
+
+  if (value && compoundSubFieldMatchesAnswer(container, question.id, sub, value)) return true;
+  if (!value && compoundSubFieldHasValue(container, question.id, sub)) return true;
+  return false;
+}
+
+function toBotField(question: ScreeningQuestionDef, source: BotFormField["source"]): BotFormField {
+  const fieldType = questionFieldType(question);
+  const maxLength =
+    fieldType === "text" || fieldType === "textarea"
+      ? questionTextMaxLength(question.element, question.id)
+      : undefined;
+  const placeholder = questionPlaceholder(question);
+
+  return {
+    id: question.id,
+    label: question.label,
+    description: placeholderDescription(placeholder),
+    type: fieldType,
+    required: question.required || source === "profile",
+    source,
+    options: question.options.length > 0 ? question.options : undefined,
+    ...(maxLength != null ? { maxLength } : {}),
+  };
 }
 
 /** Fields filled locally without ChatGPT (profile EEO, checkboxes, Agree selects, consent). */
@@ -67,7 +153,9 @@ export function needsChatGptAnswer(
 }
 
 function findQuestionById(id: string): ScreeningQuestionDef | null {
-  return parseScreeningDefinition().find((q) => q.id === id) ?? null;
+  const compound = parseCompoundSubFieldId(id);
+  const questionId = compound?.questionId ?? id;
+  return parseScreeningDefinition().find((q) => q.id === questionId) ?? null;
 }
 
 /** Extract required preliminary questions and consent checkbox. */
@@ -84,20 +172,26 @@ export function extractQuestions(options: {
     if (!isScreeningQuestionRendered(question)) continue;
 
     const source = questionFieldSource(question);
+
+    if (isCompoundQuestion(question)) {
+      if (!question.required && source !== "profile") continue;
+      for (const field of compoundBotFields(question, source)) {
+        const parsed = parseCompoundSubFieldId(field.id);
+        const sub = parsed ? findSubField(question, parsed.subName) : null;
+        if (!sub) continue;
+        if (onlyInvalid && compoundSubFieldFilled(question, sub, answers)) continue;
+        fields.push(field);
+      }
+      continue;
+    }
+
     if (!question.required && source !== "profile") continue;
 
     if (onlyInvalid) {
       if (source === "profile") {
         if (profileScreeningQuestionMatches(question)) continue;
       } else {
-        const field: BotFormField = {
-          id: question.id,
-          label: question.label,
-          type: questionFieldType(question),
-          required: true,
-          source,
-          options: question.options.length > 0 ? question.options : undefined,
-        };
+        const field = toBotField(question, source);
         const stored = findAnswerForField(field, answers);
         if (stored != null && String(stored).trim() !== "" && questionMatchesAnswer(question, stored)) {
           continue;
@@ -106,21 +200,7 @@ export function extractQuestions(options: {
       }
     }
 
-    const fieldType = questionFieldType(question);
-    const maxLength =
-      fieldType === "text" || fieldType === "textarea"
-        ? questionTextMaxLength(question.element, question.id)
-        : undefined;
-
-    fields.push({
-      id: question.id,
-      label: question.label,
-      type: fieldType,
-      required: question.required || source === "profile",
-      source,
-      options: question.options.length > 0 ? question.options : undefined,
-      ...(maxLength != null ? { maxLength } : {}),
-    });
+    fields.push(toBotField(question, source));
   }
 
   if (!onlyInvalid || (hasConsentSection() && !consentIsChecked())) {
@@ -152,10 +232,24 @@ export async function fillQuestions(
         continue;
       }
 
+      const compound = parseCompoundSubFieldId(field.id);
       const question = findQuestionById(field.id);
       if (!question || !isScreeningQuestionRendered(question)) {
         // Parent may still need to unlock this conditional field.
         if (field.required) missingRequired.push(field.id);
+        continue;
+      }
+
+      if (compound && isCompoundQuestion(question)) {
+        const sub = findSubField(question, compound.subName);
+        const answer = findAnswerForField(field, answers) ?? "";
+        const value = String(Array.isArray(answer) ? answer[0] : answer).trim();
+        const ok =
+          sub && value
+            ? await fillCompoundSubField(question.element, question.id, sub, value)
+            : false;
+        if (ok) filled.push(field.id);
+        else if (field.required) missingRequired.push(field.id);
         continue;
       }
 
@@ -240,9 +334,16 @@ export function validateQuestions(
       continue;
     }
 
+    const compound = parseCompoundSubFieldId(field.id);
     const question = findQuestionById(field.id);
     if (!question || !isScreeningQuestionRendered(question)) {
       missing.push(field.id);
+      continue;
+    }
+
+    if (compound && isCompoundQuestion(question)) {
+      const sub = findSubField(question, compound.subName);
+      if (!sub || !compoundSubFieldFilled(question, sub, answers)) missing.push(field.id);
       continue;
     }
 
