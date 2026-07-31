@@ -32,10 +32,11 @@ export function hasApplySuccess(): boolean {
   return /^success$/i.test((heading?.textContent ?? "").trim());
 }
 
-/** Job removed, posting closed, or invalid job id (Ashby "Job not found" page). */
+/** Job removed, posting closed, or invalid job id (Ashby "Job not found" / "Page not found"). */
 export function isClosedPage(): boolean {
   const title = document.querySelector("h1");
-  if (/^job not found$/i.test((title?.textContent ?? "").trim())) return true;
+  const titleText = (title?.textContent ?? "").trim();
+  if (/^job not found$/i.test(titleText) || /^page not found$/i.test(titleText)) return true;
 
   const text = bodyText();
   return (
@@ -43,7 +44,7 @@ export function isClosedPage(): boolean {
       text
     ) ||
     /job (not found|no longer available|posting not found)/i.test(text) ||
-    /the job you requested was not found/i.test(text)
+    /the (job|page) you requested was not found/i.test(text)
   );
 }
 
