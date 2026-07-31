@@ -12,11 +12,8 @@ export function detectScene(): Scene {
     return DEFAULT_SCENES.success;
   }
 
-  if (hasApplyFailed()) {
-    return FRESHTEAM_SCENES.failed;
-  }
-
-  if (isClosedPage()) {
+  // Apply error alert (e.g. maintenance) — treat as closed, do not retry.
+  if (hasApplyFailed() || isClosedPage()) {
     return DEFAULT_SCENES.closed;
   }
 

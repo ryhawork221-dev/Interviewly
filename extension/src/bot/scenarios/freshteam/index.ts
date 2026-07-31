@@ -2,7 +2,6 @@ import type { Scene } from "../../types";
 import { BotScenario, runScene } from "../base";
 import { detectScene } from "./scenes";
 import { FRESHTEAM_SCENES } from "./scenes/constants";
-import { freshteamFailedScene } from "./scenes/failedScene";
 import { freshteamFormScene } from "./scenes/formScene";
 
 /**
@@ -25,9 +24,6 @@ export class FreshteamScenario extends BotScenario {
     switch (scene) {
       case FRESHTEAM_SCENES.form:
         await runScene(freshteamFormScene);
-        break;
-      case FRESHTEAM_SCENES.failed:
-        await runScene(freshteamFailedScene);
         break;
     }
   }
