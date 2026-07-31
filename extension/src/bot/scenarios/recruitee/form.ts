@@ -32,7 +32,6 @@ import {
   isProfileInputName,
   profileLabelForName,
   RECRUITEE_PROFILE_FIELDS,
-  templateAnswerForQuestion,
 } from "./profileMap";
 
 function customQuestionFieldType(question: CustomQuestion): BotFormField["type"] {
@@ -56,22 +55,6 @@ function findCustomQuestionById(id: string): CustomQuestion | null {
   const form = getForm();
   if (!form) return null;
   return customQuestions(form).find((q) => q.id === id) ?? null;
-}
-
-/** Apply local/template answers (location, region) before ChatGPT. */
-export function applyTemplateAnswers(
-  fields: BotFormField[],
-  profileDetail: BotProfileDetail,
-  answers: Record<string, string | string[]>
-): Record<string, string | string[]> {
-  const next = { ...answers };
-  for (const field of fields) {
-    if (field.source !== "question") continue;
-    if (next[field.id] != null) continue;
-    const templated = templateAnswerForQuestion(field, profileDetail);
-    if (templated != null) next[field.id] = templated;
-  }
-  return next;
 }
 
 /** Extract ONLY required fields, classified as profile vs question. */

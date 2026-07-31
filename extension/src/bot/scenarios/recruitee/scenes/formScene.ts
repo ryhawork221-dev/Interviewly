@@ -12,7 +12,7 @@ import {
   requiredVideoQuestionLabels,
   resumeIsSatisfied,
 } from "../dom";
-import { applyTemplateAnswers, extractForm, fillForm, validateForm } from "../form";
+import { extractForm, fillForm, validateForm } from "../form";
 
 const VALIDATE_DELAY_MS = 2500;
 
@@ -53,8 +53,6 @@ export class RecruiteeFormScene implements BotSceneHandler {
       return;
     }
     console.log("[bot] invalid fields to fill", fields);
-
-    answers = applyTemplateAnswers(fields, config.profileDetail, answers);
 
     const questionFields = fields.filter(
       (field) =>

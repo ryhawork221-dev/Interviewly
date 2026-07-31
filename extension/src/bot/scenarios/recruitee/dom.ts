@@ -477,7 +477,9 @@ export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
     });
   }
 
-  // Fallback: required controls outside the open-questions segment.
+  // Fallback: required controls that are not open-question blocks.
+  // Includes location pickers nested inside the open-questions segment
+  // (`candidate.locations.value`) — those are not openQuestionAnswers.
   const controls = Array.from(
     form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
       "input, textarea, select"
@@ -485,7 +487,6 @@ export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
   );
 
   for (const el of controls) {
-    if (el.closest('[data-testid="segment-open-questions"]')) continue;
     if (/openQuestionAnswers/i.test(el.name ?? "")) continue;
 
     const type = (el as HTMLInputElement).type?.toLowerCase?.() ?? "";
@@ -508,22 +509,19 @@ export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
       el.parentElement ??
       el;
 
-    const label =
-      cleanLabelText(
-        (el.id
-          ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent
-          : null) ??
-          root.querySelector("label, legend")?.textContent ??
-          name
-      ) || name;
+    const label = fallbackControlLabel(el, root, name);
     if (!label || seen.has(label)) continue;
     seen.add(label);
 
     const control = detectControl(root) ?? (el instanceof HTMLTextAreaElement ? "textarea" : "text");
     if (control === "video") continue;
 
+    const id = name || label;
+    if (seen.has(id)) continue;
+    seen.add(id);
+
     questions.push({
-      id: label,
+      id,
       label,
       control,
       element: root,
@@ -532,6 +530,41 @@ export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
   }
 
   return questions;
+}
+
+/** Prefer fieldset legend for multi-option groups; option labels are not the question. */
+function fallbackControlLabel(
+  el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,
+  root: Element,
+  name: string
+): string {
+  const type = (el as HTMLInputElement).type?.toLowerCase?.() ?? "";
+
+  if (type === "radio" || type === "checkbox") {
+    const selector = type === "radio" ? 'input[type="radio"]' : 'input[type="checkbox"]';
+    const groupSize = root.querySelectorAll(selector).length;
+    if (groupSize > 1) {
+      const legend = cleanLabelText(root.querySelector("legend")?.textContent ?? "");
+      if (legend) return legend;
+
+      const section = el.closest("section");
+      const sectionLabel = section?.querySelector(":scope > label");
+      const sectionText = cleanLabelText(sectionLabel?.textContent ?? "");
+      if (sectionText) return sectionText;
+    }
+  }
+
+  if (el.id) {
+    const forLabel = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+    const text = cleanLabelText(forLabel?.textContent ?? "");
+    if (text) return text;
+  }
+
+  return (
+    cleanLabelText(root.querySelector("label, legend")?.textContent ?? "") ||
+    cleanLabelText(name) ||
+    name
+  );
 }
 
 function skipCustomName(name: string): boolean {
