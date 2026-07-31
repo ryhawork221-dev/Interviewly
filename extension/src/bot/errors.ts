@@ -9,3 +9,15 @@ export class WithheldError extends Error {
 export function isWithheldError(error: unknown): boolean {
   return error instanceof WithheldError;
 }
+
+/** Application should be marked closed (job not applyable / no guest apply path). */
+export class ClosedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ClosedError";
+  }
+}
+
+export function isClosedError(error: unknown): boolean {
+  return error instanceof ClosedError;
+}

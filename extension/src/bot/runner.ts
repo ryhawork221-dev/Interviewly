@@ -1,7 +1,7 @@
 import {
   reportDone,
 } from "./contentRequests";
-import { isWithheldError, WithheldError } from "./errors";
+import { isClosedError, isWithheldError, WithheldError } from "./errors";
 import {
   clearStop,
   clearTerminalReported,
@@ -45,7 +45,9 @@ export async function startBotRunner(): Promise<void> {
     await runLoop(config);
   } catch (e) {
     const message = e instanceof Error ? e.message : "Bot apply failed";
-    if (isWithheldError(e)) {
+    if (isClosedError(e)) {
+      await reportDone(config.applicationId, "closed");
+    } else if (isWithheldError(e)) {
       await reportDone(config.applicationId, "withheld");
     } else {
       await reportDone(config.applicationId, "error", message);

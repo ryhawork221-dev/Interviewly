@@ -1,5 +1,5 @@
 import type { BotSceneHandler } from "../../base";
-import { WithheldError } from "../../../errors";
+import { ClosedError } from "../../../errors";
 import {
   clickApplyWithoutAccount,
   findApplyWithoutAccountButton,
@@ -7,11 +7,11 @@ import {
   sleep,
 } from "../dom";
 
-const APPLY_WITHOUT_ACCOUNT_WAIT_MS = 60000;
+const APPLY_WITHOUT_ACCOUNT_WAIT_MS = 10000;
 
 /**
  * Apply-with/without-account chooser.
- * Button can load after the page shell — wait before withholding.
+ * Button can load after the page shell — wait briefly, then treat as closed.
  */
 export class DayforceFlowSelectionScene implements BotSceneHandler {
   async make(): Promise<void> {}
@@ -27,7 +27,7 @@ export class DayforceFlowSelectionScene implements BotSceneHandler {
       if (!isFlowSelectionPage()) return;
       await sleep(300);
     }
-    throw new WithheldError("Dayforce Apply without an Account button not found");
+    throw new ClosedError("Dayforce Apply without an Account button not found");
   }
 }
 
