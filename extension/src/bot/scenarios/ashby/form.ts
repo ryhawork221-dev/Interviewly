@@ -3,7 +3,7 @@ import {
   type BotFormField,
   type BotProfileDetail,
 } from "../../types";
-import { loadPageResume } from "../../pageSession";
+import { loadPageCoverLetter, loadPageResume } from "../../pageSession";
 import {
   attachResumeFile,
   controlType,
@@ -14,6 +14,7 @@ import {
   extractYesNoOptions,
   fieldPath,
   fieldRows,
+  fileUploadPending,
   fillAutocomplete,
   fillCheckbox,
   fillCheckboxGroup,
@@ -204,7 +205,21 @@ export async function fillForm(
 
     try {
       if (field.type === "file") {
-        // resume filled in fillProfileFields
+        // Resume is filled in fillProfileFields. Question file fields (e.g. cover
+        // letter) use the PDF blob returned with ChatGPT answers.
+        if (rowIsFilled(row) || fileUploadPending(row)) {
+          filled.push(field.id);
+        } else {
+          const blob = loadPageCoverLetter(field.id);
+          if (
+            blob?.dataBase64 &&
+            attachResumeFile(row, blob.dataBase64, blob.filename ?? "cover letter.pdf")
+          ) {
+            filled.push(field.id);
+          } else if (field.required) {
+            missingRequired.push(field.id);
+          }
+        }
       } else if (field.type === "select") {
         const str = answerValue(field, profileDetail, answers);
         const rowType = controlType(row);
@@ -247,7 +262,7 @@ export async function fillForm(
       console.warn(`[ashby] fill failed for ${field.id}`, e);
     }
 
-    if (field.type !== "file") {
+    if (field.type !== "file" || filled.includes(field.id)) {
       await sleep(FIELD_FILL_DELAY_MS);
     }
   }
