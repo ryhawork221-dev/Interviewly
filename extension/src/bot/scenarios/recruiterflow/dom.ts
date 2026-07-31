@@ -791,7 +791,8 @@ function additionalInfoContainers(form: HTMLFormElement): HTMLElement[] {
 /** Required custom/posting questions (not profile, resume, or experience). */
 export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
   const questions: CustomQuestion[] = [];
-  const seen = new Set<string>();
+  const seenLabels = new Set<string>();
+  const seenIds = new Set<string>();
 
   for (const container of additionalInfoContainers(form)) {
     const labelEl = questionLabelEl(container);
@@ -814,11 +815,21 @@ export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
 
     const control = detectControl(container);
     if (!control) continue;
-    if (seen.has(label)) continue;
-    seen.add(label);
+    if (seenLabels.has(label)) continue;
+    seenLabels.add(label);
+
+    // Recruiterflow sometimes reuses the same name/id for multiple questions.
+    const baseId = name || label;
+    let id = baseId;
+    if (seenIds.has(id)) {
+      let n = 2;
+      while (seenIds.has(`${baseId}__${n}`)) n += 1;
+      id = `${baseId}__${n}`;
+    }
+    seenIds.add(id);
 
     questions.push({
-      id: name || label,
+      id,
       label,
       control,
       element: container,
