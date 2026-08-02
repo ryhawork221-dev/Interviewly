@@ -2,7 +2,6 @@
 
 import { useMemo } from "react";
 import Handlebars from "handlebars";
-import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import type { ResumeTemplateData } from "@/types";
 
@@ -24,7 +23,12 @@ interface ResumePreviewProps {
   className?: string;
 }
 
-export function ResumePreview({ template, resume, iframeId = "resume-preview-iframe", className }: ResumePreviewProps) {
+export function ResumePreview({
+  template,
+  resume,
+  iframeId = "resume-preview-iframe",
+  className,
+}: ResumePreviewProps) {
   const data = useMemo(() => buildResumeTemplateData(resume), [resume]);
   const html = useMemo(() => {
     try {
@@ -44,16 +48,12 @@ export function ResumePreview({ template, resume, iframeId = "resume-preview-ifr
   }, [template, data]);
 
   return (
-    <Card className="overflow-hidden py-0">
-      <CardContent className="p-0">
-        <iframe
-          id={iframeId}
-          title="Resume preview"
-          className={cn("resume-preview w-full border-0", className)}
-          srcDoc={html}
-          sandbox="allow-same-origin"
-        />
-      </CardContent>
-    </Card>
+    <iframe
+      id={iframeId}
+      title="Resume preview"
+      className={cn("resume-preview h-full min-h-0 w-full border-0", className)}
+      srcDoc={html}
+      sandbox="allow-same-origin"
+    />
   );
 }

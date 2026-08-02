@@ -266,12 +266,16 @@ export function ApplicationTabbedPanels({
               </Button>
             </div>
             {selectedTemplate ? (
-              <ResumePreview
-                template={selectedTemplate.template}
-                resume={resumeData}
-                iframeId={`resume-preview-iframe-${applicationId}`}
-                className="min-h-150 w-full"
-              />
+              <Card className="flex min-h-0 flex-col overflow-hidden py-0">
+                <CardContent className="min-h-0 flex-1 p-0">
+                  <ResumePreview
+                    template={selectedTemplate.template}
+                    resume={resumeData}
+                    iframeId={`resume-preview-iframe-${applicationId}`}
+                    className="min-h-150 w-full"
+                  />
+                </CardContent>
+              </Card>
             ) : (
               <p className="p-4 text-muted-foreground">No template selected.</p>
             )}

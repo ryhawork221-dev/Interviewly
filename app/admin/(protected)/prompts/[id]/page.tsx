@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import Link from "next/link";
 import { CodeEditor } from "@/components/CodeEditor";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { loadPrompt, updatePrompt } from "@/lib/graphql/api";
 
 interface PromptDoc {
@@ -20,7 +20,6 @@ interface PromptDoc {
 
 export default function EditPromptPage() {
   const params = useParams();
-  const router = useRouter();
   const id = params.id as string;
   const [doc, setDoc] = useState<PromptDoc | null>(null);
   const [name, setName] = useState("");
@@ -58,15 +57,15 @@ export default function EditPromptPage() {
 
   if (loading || !doc) {
     return (
-      <div className="mx-auto max-w-6xl px-4 py-8">
+      <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 items-center px-4 py-4">
         <p className="text-muted-foreground">{loading ? "Loading..." : "Prompt not found."}</p>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8">
-      <div className="mb-4 flex items-center gap-2">
+    <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col overflow-hidden px-4 py-4">
+      <div className="mb-3 shrink-0">
         <Button
           variant="link"
           className="h-auto p-0 text-muted-foreground"
@@ -75,35 +74,40 @@ export default function EditPromptPage() {
           ← Prompts
         </Button>
       </div>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="grid gap-2">
-          <Label htmlFor="prompt-name">Name</Label>
-          <Input
-            id="prompt-name"
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
+
+      <Card className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden py-0">
+        <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border px-4 py-3">
+          <CardTitle className="shrink-0 text-sm">Prompt content</CardTitle>
+          {error ? (
+            <Alert variant="destructive" className="min-w-0 flex-1 py-2">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          ) : null}
+          <div className="ml-auto flex shrink-0 items-center gap-3">
+            <Input
+              id="prompt-name"
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Prompt name"
+              className="w-56"
+            />
+            <Button type="button" onClick={handleSave} disabled={saving}>
+              {saving ? "Saving..." : "Save"}
+            </Button>
+          </div>
+        </div>
+        <div className="relative min-h-0 flex-1">
+          <CodeEditor
+            value={promptContent}
+            onChange={setPromptContent}
+            language="plaintext"
+            readOnly={false}
+            height="100%"
+            className="absolute inset-0"
           />
         </div>
-        <Button type="button" onClick={handleSave} disabled={saving}>
-          {saving ? "Saving..." : "Save"}
-        </Button>
-      </div>
-      {error ? (
-        <Alert variant="destructive" className="mb-2">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      ) : null}
-      <div className="mb-2">
-        <Label>Prompt content</Label>
-      </div>
-      <CodeEditor
-        value={promptContent}
-        onChange={setPromptContent}
-        language="plaintext"
-        readOnly={false}
-        height="50vh"
-      />
+      </Card>
     </div>
   );
 }

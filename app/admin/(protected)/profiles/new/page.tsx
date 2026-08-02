@@ -6,6 +6,7 @@ import Link from "next/link";
 import { CodeEditor } from "@/components/CodeEditor";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Card, CardTitle } from "@/components/ui/card";
 import { createProfile } from "@/lib/graphql/api";
 
 const DEFAULT_PROFILE = {
@@ -66,8 +67,8 @@ export default function NewProfilePage() {
   };
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8">
-      <div className="mb-4 flex items-center gap-2">
+    <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col overflow-hidden px-4 py-4">
+      <div className="mb-3 shrink-0">
         <Button
           variant="link"
           className="h-auto p-0 text-muted-foreground"
@@ -76,23 +77,32 @@ export default function NewProfilePage() {
           ← Profiles
         </Button>
       </div>
-      <div className="mb-4 flex items-center justify-end">
-        <Button type="button" onClick={handleSave} disabled={saving}>
-          {saving ? "Creating..." : "Save"}
-        </Button>
-      </div>
-      {error ? (
-        <Alert variant="destructive" className="mb-2">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      ) : null}
-      <CodeEditor
-        value={editedJson}
-        onChange={setEditedJson}
-        language="json"
-        readOnly={false}
-        height="70vh"
-      />
+
+      <Card className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden py-0">
+        <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border px-4 py-3">
+          <CardTitle className="shrink-0 text-sm">Profile JSON</CardTitle>
+          <div className="min-w-0 flex-1">
+            {error ? (
+              <Alert variant="destructive" className="py-2">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            ) : null}
+          </div>
+          <Button type="button" onClick={handleSave} disabled={saving}>
+            {saving ? "Creating..." : "Save"}
+          </Button>
+        </div>
+        <div className="relative min-h-0 flex-1">
+          <CodeEditor
+            value={editedJson}
+            onChange={setEditedJson}
+            language="json"
+            readOnly={false}
+            height="100%"
+            className="absolute inset-0"
+          />
+        </div>
+      </Card>
     </div>
   );
 }

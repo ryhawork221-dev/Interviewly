@@ -7,8 +7,8 @@ import { CodeEditor } from "@/components/CodeEditor";
 import { ResumePreview } from "@/components/ResumePreview";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Card, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { DUMMY_RESUME } from "@/lib/dummyResume";
 import type { ResumeTemplateData } from "@/types";
 import { createTemplate } from "@/lib/graphql/api";
@@ -120,8 +120,8 @@ export default function NewResumeTemplatePage() {
   const previewData: ResumeTemplateData = DUMMY_RESUME;
 
   return (
-    <div className="mx-auto w-full max-w-full px-4 py-8">
-      <div className="mb-4 flex items-center gap-2">
+    <div className="mx-auto flex min-h-0 w-full flex-1 flex-col overflow-hidden px-4 py-4">
+      <div className="mb-3 shrink-0">
         <Button
           variant="link"
           className="h-auto p-0 text-muted-foreground"
@@ -130,48 +130,58 @@ export default function NewResumeTemplatePage() {
           ← Templates
         </Button>
       </div>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="grid gap-2">
-          <Label htmlFor="template-name">Name</Label>
-          <Input
-            id="template-name"
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </div>
-        <Button type="button" onClick={handleSave} disabled={saving}>
-          {saving ? "Creating..." : "Save"}
-        </Button>
-      </div>
-      {error ? (
-        <Alert variant="destructive" className="mb-2">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      ) : null}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div>
-          <Label className="mb-2 block">HTML template</Label>
-          <CodeEditor
-            value={templateContent}
-            onChange={setTemplateContent}
-            language="html"
-            readOnly={false}
-            height="70vh"
-          />
-        </div>
-        <div>
-          <Label className="mb-2 block">Preview (dummy data)</Label>
-          <div className="h-[70vh] min-h-100 overflow-auto rounded-lg border border-border bg-muted">
-            <ResumePreview
-              template={templateContent}
-              resume={previewData}
-              iframeId="admin-template-new-preview"
-              className="min-h-[70vh] w-full"
-            />
+
+      <Card className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden py-0">
+        <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-border lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+          <div className="flex min-h-0 flex-col">
+            <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border px-4 py-3">
+              <CardTitle className="shrink-0 text-sm">HTML template</CardTitle>
+              {error ? (
+                <Alert variant="destructive" className="min-w-0 flex-1 py-2">
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              ) : null}
+              <div className="ml-auto flex shrink-0 items-center gap-3">
+                <Input
+                  id="template-name"
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Template name"
+                  className="w-56"
+                />
+                <Button type="button" onClick={handleSave} disabled={saving}>
+                  {saving ? "Creating..." : "Save"}
+                </Button>
+              </div>
+            </div>
+            <div className="relative min-h-0 flex-1">
+              <CodeEditor
+                value={templateContent}
+                onChange={setTemplateContent}
+                language="html"
+                readOnly={false}
+                height="100%"
+                className="absolute inset-0"
+              />
+            </div>
+          </div>
+
+          <div className="flex min-h-0 flex-col">
+            <div className="flex h-14 shrink-0 items-center border-b border-border px-4">
+              <CardTitle className="text-sm">Preview</CardTitle>
+            </div>
+            <div className="min-h-0 flex-1 overflow-hidden bg-white">
+              <ResumePreview
+                template={templateContent}
+                resume={previewData}
+                iframeId="admin-template-new-preview"
+                className="h-full w-full"
+              />
+            </div>
           </div>
         </div>
-      </div>
+      </Card>
     </div>
   );
 }

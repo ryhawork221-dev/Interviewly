@@ -1001,6 +1001,7 @@ export interface ApplicationInput {
   title?: string;
   description?: string;
   link?: string;
+  originalLink?: string;
   aboutCompany?: string;
   profileId?: string;
   resume?: unknown;
