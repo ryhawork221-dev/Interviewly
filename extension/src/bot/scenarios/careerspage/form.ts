@@ -7,22 +7,32 @@ import { loadPageResume } from "../../pageSession";
 import {
   acceptTermsIfPresent,
   attachResumeFile,
+  companionSubLabel,
+  compoundSubFieldId,
   controlType,
   extractSelect2Options,
+  extractSelectElementOptions,
   extractSelectOptions,
   fieldGroups,
   fillCheckboxGroup,
   fillRadio,
   fillSelect,
   fillSelect2,
+  fillSelectElement,
   fillTextInput,
   fillYesNoCheckbox,
+  findCompanionSelect,
+  getCompoundCompanionSelects,
   getForm,
   groupIsFilled,
+  hasCompoundCompanions,
   isProfileGroup,
+  nativeInputHasValue,
   normalizedLabel,
+  parseCompoundSubFieldId,
   profileValueForGroup,
   resumeUploaded,
+  selectElementHasValue,
   termsAccepted,
 } from "./dom";
 
@@ -51,7 +61,7 @@ function fieldType(group: Element): BotFormField["type"] {
   }
 }
 
-function groupToField(group: Element): BotFormField {
+function primaryField(group: Element): BotFormField {
   const label = normalizedLabel(group);
   const type = fieldType(group);
   return {
@@ -64,18 +74,60 @@ function groupToField(group: Element): BotFormField {
   };
 }
 
+function companionFields(group: Element): BotFormField[] {
+  const label = normalizedLabel(group);
+  const source: BotFormField["source"] = isProfileGroup(group) ? "profile" : "question";
+  return getCompoundCompanionSelects(group).map((select) => {
+    const sub = companionSubLabel(select);
+    const options = extractSelectElementOptions(select);
+    return {
+      id: compoundSubFieldId(label, select),
+      label: `${label}: ${sub}`,
+      type: "select" as const,
+      required: true,
+      source,
+      options: options.length > 0 ? options : undefined,
+    };
+  });
+}
+
+/** Expand a form-group into primary + companion select fields (full options). */
+function expandGroupFields(group: Element): BotFormField[] {
+  const primary = primaryField(group);
+  if (!hasCompoundCompanions(group)) return [primary];
+  return [primary, ...companionFields(group)];
+}
+
 function groupsMatchingLabel(label: string): Element[] {
   const form = getForm();
   if (!form) return [];
   return fieldGroups(form).filter((group) => normalizedLabel(group) === label);
 }
 
-function allGroupsFilled(groups: Element[]): boolean {
-  return groups.length > 0 && groups.every((group) => groupIsFilled(group));
+function groupsForField(field: BotFormField): Element[] {
+  const compound = parseCompoundSubFieldId(field.id);
+  return groupsMatchingLabel(compound?.groupLabel ?? field.label);
+}
+
+function fieldPartFilled(group: Element, field: BotFormField): boolean {
+  const compound = parseCompoundSubFieldId(field.id);
+  if (compound) {
+    const select = findCompanionSelect(group, compound.subId);
+    return select != null && selectElementHasValue(select);
+  }
+  if (hasCompoundCompanions(group)) {
+    return nativeInputHasValue(group);
+  }
+  return groupIsFilled(group);
+}
+
+function allFieldPartsFilled(field: BotFormField): boolean {
+  const groups = groupsForField(field);
+  return groups.length > 0 && groups.every((group) => fieldPartFilled(group, field));
 }
 
 /** Extract ONLY required fields, classified as profile vs question.
- * Duplicate labels collapse to one Q&A field; fill/validate apply to every match. */
+ * Compound groups expand to primary + one select field per companion (with all options). */
 export async function extractForm(options: {
   loadSelectOptions?: boolean;
   onlyInvalid?: boolean;
@@ -86,32 +138,42 @@ export async function extractForm(options: {
   if (!form) return [];
 
   const fields: BotFormField[] = [];
-  const seenLabels = new Set<string>();
+  const seenIds = new Set<string>();
 
   for (const group of fieldGroups(form)) {
     const label = normalizedLabel(group);
-    if (!label || seenLabels.has(label)) continue;
+    if (!label) continue;
 
-    const matches = groupsMatchingLabel(label);
-    if (onlyInvalid && allGroupsFilled(matches)) continue;
+    for (const field of expandGroupFields(group)) {
+      if (seenIds.has(field.id)) continue;
 
-    seenLabels.add(label);
-    const field = groupToField(group);
-    const type = controlType(group);
+      if (onlyInvalid && allFieldPartsFilled(field)) continue;
 
-    if (loadSelectOptions && (type === "select" || type === "select2" || type === "select2-multi" || type === "radio" || type === "checkbox-multi")) {
-      const optionsList =
-        type === "select2" || type === "select2-multi"
-          ? await extractSelect2Options(group)
-          : extractSelectOptions(group);
-      field.options = optionsList.length > 0 ? optionsList : undefined;
+      seenIds.add(field.id);
+
+      const type = controlType(group);
+      if (
+        !parseCompoundSubFieldId(field.id) &&
+        loadSelectOptions &&
+        (type === "select" ||
+          type === "select2" ||
+          type === "select2-multi" ||
+          type === "radio" ||
+          type === "checkbox-multi")
+      ) {
+        const optionsList =
+          type === "select2" || type === "select2-multi"
+            ? await extractSelect2Options(group)
+            : extractSelectOptions(group);
+        field.options = optionsList.length > 0 ? optionsList : undefined;
+      }
+
+      if (type === "checkbox" && !parseCompoundSubFieldId(field.id)) {
+        field.options = ["Yes", "No"];
+      }
+
+      fields.push(field);
     }
-
-    if (type === "checkbox") {
-      field.options = ["Yes", "No"];
-    }
-
-    fields.push(field);
   }
 
   return fields;
@@ -143,6 +205,15 @@ async function fillOneGroup(
   profileDetail: BotProfileDetail,
   answers: Record<string, string | string[]>
 ): Promise<boolean> {
+  const compound = parseCompoundSubFieldId(field.id);
+  if (compound) {
+    const select = findCompanionSelect(group, compound.subId);
+    if (!select) return false;
+    const value = fieldValueString(field, group, profileDetail, answers);
+    if (!value) return selectElementHasValue(select);
+    return fillSelectElement(select, value);
+  }
+
   if (field.type === "file") {
     if (resumeUploaded(group)) return true;
     const resume = loadPageResume();
@@ -190,7 +261,7 @@ export async function fillForm(
   const missingRequired: string[] = [];
 
   for (const field of fields) {
-    const groups = groupsMatchingLabel(field.label);
+    const groups = groupsForField(field);
     if (groups.length === 0) {
       if (field.required) missingRequired.push(field.id);
       continue;
@@ -199,12 +270,12 @@ export async function fillForm(
     try {
       let allOk = true;
       for (const group of groups) {
-        if (groupIsFilled(group)) continue;
+        if (fieldPartFilled(group, field)) continue;
         const ok = await fillOneGroup(group, field, profileDetail, answers);
         if (!ok) allOk = false;
       }
 
-      if (allOk && allGroupsFilled(groups)) filled.push(field.id);
+      if (allOk && allFieldPartsFilled(field)) filled.push(field.id);
       else if (field.required) missingRequired.push(field.id);
     } catch (e) {
       if (field.required) missingRequired.push(field.id);
@@ -223,8 +294,7 @@ export function validateForm(fields: BotFormField[]): { valid: boolean; missing:
   const missing: string[] = [];
   for (const field of fields) {
     if (!field.required) continue;
-    const groups = groupsMatchingLabel(field.label);
-    if (!allGroupsFilled(groups)) missing.push(field.id);
+    if (!allFieldPartsFilled(field)) missing.push(field.id);
   }
 
   if (!termsAccepted()) missing.push("terms_and_condition");

@@ -184,14 +184,78 @@ function select2NativeSelect(group: Element): HTMLSelectElement | null {
   );
 }
 
-function plainSelects(group: Element): HTMLSelectElement[] {
+function nativePlainSelects(group: Element): HTMLSelectElement[] {
   return Array.from(group.querySelectorAll<HTMLSelectElement>("select")).filter(
     (select) =>
       !select.classList.contains("select2-hidden-accessible") &&
-      !select.classList.contains("multiselect") &&
-      select.id !== "expected_currency" &&
-      select.id !== "expected_frequency"
+      !select.classList.contains("multiselect")
   );
+}
+
+/**
+ * Companion selects in a compound form-group: share the primary input's `name`,
+ * or sit beside a text/number input in the same group (Manatal multi-column rows).
+ */
+export function getCompoundCompanionSelects(group: Element): HTMLSelectElement[] {
+  const primary = primaryTextInput(group);
+  if (!primary) return [];
+
+  const selects = nativePlainSelects(group);
+  if (selects.length === 0) return [];
+
+  if (primary.name) {
+    const sameName = selects.filter((select) => select.name === primary.name);
+    if (sameName.length > 0) return sameName;
+  }
+
+  return selects;
+}
+
+export function hasCompoundCompanions(group: Element): boolean {
+  return getCompoundCompanionSelects(group).length > 0;
+}
+
+/** `Group Label::selectId` — primary keeps the plain group label as id. */
+export const COMPOUND_SUB_SEP = "::";
+
+export function compoundSubFieldId(groupLabel: string, select: HTMLSelectElement): string {
+  const sub = (select.id || select.name || "companion").trim();
+  return `${groupLabel}${COMPOUND_SUB_SEP}${sub}`;
+}
+
+export function parseCompoundSubFieldId(
+  id: string
+): { groupLabel: string; subId: string } | null {
+  const idx = id.indexOf(COMPOUND_SUB_SEP);
+  if (idx <= 0) return null;
+  const groupLabel = id.slice(0, idx);
+  const subId = id.slice(idx + COMPOUND_SUB_SEP.length);
+  if (!groupLabel || !subId) return null;
+  return { groupLabel, subId };
+}
+
+/** Humanize companion control id: current_currency → Currency */
+export function companionSubLabel(select: HTMLSelectElement): string {
+  const raw = (select.id || select.name || "option").trim();
+  const leaf = raw.includes("_") ? (raw.split("_").pop() ?? raw) : raw;
+  const cleaned = leaf.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_]+/g, " ").trim();
+  if (!cleaned) return "Option";
+  return cleaned.replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+export function findCompanionSelect(group: Element, subId: string): HTMLSelectElement | null {
+  const byId = group.querySelector(`#${CSS.escape(subId)}`);
+  if (byId instanceof HTMLSelectElement) return byId;
+  return (
+    getCompoundCompanionSelects(group).find(
+      (select) => select.id === subId || select.name === subId
+    ) ?? null
+  );
+}
+
+function plainSelects(group: Element): HTMLSelectElement[] {
+  const companions = new Set(getCompoundCompanionSelects(group));
+  return nativePlainSelects(group).filter((select) => !companions.has(select));
 }
 
 export function controlType(group: Element): FieldControl | null {
@@ -207,9 +271,16 @@ export function controlType(group: Element): FieldControl | null {
       : "select2";
   }
 
+  // Compound: primary input drives the field type; companions are separate Q&A fields.
+  const input = primaryTextInput(group);
+  if (input && getCompoundCompanionSelects(group).length > 0) {
+    if (input instanceof HTMLTextAreaElement) return "textarea";
+    if (input instanceof HTMLInputElement && input.type === "number") return "number";
+    return "text";
+  }
+
   if (plainSelects(group).length > 0) return "select";
 
-  const input = primaryTextInput(group);
   if (!input) return null;
   if (input instanceof HTMLTextAreaElement) return "textarea";
   if (input.type === "number") return "number";
@@ -384,29 +455,46 @@ function selectHasValue(select: HTMLSelectElement): boolean {
   return !isPlaceholderSelectOption(selected);
 }
 
-function setSelectById(id: string, match: (option: HTMLOptionElement) => boolean): void {
-  const select = document.getElementById(id);
-  if (!(select instanceof HTMLSelectElement)) return;
-  if (selectHasValue(select) && id !== "expected_currency" && id !== "expected_frequency") return;
-
-  const options = selectableOptions(select);
-  const found = options.find(match);
-  if (!found) return;
-  select.value = found.value;
-  select.dispatchEvent(new Event("input", { bubbles: true }));
-  select.dispatchEvent(new Event("change", { bubbles: true }));
+export function extractSelectElementOptions(select: HTMLSelectElement): string[] {
+  return selectableOptions(select)
+    .map((option) => (option.textContent ?? option.value).trim())
+    .filter(Boolean);
 }
 
-/** Salary companion selects (USD / Monthly) when present in the same group. */
-export function fillSalaryCompanionSelects(group: Element): void {
-  if (!group.querySelector("#expected_currency, #expected_frequency")) return;
+export function selectElementHasValue(select: HTMLSelectElement): boolean {
+  const group = select.closest(".form-group");
+  const isCompanion =
+    group != null && getCompoundCompanionSelects(group).some((s) => s === select);
+  // Companion selects often pre-select the first option — only count after Q&A fill.
+  if (isCompanion) {
+    return select.getAttribute("data-bot-filled") === "1" && selectHasValue(select);
+  }
+  return selectHasValue(select);
+}
 
-  setSelectById("expected_currency", (option) =>
-    /us dollar|usd/i.test((option.textContent ?? "").trim())
-  );
-  setSelectById("expected_frequency", (option) =>
-    /^monthly$/i.test((option.textContent ?? "").trim())
-  );
+export function fillSelectElement(select: HTMLSelectElement, value: string): boolean {
+  const wanted = normalizeChoice(value);
+  if (!wanted) return false;
+
+  const options = selectableOptions(select);
+  const match =
+    options.find((option) => normalizeChoice(option.textContent ?? option.value) === wanted) ??
+    options.find((option) => normalizeChoice(option.textContent ?? option.value).includes(wanted)) ??
+    options.find((option) => wanted.includes(normalizeChoice(option.textContent ?? option.value)));
+
+  if (!match) return false;
+  select.value = match.value;
+  select.dispatchEvent(new Event("input", { bubbles: true }));
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  if (!selectHasValue(select)) return false;
+  select.setAttribute("data-bot-filled", "1");
+  return true;
+}
+
+function companionSelectsHaveValue(group: Element): boolean {
+  const companions = getCompoundCompanionSelects(group);
+  if (companions.length === 0) return true;
+  return companions.every(selectElementHasValue);
 }
 
 export function fillTextInput(group: Element, value: string): boolean {
@@ -414,7 +502,6 @@ export function fillTextInput(group: Element, value: string): boolean {
   if (!el) return false;
   if ((el.value ?? "").trim().length > 0) return true;
   setNativeValue(el, value);
-  fillSalaryCompanionSelects(group);
   return (el.value ?? "").trim().length > 0;
 }
 
@@ -574,7 +661,7 @@ export function groupIsFilled(group: Element): boolean {
     case "text":
     case "textarea":
     case "number":
-      return nativeInputHasValue(group);
+      return nativeInputHasValue(group) && companionSelectsHaveValue(group);
     case "select": {
       const select = plainSelects(group)[0];
       return select ? selectHasValue(select) : false;
