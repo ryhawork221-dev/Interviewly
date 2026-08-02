@@ -119,13 +119,15 @@ export function consentPolicySelected(): boolean {
   return selected != null && !isPlaceholderConsentOption(selected);
 }
 
-/** Pick the first real consent policy option. */
+/** Prefer United States; otherwise the first real consent policy option. */
 export function selectConsentPolicy(): boolean {
   const select = consentPolicySelect();
   if (!select) return false;
   if (consentPolicySelected()) return true;
 
-  const option = Array.from(select.options).find((o) => !isPlaceholderConsentOption(o));
+  const options = Array.from(select.options).filter((o) => !isPlaceholderConsentOption(o));
+  const option =
+    options.find((o) => /united states/i.test((o.textContent ?? "").trim())) ?? options[0];
   if (!option) return false;
 
   select.value = option.value;
