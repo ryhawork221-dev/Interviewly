@@ -9,7 +9,7 @@ import {
 
 const VALIDATE_DELAY_MS = 2000;
 
-/** Workday "My Experience" — clear autofill entries, ensure resume, Save and Continue. */
+/** Workday "My Experience" — clear autofill, resume upload, fill exp/edu from resume, Save. */
 export class WorkdayMyExperienceScene implements BotSceneHandler {
   validateDelayMs = VALIDATE_DELAY_MS;
   maxRetries = 8;
@@ -28,7 +28,8 @@ export class WorkdayMyExperienceScene implements BotSceneHandler {
       resume.dataBase64,
       resume.filename,
       config.applicationId,
-      config.qaPath
+      config.qaPath,
+      config.applicationResume ?? {}
     );
   }
 

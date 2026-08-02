@@ -1,12 +1,33 @@
 import { assertQuestionAnswers } from "../../answers";
 import { requestAnswers } from "../../contentRequests";
 import { loadPageAnswers } from "../../pageSession";
-import { attachWorkdayResume, hasVisibleApplyFlowPage, setNativeValue, sleep } from "./dom";
+import type {
+  BotApplicationResume,
+  BotEducationItem,
+  BotExperienceItem,
+} from "../../types";
+import {
+  attachWorkdayResume,
+  checkInputById,
+  dateWrapperIsValid,
+  fillInputById,
+  fillWorkdayDateWrapper,
+  hasVisibleApplyFlowPage,
+  isWorkdayElementVisible,
+  multiselectHasValue,
+  setNativeValue,
+  sleep,
+} from "./dom";
 import {
   extractQuestionsForm,
   fillQuestionsForm,
   validateQuestionsForm,
 } from "./questionsForm";
+import {
+  buttonSelectFilled,
+  fillButtonListbox,
+  fillSearchableMultiselect,
+} from "./select";
 
 const LOG_PREFIX = "[bot] workday myExperience";
 const DELETE_XPATH = "//button[normalize-space(.)='Delete']";
@@ -95,17 +116,389 @@ function linkedInNeedsClear(): boolean {
   return el.getAttribute("aria-invalid") === "true";
 }
 
-/** Only latest Work Experience 1 / Education 1; skip older autofill entries. */
-function includeMyExperienceField(fieldEl: Element): boolean {
+/** Q&A only for non experience/education panels — those come from applicationResume. */
+function includeMyExperienceQaField(fieldEl: Element): boolean {
   const panel = fieldEl.closest('[role="group"][aria-labelledby$="-panel"]');
   const panelLabel = panel?.getAttribute("aria-labelledby") ?? "";
-  if (panelLabel.startsWith("Work-Experience-") && panelLabel !== "Work-Experience-1-panel") {
-    return false;
-  }
-  if (panelLabel.startsWith("Education-") && panelLabel !== "Education-1-panel") {
+  if (panelLabel.startsWith("Work-Experience-") || panelLabel.startsWith("Education-")) {
     return false;
   }
   return true;
+}
+
+function primaryExperience(resume: BotApplicationResume): BotExperienceItem | null {
+  const items = resume.experience ?? [];
+  return items.find((item) => item.title?.trim() || item.company?.trim()) ?? null;
+}
+
+function primaryEducation(resume: BotApplicationResume): BotEducationItem | null {
+  const items = resume.education ?? [];
+  return items.find((item) => item.school?.trim() || item.degree?.trim()) ?? null;
+}
+
+function isExactDateFormat(dateStr: string): boolean {
+  const s = dateStr.trim();
+  if (!s) return false;
+  if (/^\d{4}-\d{1,2}(-\d{1,2})?$/.test(s)) return true;
+  if (/^\d{1,2}\/\d{4}$/.test(s)) return true;
+  if (/^\d{4}$/.test(s)) return true;
+  if (/^[A-Za-z]+\s+\d{4}$/.test(s)) return true;
+  return false;
+}
+
+/** Empty, Present/Current, or not a parseable end date → currently work here. */
+function isCurrentRole(endDate?: string): boolean {
+  const value = (endDate ?? "").trim();
+  if (!value) return true;
+  if (/present|current|now/i.test(value)) return true;
+  return !isExactDateFormat(value);
+}
+
+function parseYearMonth(dateStr?: string): { month?: number; year?: number } | null {
+  const s = (dateStr ?? "").trim();
+  if (!s || /present|current|now/i.test(s)) return null;
+
+  let m = s.match(/^(\d{4})-(\d{1,2})(?:-\d{1,2})?$/);
+  if (m) return { year: Number(m[1]), month: Number(m[2]) };
+
+  m = s.match(/^(\d{1,2})\/(\d{4})$/);
+  if (m) return { year: Number(m[2]), month: Number(m[1]) };
+
+  m = s.match(/^(\d{4})$/);
+  if (m) return { year: Number(m[1]) };
+
+  m = s.match(/^([A-Za-z]+)\s+(\d{4})$/);
+  if (m) {
+    const months = [
+      "january",
+      "february",
+      "march",
+      "april",
+      "may",
+      "june",
+      "july",
+      "august",
+      "september",
+      "october",
+      "november",
+      "december",
+    ];
+    const idx = months.findIndex((name) => name.startsWith(m![1].toLowerCase().slice(0, 3)));
+    if (idx >= 0) return { year: Number(m[2]), month: idx + 1 };
+  }
+
+  return null;
+}
+
+function panelByLabel(root: Element, labelledBy: string): Element | null {
+  return root.querySelector(`[role="group"][aria-labelledby="${labelledBy}"]`);
+}
+
+function sectionByLabel(root: Element, labelledBy: string): Element | null {
+  return root.querySelector(`[role="group"][aria-labelledby="${labelledBy}"]`);
+}
+
+async function ensurePanel(
+  root: Element,
+  sectionId: string,
+  panelId: string
+): Promise<Element | null> {
+  const existing = panelByLabel(root, panelId);
+  if (existing) return existing;
+
+  const section = sectionByLabel(root, sectionId);
+  if (!section) return null;
+
+  const add = section.querySelector<HTMLButtonElement>('button[data-automation-id="add-button"]');
+  if (!add) return null;
+
+  console.log(LOG_PREFIX, "clicking Add for panel", { panelId });
+  add.click();
+  await sleep(500);
+  return panelByLabel(root, panelId);
+}
+
+function formField(panel: Element, name: string): Element | null {
+  return panel.querySelector(`[data-automation-id="formField-${name}"]`);
+}
+
+function isRequiredField(fieldEl: Element): boolean {
+  if (fieldEl.querySelector('.requiredAsterisk, abbr[title="required"], abbr[class*="required"]')) {
+    return true;
+  }
+  for (const label of fieldEl.querySelectorAll("label, legend")) {
+    if (label.querySelector("abbr")?.textContent?.includes("*")) return true;
+  }
+  return Boolean(fieldEl.querySelector('[aria-required="true"]'));
+}
+
+function fieldVisible(fieldEl: Element | null): boolean {
+  return fieldEl != null && isWorkdayElementVisible(fieldEl);
+}
+
+function textInputInField(field: Element): HTMLInputElement | HTMLTextAreaElement | null {
+  const el = field.querySelector("input:not([type='checkbox']):not([type='hidden']):not([type='file']), textarea");
+  return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el : null;
+}
+
+function dateWrapperInField(field: Element): Element | null {
+  return field.querySelector('[data-automation-id="dateInputWrapper"]');
+}
+
+function controlIdInField(field: Element): string | null {
+  const el =
+    field.querySelector<HTMLElement>("input[id], button[id], textarea[id]") ??
+    field.querySelector<HTMLElement>("[id]");
+  return el?.id || null;
+}
+
+function textFieldNeedsFill(field: Element | null): boolean {
+  if (!fieldVisible(field) || !field || !isRequiredField(field)) return false;
+  const input = textInputInField(field);
+  return !input || input.value.trim().length === 0;
+}
+
+function dateFieldNeedsFill(field: Element | null): boolean {
+  if (!fieldVisible(field) || !field || !isRequiredField(field)) return false;
+  return !dateWrapperIsValid(dateWrapperInField(field));
+}
+
+function multiselectFieldNeedsFill(field: Element | null): boolean {
+  if (!fieldVisible(field) || !field || !isRequiredField(field)) return false;
+  const id = controlIdInField(field);
+  return !id || !multiselectHasValue(id);
+}
+
+function buttonFieldNeedsFill(field: Element | null): boolean {
+  if (!fieldVisible(field) || !field || !isRequiredField(field)) return false;
+  const id = controlIdInField(field);
+  return !id || !buttonSelectFilled(id, undefined, true);
+}
+
+function formFieldFilled(field: Element): boolean {
+  if (!fieldVisible(field)) return true;
+  if (!isRequiredField(field)) return true;
+
+  const checkbox = field.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  if (checkbox) return true;
+
+  const dateWrapper = dateWrapperInField(field);
+  if (dateWrapper) return dateWrapperIsValid(dateWrapper);
+
+  const controlId = controlIdInField(field);
+  if (controlId && field.querySelector('[data-automation-id="multiSelectContainer"]')) {
+    return multiselectHasValue(controlId);
+  }
+  if (controlId && field.querySelector('button[aria-haspopup="listbox"]')) {
+    return buttonSelectFilled(controlId, undefined, true);
+  }
+
+  const input = textInputInField(field);
+  return Boolean(input?.value.trim());
+}
+
+function panelRequiredFieldsValid(panel: Element | null): boolean {
+  if (!panel) return true;
+  for (const field of panel.querySelectorAll('[data-automation-id^="formField-"]')) {
+    if (!formFieldFilled(field)) return false;
+  }
+  return true;
+}
+
+async function fillDateFromResume(field: Element | null, dateStr?: string): Promise<boolean> {
+  if (!fieldVisible(field) || !field) return true;
+  const wrapper = dateWrapperInField(field);
+  if (!wrapper) return false;
+
+  const parsed = parseYearMonth(dateStr);
+  if (!parsed?.year) {
+    console.log(LOG_PREFIX, "date parse failed", { dateStr });
+    return false;
+  }
+
+  const hasMonth = Boolean(
+    wrapper.querySelector('[data-automation-id="dateSectionMonth-input"]')
+  );
+  const month = hasMonth ? (parsed.month ?? 1) : 1;
+  const date = new Date(parsed.year, month - 1, 1);
+  const ok = await fillWorkdayDateWrapper(wrapper, date);
+  console.log(LOG_PREFIX, "filled date", { dateStr, ok, year: parsed.year, month });
+  return ok;
+}
+
+function pickDegreeOption(options: string[], degree: string): string {
+  const want = degree.trim().toLowerCase();
+  if (!want) return options[0] ?? "";
+
+  const exact = options.find((o) => o.trim().toLowerCase() === want);
+  if (exact) return exact;
+
+  const partial = options.find((o) => {
+    const t = o.trim().toLowerCase();
+    return t.includes(want) || want.includes(t);
+  });
+  if (partial) return partial;
+
+  // "Master of Science" → "Masters" / "Master's"
+  if (/master/.test(want)) {
+    const masters = options.find((o) => /master/i.test(o));
+    if (masters) return masters;
+  }
+  if (/bachelor|b\.?s\.?|b\.?a\.?/i.test(want)) {
+    const bachelors = options.find((o) => /bachelor/i.test(o));
+    if (bachelors) return bachelors;
+  }
+  if (/ph\.?d|doctor/i.test(want)) {
+    const phd = options.find((o) => /ph\.?d|doctor/i.test(o));
+    if (phd) return phd;
+  }
+  if (/associate/i.test(want)) {
+    const assoc = options.find((o) => /associate/i.test(o));
+    if (assoc) return assoc;
+  }
+
+  return options[0] ?? "";
+}
+
+async function fillWorkExperienceFromResume(
+  root: Element,
+  exp: BotExperienceItem
+): Promise<void> {
+  const panel = await ensurePanel(root, "Work-Experience-section", "Work-Experience-1-panel");
+  if (!panel) {
+    console.log(LOG_PREFIX, "no Work Experience 1 panel");
+    return;
+  }
+
+  const jobTitle = formField(panel, "jobTitle");
+  const company = formField(panel, "companyName");
+  const location = formField(panel, "location");
+  const currently = formField(panel, "currentlyWorkHere");
+  const startDate = formField(panel, "startDate");
+  const endDate = formField(panel, "endDate");
+
+  if (textFieldNeedsFill(jobTitle) && exp.title?.trim()) {
+    const id = controlIdInField(jobTitle!);
+    if (id) fillInputById(id, exp.title.trim());
+  }
+  if (textFieldNeedsFill(company) && exp.company?.trim()) {
+    const id = controlIdInField(company!);
+    if (id) fillInputById(id, exp.company.trim());
+  }
+  if (textFieldNeedsFill(location) && exp.location?.trim()) {
+    const id = controlIdInField(location!);
+    if (id) fillInputById(id, exp.location.trim());
+  }
+
+  if (dateFieldNeedsFill(startDate)) {
+    await fillDateFromResume(startDate, exp.startDate);
+  }
+
+  const current = isCurrentRole(exp.endDate);
+  console.log(LOG_PREFIX, "work experience current role?", { current, endDate: exp.endDate });
+
+  if (current) {
+    const checkbox = currently?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    if (checkbox?.id) {
+      checkInputById(checkbox.id);
+      await sleep(300);
+    }
+  } else if (dateFieldNeedsFill(endDate)) {
+    await fillDateFromResume(endDate, exp.endDate);
+  }
+}
+
+async function fillEducationFromResume(root: Element, edu: BotEducationItem): Promise<void> {
+  const panel = await ensurePanel(root, "Education-section", "Education-1-panel");
+  if (!panel) {
+    console.log(LOG_PREFIX, "no Education 1 panel");
+    return;
+  }
+
+  const school = formField(panel, "school");
+  const degree = formField(panel, "degree");
+  const fieldOfStudy = formField(panel, "fieldOfStudy");
+  const firstYear = formField(panel, "firstYearAttended");
+  const lastYear = formField(panel, "lastYearAttended");
+
+  if (multiselectFieldNeedsFill(school) && edu.school?.trim()) {
+    const id = controlIdInField(school!);
+    if (id) {
+      let ok = await fillSearchableMultiselect(id, edu.school.trim(), {
+        field: "School or University",
+        inputId: id,
+      });
+      if (!ok) {
+        ok = await fillSearchableMultiselect(id, "Other", {
+          field: "School or University",
+          inputId: id,
+        });
+      }
+      console.log(LOG_PREFIX, "filled school", { school: edu.school, ok });
+    }
+  }
+
+  if (buttonFieldNeedsFill(degree) && edu.degree?.trim()) {
+    const id = controlIdInField(degree!);
+    if (id) {
+      const want = edu.degree.trim();
+      const ok = await fillButtonListbox(
+        id,
+        (options) => pickDegreeOption(options, want),
+        false,
+        { field: "Degree", buttonId: id }
+      );
+      console.log(LOG_PREFIX, "filled degree", { degree: want, ok });
+    }
+  }
+
+  if (multiselectFieldNeedsFill(fieldOfStudy) && edu.major?.trim()) {
+    const id = controlIdInField(fieldOfStudy!);
+    if (id) {
+      const ok = await fillSearchableMultiselect(id, edu.major.trim(), {
+        field: "Field of Study",
+        inputId: id,
+      });
+      console.log(LOG_PREFIX, "filled field of study", { major: edu.major, ok });
+    }
+  }
+
+  if (dateFieldNeedsFill(firstYear)) {
+    await fillDateFromResume(firstYear, edu.startDate);
+  }
+  if (dateFieldNeedsFill(lastYear)) {
+    await fillDateFromResume(lastYear, edu.endDate);
+  }
+}
+
+export async function fillExperienceEducationFromResume(
+  resume: BotApplicationResume
+): Promise<void> {
+  const root = getExperiencePageRoot();
+  if (!root) return;
+
+  const exp = primaryExperience(resume);
+  if (exp) {
+    console.log(LOG_PREFIX, "filling Work Experience 1 from resume", exp);
+    await fillWorkExperienceFromResume(root, exp);
+  } else {
+    console.log(LOG_PREFIX, "no primary experience in applicationResume");
+  }
+
+  const edu = primaryEducation(resume);
+  if (edu) {
+    console.log(LOG_PREFIX, "filling Education 1 from resume", edu);
+    await fillEducationFromResume(root, edu);
+  } else {
+    console.log(LOG_PREFIX, "no primary education in applicationResume");
+  }
+}
+
+function experienceEducationValid(root: Element | null): boolean {
+  if (!root) return true;
+  const we = panelByLabel(root, "Work-Experience-1-panel");
+  const edu = panelByLabel(root, "Education-1-panel");
+  return panelRequiredFieldsValid(we) && panelRequiredFieldsValid(edu);
 }
 
 export async function myExperienceFormValid(): Promise<boolean> {
@@ -113,15 +506,18 @@ export async function myExperienceFormValid(): Promise<boolean> {
   const deleteRemaining = getDeleteButton() != null;
   const linkedInInvalid = linkedInNeedsClear();
   const root = getExperiencePageRoot();
+  const expEduValid = experienceEducationValid(root);
   const { valid: questionsValid, missing } = root
-    ? await validateQuestionsForm({ root, includeField: includeMyExperienceField })
+    ? await validateQuestionsForm({ root, includeField: includeMyExperienceQaField })
     : { valid: true, missing: [] as string[] };
-  const valid = resume && !deleteRemaining && !linkedInInvalid && questionsValid;
+  const valid =
+    resume && !deleteRemaining && !linkedInInvalid && expEduValid && questionsValid;
   console.log(LOG_PREFIX, "validate", {
     valid,
     resume,
     deleteRemaining,
     linkedInInvalid,
+    expEduValid,
     questionsValid,
     missing,
   });
@@ -140,13 +536,13 @@ async function fillMyExperienceRequiredQuestions(
     root,
     loadSelectOptions: true,
     onlyInvalid: true,
-    includeField: includeMyExperienceField,
+    includeField: includeMyExperienceQaField,
   });
   if (fields.length === 0) {
-    console.log(LOG_PREFIX, "no required fields to fill");
+    console.log(LOG_PREFIX, "no required Q&A fields to fill");
     return;
   }
-  console.log(LOG_PREFIX, "required fields to fill", fields);
+  console.log(LOG_PREFIX, "required Q&A fields to fill", fields);
 
   const unanswered = fields.filter((f) => answers[f.id] == null);
   if (unanswered.length > 0) {
@@ -162,10 +558,12 @@ export async function prepareMyExperiencePage(
   dataBase64: string,
   filename: string,
   applicationId: string,
-  qaPath: string
+  qaPath: string,
+  applicationResume: BotApplicationResume
 ): Promise<void> {
   await clickAllDeleteButtons();
   clearLinkedInProfile();
   await ensureMyExperienceResume(dataBase64, filename);
+  await fillExperienceEducationFromResume(applicationResume);
   await fillMyExperienceRequiredQuestions(applicationId, qaPath);
 }
