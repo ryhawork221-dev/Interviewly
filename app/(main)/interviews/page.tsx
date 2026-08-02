@@ -117,9 +117,6 @@ function queryRangeForViewport(
   return { dateFrom, dateTo };
 }
 
-const interviewToolbarShellClassName =
-  "flex items-center rounded-lg border border-border bg-muted/50 p-0.5";
-
 function InterviewSideCalendar({
   selectedDay,
   onSelectDay,
@@ -678,6 +675,44 @@ function InterviewsPageContent() {
     );
   }, []);
 
+  const handleStatusChanged = useCallback(
+    (interviewId: string, status: InterviewWorkflowStatus) => {
+      setInterviews((prev) =>
+        prev.map((row) => (row._id === interviewId ? { ...row, status } : row))
+      );
+    },
+    []
+  );
+
+  const handleInterviewDetailsChanged = useCallback(
+    (interviewId: string, patch: Partial<InterviewDetails>) => {
+      setInterviews((prev) =>
+        prev.map((row) => {
+          if (row._id !== interviewId) return row;
+          const iv = row.interview && typeof row.interview === "object" ? row.interview : {};
+          return {
+            ...row,
+            interview: { ...iv, ...patch },
+          };
+        })
+      );
+    },
+    []
+  );
+
+  const handleInterviewDeleted = useCallback((interviewId: string) => {
+    setInterviews((prev) => prev.filter((row) => row._id !== interviewId));
+  }, []);
+
+  const intervieweeOptions = useMemo(
+    () =>
+      interviewees.map((p) => ({
+        id: p._id,
+        name: p.name?.trim() || p._id,
+      })),
+    [interviewees]
+  );
+
   return (
     <div className="box-border flex h-full min-h-0 flex-col overflow-hidden px-4 py-3">
       <div className="grid min-h-0 flex-1 grid-cols-[15rem_minmax(0,1fr)] gap-4 overflow-hidden">
@@ -711,7 +746,7 @@ function InterviewsPageContent() {
           </aside>
         </ScrollArea>
 
-        <section className="grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] gap-3 overflow-hidden">
+        <section className="grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] gap-2 overflow-hidden">
           <div className="flex shrink-0 items-center gap-2">
             <Button type="button" variant="outline" size="sm" onClick={goToToday}>
               Today
@@ -766,7 +801,7 @@ function InterviewsPageContent() {
               >
                 <Settings className="size-4" />
               </Button>
-              <div className={interviewToolbarShellClassName}>
+              <div className="p-1">
                 <NativeSelect
                   size="sm"
                   aria-label="Calendar period"
@@ -784,7 +819,10 @@ function InterviewsPageContent() {
               </div>
             </div>
           </div>
-          <div className="relative min-h-0 min-w-0 overflow-hidden">
+          <div
+            className="relative min-h-0 min-w-0 overflow-hidden"
+            onContextMenu={(e) => e.preventDefault()}
+          >
             {slotsLoading ? (
               <div
                 className="absolute inset-0 z-40 flex items-center justify-center bg-background/40"
@@ -823,9 +861,13 @@ function InterviewsPageContent() {
                 profileColors={profileColors}
                 whoLabel={whoLabel}
                 avatarMap={avatarMap}
+                intervieweeOptions={intervieweeOptions}
                 onOpenInterview={openInterviewFromTimeline}
                 onDescriptionSaved={handleDescriptionSaved}
                 onBeforeOpenSheet={handleBeforeOpenSheet}
+                onStatusChanged={handleStatusChanged}
+                onInterviewDetailsChanged={handleInterviewDetailsChanged}
+                onDeleted={handleInterviewDeleted}
                 selectedSlotId={videoReminder?.row._id ?? null}
                 hideHeader
                 fillHeight
@@ -846,9 +888,13 @@ function InterviewsPageContent() {
                 profileColors={profileColors}
                 whoLabel={whoLabel}
                 avatarMap={avatarMap}
+                intervieweeOptions={intervieweeOptions}
                 onOpenInterview={openInterviewFromTimeline}
                 onDescriptionSaved={handleDescriptionSaved}
                 onBeforeOpenSheet={handleBeforeOpenSheet}
+                onStatusChanged={handleStatusChanged}
+                onInterviewDetailsChanged={handleInterviewDetailsChanged}
+                onDeleted={handleInterviewDeleted}
                 selectedSlotId={videoReminder?.row._id ?? null}
                 hideHeader
                 fillHeight

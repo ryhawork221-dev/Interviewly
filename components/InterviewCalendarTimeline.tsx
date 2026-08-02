@@ -6,8 +6,12 @@ import {
 } from "date-fns";
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
+  INTERVIEW_PLATFORM_LABELS,
+  INTERVIEW_PLATFORMS,
   INTERVIEW_WORKFLOW_LABELS,
+  INTERVIEW_WORKFLOW_STATUSES,
   type InterviewDetails,
+  type InterviewPlatform,
   type InterviewWorkflowStatus,
 } from "@/types";
 import {
@@ -32,11 +36,14 @@ import {
   TIMELINE_START_HOUR,
 } from "@/lib/interviewTimeline";
 import { isInterviewPast } from "@/lib/interviewScheduledAt";
+import { interviewDetailSlug } from "@/lib/interviewSlug";
 import {
   profileOutlineBorderStyle,
   profileSlotStyle,
   resolveProfileColor,
 } from "@/lib/profileTimelineColor";
+import { deleteInterview, updateInterview } from "@/lib/graphql/api";
+import { toastPromise } from "@/lib/toast";
 import { InterviewCalendarSlotHoverCard } from "@/components/InterviewCalendarSlotHoverCard";
 import { InterviewDescriptionSheet } from "@/components/InterviewDescriptionSheet";
 import type { ApplicationInterviewListRow } from "@/components/applicationDetailTypes";
@@ -44,6 +51,18 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { BubbleReactions } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuRadioGroup,
+  ContextMenuRadioItem,
+  ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
 import { resolveAvatarUrl } from "@/lib/avatar";
 import { cn } from "@/lib/utils";
 
@@ -245,9 +264,13 @@ function InterviewTimelineSlot({
   whoLabel,
   avatarUrl,
   history,
+  intervieweeOptions,
   onOpenInterview,
   onDescriptionSaved,
   onBeforeOpen,
+  onStatusChanged,
+  onInterviewDetailsChanged,
+  onDeleted,
 }: {
   row: TimelineInterviewRow;
   headline: string;
@@ -262,9 +285,16 @@ function InterviewTimelineSlot({
   whoLabel: (iv: InterviewDetails | null | undefined) => string;
   avatarUrl: string;
   history?: ApplicationInterviewListRow[];
+  intervieweeOptions: { id: string; name: string }[];
   onOpenInterview: (row: TimelineInterviewRow) => void;
   onDescriptionSaved: (interviewId: string, description: string) => void;
   onBeforeOpen?: (row: TimelineInterviewRow, open: () => void) => boolean;
+  onStatusChanged: (interviewId: string, status: InterviewWorkflowStatus) => void;
+  onInterviewDetailsChanged: (
+    interviewId: string,
+    patch: Partial<InterviewDetails>
+  ) => void;
+  onDeleted: (interviewId: string) => void;
 }) {
   const st = row.status;
   const isRescheduled = st === "rescheduled";
@@ -337,79 +367,218 @@ function InterviewTimelineSlot({
     ariaLabel = `${INTERVIEW_WORKFLOW_LABELS[st]}: ${ariaLabel}`;
   }
 
+  const slug = interviewDetailSlug(row.associatedApplication, row._id);
+  const statusLabel =
+    st != null ? (INTERVIEW_WORKFLOW_LABELS[st] ?? st) : "—";
+  const whoValue = whoLabel(row.interview);
+  const platformRaw = row.interview?.platform?.trim().toLowerCase() ?? "";
+  const platformValue =
+    platformRaw === "phone" || platformRaw === "video"
+      ? (platformRaw as InterviewPlatform)
+      : "";
+  const platformLabelText = platformValue
+    ? INTERVIEW_PLATFORM_LABELS[platformValue]
+    : "—";
+  const intervieweeId = row.interview?.intervieweeId?.trim() ?? "";
+
+  const changeStatus = async (status: InterviewWorkflowStatus) => {
+    if (status === st) return;
+    try {
+      await toastPromise(updateInterview({ slug, status }), {
+        loading: "Updating status…",
+        success: "Status updated",
+        error: (e) => (e instanceof Error ? e.message : "Update failed"),
+      });
+      onStatusChanged(row._id, status);
+    } catch {
+      // toastPromise surfaced the error
+    }
+  };
+
+  const changeInterviewDetails = async (patch: Partial<InterviewDetails>) => {
+    const iv = (row.interview && typeof row.interview === "object" ? row.interview : {}) as InterviewDetails;
+    try {
+      await toastPromise(
+        updateInterview({
+          slug,
+          interview: { ...iv, ...patch },
+        }),
+        {
+          loading: "Updating interview…",
+          success: "Interview updated",
+          error: (e) => (e instanceof Error ? e.message : "Update failed"),
+        }
+      );
+      onInterviewDetailsChanged(row._id, patch);
+    } catch {
+      // toastPromise surfaced the error
+    }
+  };
+
+  const handleDelete = async () => {
+    if (
+      !confirm(
+        "Delete this interview? The application will stay; only this interview row is removed."
+      )
+    ) {
+      return;
+    }
+    try {
+      await toastPromise(deleteInterview(slug), {
+        loading: "Deleting…",
+        success: "Interview deleted",
+        error: (e) => (e instanceof Error ? e.message : "Delete failed"),
+      });
+      onDeleted(row._id);
+    } catch {
+      // toastPromise surfaced the error
+    }
+  };
+
   return (
-    <InterviewCalendarSlotHoverCard
-      row={row}
-      whoLabel={whoLabel}
-      avatarUrl={avatarUrl}
-      history={history}
-    >
-      <div
-        data-interview-slot={row._id}
-        className={wrapperClass}
-        style={style}
-        onClick={(e) => e.stopPropagation()}
+    <ContextMenu>
+      <InterviewCalendarSlotHoverCard
+        row={row}
+        whoLabel={whoLabel}
+        avatarUrl={avatarUrl}
+        history={history}
       >
-        <InterviewDescriptionSheet
-          row={row}
-          profileMap={profileMap}
-          profileDetailLinks={profileDetailLinks}
-          profileColors={profileColors}
-          onOpenInterview={() => onOpenInterview(row)}
-          onSaved={(description) => onDescriptionSaved(row._id, description)}
-          onBeforeOpen={
-            onBeforeOpen ? (open) => onBeforeOpen(row, open) : undefined
-          }
+        <ContextMenuTrigger
+          data-interview-slot={row._id}
+          className={wrapperClass}
+          style={style}
+          onClick={(e) => e.stopPropagation()}
         >
-          <button
-            type="button"
-            aria-haspopup="dialog"
-            aria-label={ariaLabel}
-            title={title}
-            className={slotClass}
-            style={colorStyle}
+          <InterviewDescriptionSheet
+            row={row}
+            profileMap={profileMap}
+            profileDetailLinks={profileDetailLinks}
+            profileColors={profileColors}
+            onOpenInterview={() => onOpenInterview(row)}
+            onSaved={(description) => onDescriptionSaved(row._id, description)}
+            onBeforeOpen={
+              onBeforeOpen ? (open) => onBeforeOpen(row, open) : undefined
+            }
           >
-            <span className="flex h-full w-full min-h-0 items-start gap-1 overflow-hidden">
-              <Avatar
-                size="sm"
-                className="mt-px size-4 shrink-0 after:border-white/40 data-[size=sm]:size-4"
-              >
-                <AvatarImage src={avatarUrl} alt="" />
-                <AvatarFallback className="text-[7px] leading-none">
-                  {slotInitials(whoLabel(row.interview))}
-                </AvatarFallback>
-              </Avatar>
-              <span className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                <span
-                  className={
-                    isCanceled
-                      ? "relative z-1 flex w-full items-start justify-between gap-0.5"
-                      : "flex w-full items-start justify-between gap-0.5"
-                  }
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              aria-label={ariaLabel}
+              title={title}
+              className={slotClass}
+              style={colorStyle}
+            >
+              <span className="flex h-full w-full min-h-0 items-start gap-1 overflow-hidden">
+                <Avatar
+                  size="sm"
+                  className="mt-px size-4 shrink-0 after:border-white/40 data-[size=sm]:size-4"
                 >
-                  <span className={headlineClass}>{headline}</span>
-                  {round ? <SlotRoundBadge round={round} variant={badgeVariant} /> : null}
+                  <AvatarImage src={avatarUrl} alt="" />
+                  <AvatarFallback className="text-[7px] leading-none">
+                    {slotInitials(whoLabel(row.interview))}
+                  </AvatarFallback>
+                </Avatar>
+                <span className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                  <span
+                    className={
+                      isCanceled
+                        ? "relative z-1 flex w-full items-start justify-between gap-0.5"
+                        : "flex w-full items-start justify-between gap-0.5"
+                    }
+                  >
+                    <span className={headlineClass}>{headline}</span>
+                    {round ? <SlotRoundBadge round={round} variant={badgeVariant} /> : null}
+                  </span>
+                  {subtitle ? <span className={subtitleClass}>{subtitle}</span> : null}
                 </span>
-                {subtitle ? <span className={subtitleClass}>{subtitle}</span> : null}
               </span>
-            </span>
-          </button>
-        </InterviewDescriptionSheet>
-        {showStatusBubble && st ? (
-          <BubbleReactions
-            side="bottom"
-            align="end"
-            className={cn(
-              "pointer-events-none right-2.5 left-auto h-4 min-w-0 translate-y-1/2 px-1.5 text-[9px] font-semibold leading-none ring-1 ring-background",
-              pastStatusBubbleClass(st)
-            )}
-            aria-hidden
-          >
-            {pastStatusBubbleLabel(st)}
-          </BubbleReactions>
-        ) : null}
-      </div>
-    </InterviewCalendarSlotHoverCard>
+            </button>
+          </InterviewDescriptionSheet>
+          {showStatusBubble && st ? (
+            <BubbleReactions
+              side="bottom"
+              align="end"
+              className={cn(
+                "pointer-events-none right-2.5 left-auto h-4 min-w-0 translate-y-1/2 px-1.5 text-[9px] font-semibold leading-none ring-1 ring-background",
+                pastStatusBubbleClass(st)
+              )}
+              aria-hidden
+            >
+              {pastStatusBubbleLabel(st)}
+            </BubbleReactions>
+          ) : null}
+        </ContextMenuTrigger>
+      </InterviewCalendarSlotHoverCard>
+      <ContextMenuContent className="min-w-48">
+        <ContextMenuItem onClick={() => onOpenInterview(row)}>View</ContextMenuItem>
+        <ContextMenuSub>
+          <ContextMenuSubTrigger>
+            Status: <span className="text-muted-foreground">{statusLabel}</span>
+          </ContextMenuSubTrigger>
+          <ContextMenuSubContent className="min-w-44">
+            <ContextMenuRadioGroup
+              value={st ?? ""}
+              onValueChange={(value) => {
+                if (!value) return;
+                void changeStatus(value as InterviewWorkflowStatus);
+              }}
+            >
+              {INTERVIEW_WORKFLOW_STATUSES.map((status) => (
+                <ContextMenuRadioItem key={status} value={status}>
+                  {INTERVIEW_WORKFLOW_LABELS[status]}
+                </ContextMenuRadioItem>
+              ))}
+            </ContextMenuRadioGroup>
+          </ContextMenuSubContent>
+        </ContextMenuSub>
+        <ContextMenuSub>
+          <ContextMenuSubTrigger>
+            Who: <span className="text-muted-foreground">{whoValue}</span>
+          </ContextMenuSubTrigger>
+          <ContextMenuSubContent className="min-w-44">
+            <ContextMenuRadioGroup
+              value={intervieweeId}
+              onValueChange={(value) => {
+                if (!value || value === intervieweeId) return;
+                void changeInterviewDetails({ intervieweeId: value });
+              }}
+            >
+              {intervieweeOptions.map((opt) => (
+                <ContextMenuRadioItem key={opt.id} value={opt.id}>
+                  {opt.name}
+                </ContextMenuRadioItem>
+              ))}
+            </ContextMenuRadioGroup>
+          </ContextMenuSubContent>
+        </ContextMenuSub>
+        <ContextMenuSub>
+          <ContextMenuSubTrigger>
+            Platform: <span className="text-muted-foreground">{platformLabelText}</span>
+          </ContextMenuSubTrigger>
+          <ContextMenuSubContent className="min-w-36">
+            <ContextMenuRadioGroup
+              value={platformValue}
+              onValueChange={(value) => {
+                if (!value || value === platformValue) return;
+                void changeInterviewDetails({
+                  platform: value as InterviewPlatform,
+                });
+              }}
+            >
+              {INTERVIEW_PLATFORMS.map((platform) => (
+                <ContextMenuRadioItem key={platform} value={platform}>
+                  {INTERVIEW_PLATFORM_LABELS[platform]}
+                </ContextMenuRadioItem>
+              ))}
+            </ContextMenuRadioGroup>
+          </ContextMenuSubContent>
+        </ContextMenuSub>
+        <ContextMenuSeparator />
+        <ContextMenuItem variant="destructive" onClick={() => void handleDelete()}>
+          Delete
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }
 
@@ -427,9 +596,13 @@ export function InterviewCalendarTimeline({
   profileColors,
   whoLabel,
   avatarMap,
+  intervieweeOptions = [],
   onOpenInterview,
   onDescriptionSaved,
   onBeforeOpenSheet,
+  onStatusChanged,
+  onInterviewDetailsChanged,
+  onDeleted,
   selectedSlotId = null,
   hideHeader = false,
   fillHeight = false,
@@ -448,10 +621,17 @@ export function InterviewCalendarTimeline({
   whoLabel: (iv: InterviewDetails | null | undefined) => string;
   /** intervieweeId → avatar path (null/missing uses default). */
   avatarMap?: Record<string, string | null | undefined>;
+  intervieweeOptions?: { id: string; name: string }[];
   onOpenInterview: (row: TimelineInterviewRow) => void;
   onDescriptionSaved: (interviewId: string, description: string) => void;
   /** Return false to defer sheet open (call `open` later, e.g. after a gate dialog). */
   onBeforeOpenSheet?: (row: TimelineInterviewRow, open: () => void) => boolean;
+  onStatusChanged: (interviewId: string, status: InterviewWorkflowStatus) => void;
+  onInterviewDetailsChanged: (
+    interviewId: string,
+    patch: Partial<InterviewDetails>
+  ) => void;
+  onDeleted: (interviewId: string) => void;
   selectedSlotId?: string | null;
   /** Hide built-in Today / prev / next header when the parent page owns navigation. */
   hideHeader?: boolean;
@@ -513,6 +693,7 @@ export function InterviewCalendarTimeline({
         "w-full overflow-hidden rounded-xl border border-border bg-background shadow-sm",
         fillHeight ? "flex h-full min-h-0 flex-col" : "",
       ].join(" ")}
+      onContextMenu={(e) => e.preventDefault()}
     >
       {!hideHeader ? (
         <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-2">
@@ -696,9 +877,13 @@ export function InterviewCalendarTimeline({
                             whoLabel={whoLabel}
                             avatarUrl={avatarUrl}
                             history={historyByApplication?.[ev.row.associatedApplication]}
+                            intervieweeOptions={intervieweeOptions}
                             onOpenInterview={onOpenInterview}
                             onDescriptionSaved={onDescriptionSaved}
                             onBeforeOpen={onBeforeOpenSheet}
+                            onStatusChanged={onStatusChanged}
+                            onInterviewDetailsChanged={onInterviewDetailsChanged}
+                            onDeleted={onDeleted}
                           />
                         );
                       })}

@@ -138,7 +138,10 @@ export function InterviewMonthGrid({
   const selectedKey = toDayKey(selectedDay);
 
   return (
-    <div className="flex h-full min-h-0 min-w-3xl flex-col overflow-hidden rounded-xl border border-border bg-background">
+    <div
+      className="flex h-full min-h-0 min-w-3xl flex-col overflow-hidden rounded-xl border border-border bg-background"
+      onContextMenu={(e) => e.preventDefault()}
+    >
       <div className="grid shrink-0 grid-cols-7 border-b border-border">
         {WEEKDAY_HEADERS.map((d) => (
           <div
