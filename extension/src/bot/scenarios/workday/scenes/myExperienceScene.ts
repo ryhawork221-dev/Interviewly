@@ -5,6 +5,7 @@ import {
   hasMyExperiencePage,
   myExperienceFormValid,
   prepareMyExperiencePage,
+  ensureLinkedInCleared,
 } from "../myExpForm";
 
 const VALIDATE_DELAY_MS = 2000;
@@ -44,7 +45,8 @@ export class WorkdayMyExperienceScene implements BotSceneHandler {
   }
 
   async next(): Promise<void> {
-    console.log("[bot] workday myExperience next — clicking Save and Continue");
+    console.log("[bot] workday myExperience next — clearing LinkedIn, then Save and Continue");
+    ensureLinkedInCleared();
     if (!(await clickAutomationButton("pageFooterNextButton"))) {
       throw new Error("Workday Save and Continue button not found");
     }

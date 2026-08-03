@@ -22,10 +22,33 @@ export function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value
   const protoSetter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
   const setter = instanceSetter !== protoSetter && protoSetter ? protoSetter : instanceSetter ?? protoSetter;
   setter?.call(el, value);
-  el.dispatchEvent(
-    new InputEvent("input", { bubbles: true, cancelable: true, inputType: "insertFromPaste", data: value })
-  );
+  // Empty paste events are often ignored by Workday/React; deleteContentBackward commits clears.
+  if (value) {
+    el.dispatchEvent(
+      new InputEvent("input", { bubbles: true, cancelable: true, inputType: "insertFromPaste", data: value })
+    );
+  } else {
+    el.dispatchEvent(
+      new InputEvent("input", { bubbles: true, cancelable: true, inputType: "deleteContentBackward" })
+    );
+  }
   el.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+/** Clear a text input and commit empty into Workday form state (focus cycle). */
+export function clearInputById(id: string): boolean {
+  const el = document.getElementById(id);
+  if (!(el instanceof HTMLInputElement) && !(el instanceof HTMLTextAreaElement)) return true;
+
+  el.click();
+  el.focus();
+  el.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+  if (el.value.length > 0 && "select" in el) el.select();
+  setNativeValue(el, "");
+  el.removeAttribute("value");
+  el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  el.blur();
+  return el.value.trim().length === 0;
 }
 
 const TYPE_CHAR_DELAY_MS = 45;
@@ -79,7 +102,7 @@ export function commitWorkdayInput(el: HTMLInputElement | HTMLTextAreaElement): 
   el.click();
   el.focus();
   el.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
-  if (value) setNativeValue(el, value);
+  setNativeValue(el, value);
   el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
   el.blur();
 }
@@ -381,6 +404,8 @@ export async function commitUncommittedInputs(root?: ParentNode): Promise<number
   for (const el of scope.querySelectorAll("input, textarea")) {
     if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) continue;
     if (el.closest('[data-automation-id="dateInputWrapper"]')) continue;
+    // Never commit autofilled LinkedIn — My Experience clears it; committing would reintroduce it.
+    if (el.id === "socialNetworkAccounts--linkedInAccount") continue;
     if (!inputAttributeOutOfSync(el)) continue;
     commitWorkdayInput(el);
     count++;

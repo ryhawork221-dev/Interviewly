@@ -9,13 +9,13 @@ import type {
 import {
   attachWorkdayResume,
   checkInputById,
+  clearInputById,
   dateWrapperIsValid,
   fillInputById,
   fillWorkdayDateWrapper,
   hasVisibleApplyFlowPage,
   isWorkdayElementVisible,
   multiselectHasValue,
-  setNativeValue,
   sleep,
 } from "./dom";
 import {
@@ -32,6 +32,8 @@ import {
 const LOG_PREFIX = "[bot] workday myExperience";
 const DELETE_XPATH = "//button[normalize-space(.)='Delete']";
 const LINKEDIN_INPUT_ID = "socialNetworkAccounts--linkedInAccount";
+/** Panels we keep and fill — their Delete buttons must not block validation. */
+const KEPT_PANEL_LABELS = new Set(["Work-Experience-1-panel", "Education-1-panel"]);
 
 export function hasMyExperiencePage(): boolean {
   return hasVisibleApplyFlowPage("applyFlowMyExpPage");
@@ -52,24 +54,36 @@ export function myExperienceResumeUploaded(): boolean {
   return (name?.textContent ?? "").trim().length > 0;
 }
 
-function getDeleteButton(): HTMLButtonElement | null {
+function isKeptPanelDeleteButton(btn: Element): boolean {
+  const panel = btn.closest('[role="group"][aria-labelledby$="-panel"]');
+  const label = panel?.getAttribute("aria-labelledby") ?? "";
+  return KEPT_PANEL_LABELS.has(label);
+}
+
+/** Extra autofill rows (Work Experience 2+, Education 2+, Languages, …) — not WE1/Edu1. */
+function getExtraEntryDeleteButton(): HTMLButtonElement | null {
   const root = getExperiencePageRoot() ?? document;
   const result = document.evaluate(
     DELETE_XPATH,
     root,
     null,
-    XPathResult.FIRST_ORDERED_NODE_TYPE,
+    XPathResult.ORDERED_NODE_SNAPSHOT_TYPE,
     null
   );
-  const node = result.singleNodeValue;
-  return node instanceof HTMLButtonElement ? node : null;
+  for (let i = 0; i < result.snapshotLength; i++) {
+    const node = result.snapshotItem(i);
+    if (!(node instanceof HTMLButtonElement)) continue;
+    if (isKeptPanelDeleteButton(node)) continue;
+    return node;
+  }
+  return null;
 }
 
-/** Click Delete buttons one at a time until none remain. */
+/** Click Delete on extra entries only; leave Work Experience 1 / Education 1 intact. */
 export async function clickAllDeleteButtons(): Promise<number> {
   let clicked = 0;
   for (;;) {
-    const btn = getDeleteButton();
+    const btn = getExtraEntryDeleteButton();
     if (!btn) break;
     console.log(LOG_PREFIX, "clicking Delete button", { clicked: clicked + 1 });
     btn.click();
@@ -83,13 +97,15 @@ export async function clickAllDeleteButtons(): Promise<number> {
 function clearLinkedInProfile(): boolean {
   const el = document.getElementById(LINKEDIN_INPUT_ID);
   if (!(el instanceof HTMLInputElement)) return true;
-  if (el.value.trim().length === 0) return true;
 
-  console.log(LOG_PREFIX, "clearing LinkedIn profile", { value: el.value });
-  el.focus();
-  setNativeValue(el, "");
-  el.blur();
-  return el.value.trim().length === 0;
+  const before = el.value;
+  // Always run the clear/commit cycle — DOM can look empty while Workday form state still holds a URL.
+  if (before.trim().length > 0) {
+    console.log(LOG_PREFIX, "clearing LinkedIn profile", { value: before });
+  } else {
+    console.log(LOG_PREFIX, "committing empty LinkedIn profile");
+  }
+  return clearInputById(LINKEDIN_INPUT_ID);
 }
 
 export async function ensureMyExperienceResume(
@@ -109,11 +125,16 @@ export async function ensureMyExperienceResume(
   return true;
 }
 
+/** Any LinkedIn value blocks Next — autofill URLs are often invalid and must stay empty. */
 function linkedInNeedsClear(): boolean {
   const el = document.getElementById(LINKEDIN_INPUT_ID);
   if (!(el instanceof HTMLInputElement)) return false;
-  if (el.value.trim().length === 0) return false;
-  return el.getAttribute("aria-invalid") === "true";
+  return el.value.trim().length > 0;
+}
+
+/** Clear LinkedIn right before Next so commitUncommittedInputs cannot reintroduce it. */
+export function ensureLinkedInCleared(): boolean {
+  return clearLinkedInProfile();
 }
 
 /** Q&A only for non experience/education panels — those come from applicationResume. */
@@ -503,7 +524,7 @@ function experienceEducationValid(root: Element | null): boolean {
 
 export async function myExperienceFormValid(): Promise<boolean> {
   const resume = myExperienceResumeUploaded();
-  const deleteRemaining = getDeleteButton() != null;
+  const deleteRemaining = getExtraEntryDeleteButton() != null;
   const linkedInInvalid = linkedInNeedsClear();
   const root = getExperiencePageRoot();
   const expEduValid = experienceEducationValid(root);
@@ -562,8 +583,9 @@ export async function prepareMyExperiencePage(
   applicationResume: BotApplicationResume
 ): Promise<void> {
   await clickAllDeleteButtons();
-  clearLinkedInProfile();
   await ensureMyExperienceResume(dataBase64, filename);
   await fillExperienceEducationFromResume(applicationResume);
   await fillMyExperienceRequiredQuestions(applicationId, qaPath);
+  // Clear after resume/autofill — uploading can re-populate LinkedIn after an early clear.
+  clearLinkedInProfile();
 }
