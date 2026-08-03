@@ -57,6 +57,7 @@ import {
   resolveProfileColor,
 } from "@/lib/profileTimelineColor";
 import { isInterviewPast } from "@/lib/interviewScheduledAt";
+import { defaultInterviewDurationMinutes } from "@/lib/interviewTimeline";
 import { isVideoInterviewPlatform } from "@/lib/videoInterviewRecordingReminder";
 import {
   loadIntervieweeOptions,
@@ -66,6 +67,18 @@ import {
   type ProfileOption,
 } from "@/lib/graphql/api";
 
+/** Counted in the calendar period summary (actually conducted / on the books). */
+const PERIOD_STATS_STATUSES = new Set<InterviewWorkflowStatus>([
+  "scheduled",
+  "waiting_feedback",
+  "failed",
+  "pass",
+]);
+
+function formatDurationHours(totalMinutes: number): string {
+  const hours = Math.round((totalMinutes / 60) * 10) / 10;
+  return `${hours}h`;
+}
 interface InterviewRow {
   _id: string;
   associatedApplication: string;
@@ -604,6 +617,50 @@ function InterviewsPageContent() {
     return `${startLabel} – ${endLabel}`;
   }, [calendarView, selectedDay, weekRange.dateFrom, weekRange.dateTo]);
 
+  const periodInterviewStats = useMemo(() => {
+    let totalCount = 0;
+    let totalMinutes = 0;
+    let videoCount = 0;
+    let videoMinutes = 0;
+    let phoneCount = 0;
+    let phoneMinutes = 0;
+
+    for (const row of interviews) {
+      if (!PERIOD_STATS_STATUSES.has(row.status)) continue;
+      const day = interviewDayKey(row.interview?.date);
+      if (!day || day < fetchRange.dateFrom || day > fetchRange.dateTo) continue;
+      const intervieweeKey = interviewIntervieweeKey(row.interview ?? undefined);
+      if (intervieweeKey && hiddenIntervieweeIds.has(intervieweeKey)) continue;
+      if (hiddenProfileIds.has(row.associatedProfile)) continue;
+
+      const minutes = defaultInterviewDurationMinutes(row.interview?.durationMinutes);
+      totalCount += 1;
+      totalMinutes += minutes;
+      if (isVideoInterviewPlatform(row.interview?.platform)) {
+        videoCount += 1;
+        videoMinutes += minutes;
+      } else if (row.interview?.platform === "phone") {
+        phoneCount += 1;
+        phoneMinutes += minutes;
+      }
+    }
+
+    return {
+      totalCount,
+      totalMinutes,
+      videoCount,
+      videoMinutes,
+      phoneCount,
+      phoneMinutes,
+    };
+  }, [
+    interviews,
+    fetchRange.dateFrom,
+    fetchRange.dateTo,
+    hiddenIntervieweeIds,
+    hiddenProfileIds,
+  ]);
+
   const onSelectDay = useCallback(
     (day: Date) => {
       navigateCalendar(calendarView, day);
@@ -808,8 +865,33 @@ function InterviewsPageContent() {
                 </svg>
               </Button>
             </div>
-            <div className="min-w-0 flex-1 text-base font-semibold text-foreground sm:text-lg">
-              {periodLabel}
+            <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5 overflow-hidden">
+              <div className="truncate text-base font-semibold text-foreground sm:text-lg">
+                {periodLabel}
+              </div>
+              <div
+                className="min-w-0 truncate text-xs text-muted-foreground sm:text-sm mx-3"
+                title={[
+                  `📅 ${periodInterviewStats.totalCount} (${formatDurationHours(periodInterviewStats.totalMinutes)})`,
+                  `💻 ${periodInterviewStats.videoCount} (${formatDurationHours(periodInterviewStats.videoMinutes)})`,
+                  `📞 ${periodInterviewStats.phoneCount} (${formatDurationHours(periodInterviewStats.phoneMinutes)})`,
+                ].join(" · ")}
+              >
+                <span>
+                  📅 {periodInterviewStats.totalCount} (
+                  {formatDurationHours(periodInterviewStats.totalMinutes)})
+                </span>
+                <span className="mx-1.5 text-border">·</span>
+                <span>
+                  💻 {periodInterviewStats.videoCount} (
+                  {formatDurationHours(periodInterviewStats.videoMinutes)})
+                </span>
+                <span className="mx-1.5 text-border">·</span>
+                <span>
+                  📞 {periodInterviewStats.phoneCount} (
+                  {formatDurationHours(periodInterviewStats.phoneMinutes)})
+                </span>
+              </div>
             </div>
             <div className="flex items-center gap-1.5">
               <div
