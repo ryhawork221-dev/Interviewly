@@ -6,8 +6,9 @@ Each object has this structure:
   "company": "SAIC",
   "title": "ServiceNow Software Engineer",
   "link": "https://example.com/job",
-  "location": "Remote•Today",
-  "label": "Full-time"
+  "location": "Remote",
+  "type": "Full-time",
+  "salary": "USD 120,001.00 - 160,000.00 per year"
 }
 
 Your task is to filter and return ONLY the best matching jobs using these rules:
