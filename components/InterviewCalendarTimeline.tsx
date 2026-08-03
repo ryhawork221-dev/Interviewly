@@ -36,6 +36,7 @@ import {
   TIMELINE_START_HOUR,
 } from "@/lib/interviewTimeline";
 import { isInterviewPast } from "@/lib/interviewScheduledAt";
+import type { AvailabilityDay } from "@/lib/interviewAvailability";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
 import {
   profileOutlineBorderStyle,
@@ -603,6 +604,7 @@ export function InterviewCalendarTimeline({
   onStatusChanged,
   onInterviewDetailsChanged,
   onDeleted,
+  availabilityDays = [],
   selectedSlotId = null,
   hideHeader = false,
   fillHeight = false,
@@ -632,6 +634,8 @@ export function InterviewCalendarTimeline({
     patch: Partial<InterviewDetails>
   ) => void;
   onDeleted: (interviewId: string) => void;
+  /** Free availability windows to preview as striped blocks on the grid. */
+  availabilityDays?: AvailabilityDay[];
   selectedSlotId?: string | null;
   /** Hide built-in Today / prev / next header when the parent page owns navigation. */
   hideHeader?: boolean;
@@ -644,6 +648,27 @@ export function InterviewCalendarTimeline({
   const dayKey = useCallback((d: Date) => format(startOfDay(d), "yyyy-MM-dd"), []);
 
   const placedByCol = useMemo(() => eventsForColumns(columnDays, interviews), [columnDays, interviews]);
+
+  const availabilityByCol = useMemo(() => {
+    const startAbs = TIMELINE_START_HOUR * 60;
+    const endAbs = TIMELINE_END_HOUR * 60;
+    const map = new Map<number, { startMin: number; endMin: number }[]>();
+    for (let i = 0; i < columnDays.length; i++) map.set(i, []);
+    for (const day of availabilityDays) {
+      const colIdx = columnDays.findIndex((c) => toDayKey(c) === day.dayKey);
+      if (colIdx < 0) continue;
+      for (const block of day.free) {
+        const clipStart = Math.max(block.startMin, startAbs);
+        const clipEnd = Math.min(block.endMin, endAbs);
+        if (clipEnd <= clipStart) continue;
+        map.get(colIdx)!.push({
+          startMin: clipStart - startAbs,
+          endMin: clipEnd - startAbs,
+        });
+      }
+    }
+    return map;
+  }, [availabilityDays, columnDays]);
 
   const hours = useMemo(() => {
     const h: number[] = [];
@@ -690,7 +715,7 @@ export function InterviewCalendarTimeline({
   return (
     <div
       className={[
-        "w-full overflow-hidden rounded-xl border border-border bg-background shadow-sm",
+        "w-full overflow-hidden rounded-xl border border-border bg-background",
         fillHeight ? "flex h-full min-h-0 flex-col" : "",
       ].join(" ")}
       onContextMenu={(e) => e.preventDefault()}
@@ -824,6 +849,31 @@ export function InterviewCalendarTimeline({
                           style={{ height: HOUR_PX }}
                         />
                       ))}
+                      {(availabilityByCol.get(colIdx) ?? []).map((block) => {
+                        const top = (block.startMin / 60) * HOUR_PX;
+                        const height = Math.max(
+                          ((block.endMin - block.startMin) / 60) * HOUR_PX,
+                          2
+                        );
+                        return (
+                          <div
+                            key={`avail-${block.startMin}-${block.endMin}`}
+                            aria-hidden
+                            className="pointer-events-none absolute inset-x-0 z-1"
+                            style={{
+                              top,
+                              height,
+                              backgroundImage: `repeating-linear-gradient(
+                                -45deg,
+                                transparent,
+                                transparent 3px,
+                                color-mix(in oklab, var(--muted-foreground) 22%, transparent) 3px,
+                                color-mix(in oklab, var(--muted-foreground) 22%, transparent) 6px
+                              )`,
+                            }}
+                          />
+                        );
+                      })}
                       {(placedByCol.get(colIdx) ?? []).map((ev) => {
                         const top = (ev.startMin / 60) * HOUR_PX;
                         const durationMin = ev.endMin - ev.startMin;

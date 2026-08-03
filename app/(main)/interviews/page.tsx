@@ -1,7 +1,7 @@
 "use client";
 
 import { addMonths, startOfDay, subMonths } from "date-fns";
-import { Loader2Icon, Settings } from "lucide-react";
+import { CalendarClock, Loader2Icon, Settings } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
@@ -9,6 +9,7 @@ import {
   type TimelineInterviewRow,
   weekColumnDays,
 } from "@/components/InterviewCalendarTimeline";
+import { InterviewAvailabilityPanel } from "@/components/InterviewAvailabilityPanel";
 import { InterviewCalendarSettingsDialog } from "@/components/InterviewCalendarSettingsDialog";
 import { InterviewMonthGrid, monthGridDateRange } from "@/components/InterviewMonthGrid";
 import type { ApplicationInterviewListRow } from "@/components/applicationDetailTypes";
@@ -40,6 +41,10 @@ import {
   todayDayKey,
   toDayKey,
 } from "@/lib/appTimezone";
+import {
+  dayKeysInRange,
+  type AvailabilityDay,
+} from "@/lib/interviewAvailability";
 import {
   loadInterviewCalendarSettings,
   type InterviewCalendarSettings,
@@ -313,6 +318,17 @@ function InterviewsPageContent() {
     () => new Set(loadInterviewCalendarSettings().visibleStatuses)
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [availabilityOpen, setAvailabilityOpen] = useState(false);
+  const [availabilityDays, setAvailabilityDays] = useState<AvailabilityDay[]>([]);
+
+  const handleAvailabilityDaysChange = useCallback((days: AvailabilityDay[]) => {
+    setAvailabilityDays(days);
+  }, []);
+
+  const closeAvailability = useCallback(() => {
+    setAvailabilityOpen(false);
+    setAvailabilityDays([]);
+  }, []);
   const [videoReminder, setVideoReminder] = useState<{
     row: TimelineInterviewRow;
     proceed: () => void;
@@ -430,7 +446,7 @@ function InterviewsPageContent() {
           setSlotsLoading(false);
         })
         .then(() => {
-          void promotePastScheduledToWaitingFeedback().catch(() => {});
+          void promotePastScheduledToWaitingFeedback().catch(() => { });
         });
     },
     [queryRange.dateFrom, queryRange.dateTo]
@@ -633,6 +649,11 @@ function InterviewsPageContent() {
     }
   }, [calendarView, selectedDay, navigateCalendar]);
 
+  const availabilityDayKeys = useMemo(
+    () => dayKeysInRange(fetchRange.dateFrom, fetchRange.dateTo),
+    [fetchRange.dateFrom, fetchRange.dateTo]
+  );
+
   const openInterviewFromTimeline = useCallback((row: TimelineInterviewRow) => {
     router.push(`/interviews/${interviewDetailSlug(row.associatedApplication, row._id)}`);
   }, [router]);
@@ -791,6 +812,27 @@ function InterviewsPageContent() {
               {periodLabel}
             </div>
             <div className="flex items-center gap-1.5">
+              <div
+                data-slot="button-group"
+                className="flex items-center rounded-lg border border-border p-0.5"
+              >
+                <Button
+                  type="button"
+                  variant={availabilityOpen ? "secondary" : "ghost"}
+                  size="icon-sm"
+                  aria-label="Extract availability"
+                  title="Extract availability"
+                  aria-pressed={availabilityOpen}
+                  onClick={() =>
+                    setAvailabilityOpen((open) => {
+                      if (open) setAvailabilityDays([]);
+                      return !open;
+                    })
+                  }
+                >
+                  <CalendarClock className="size-4" />
+                </Button>
+              </div>
               <Button
                 type="button"
                 variant="outline"
@@ -820,84 +862,101 @@ function InterviewsPageContent() {
             </div>
           </div>
           <div
-            className="relative min-h-0 min-w-0 overflow-hidden"
-            onContextMenu={(e) => e.preventDefault()}
+            className={cn(
+              "relative flex min-h-0 min-w-0 overflow-hidden",
+              availabilityOpen && "gap-3"
+            )}
           >
-            {slotsLoading ? (
-              <div
-                className="absolute inset-0 z-40 flex items-center justify-center bg-background/40"
-                aria-busy
-                aria-label="Loading interviews"
-              >
-                <Loader2Icon className="size-8 animate-spin text-muted-foreground" />
-              </div>
-            ) : null}
-            {calendarView === "month" ? (
-              <InterviewMonthGrid
-                selectedDay={selectedDay}
-                onSelectDay={onSelectDay}
-                interviews={listFilteredInterviews}
-                profileMap={profileMap}
-                profileDetailLinks={profileDetailLinks}
-                profileColors={profileColors}
-                onOpenInterview={openInterviewFromTimeline}
-                onDescriptionSaved={handleDescriptionSaved}
-                onBeforeOpenSheet={handleBeforeOpenSheet}
-                selectedSlotId={videoReminder?.row._id ?? null}
-              />
-            ) : null}
-            {calendarView === "week" ? (
-              <InterviewCalendarTimeline
-                mode="week"
-                columnDays={weekTimelineDays}
-                viewWeekStart={viewWeekStart}
-                onViewWeekStartChange={onSelectDay}
-                selectedDay={selectedDay}
-                onSelectDay={onSelectDay}
-                interviews={listFilteredInterviews}
-                historyByApplication={historyByApplication}
-                profileMap={profileMap}
-                profileDetailLinks={profileDetailLinks}
-                profileColors={profileColors}
-                whoLabel={whoLabel}
-                avatarMap={avatarMap}
-                intervieweeOptions={intervieweeOptions}
-                onOpenInterview={openInterviewFromTimeline}
-                onDescriptionSaved={handleDescriptionSaved}
-                onBeforeOpenSheet={handleBeforeOpenSheet}
-                onStatusChanged={handleStatusChanged}
-                onInterviewDetailsChanged={handleInterviewDetailsChanged}
-                onDeleted={handleInterviewDeleted}
-                selectedSlotId={videoReminder?.row._id ?? null}
-                hideHeader
-                fillHeight
-              />
-            ) : null}
-            {calendarView === "day" ? (
-              <InterviewCalendarTimeline
-                mode="day"
-                columnDays={dayTimelineDays}
-                viewWeekStart={viewWeekStart}
-                onViewWeekStartChange={onSelectDay}
-                selectedDay={selectedDay}
-                onSelectDay={onSelectDay}
-                interviews={listFilteredInterviews}
-                historyByApplication={historyByApplication}
-                profileMap={profileMap}
-                profileDetailLinks={profileDetailLinks}
-                profileColors={profileColors}
-                whoLabel={whoLabel}
-                avatarMap={avatarMap}
-                intervieweeOptions={intervieweeOptions}
-                onOpenInterview={openInterviewFromTimeline}
-                onDescriptionSaved={handleDescriptionSaved}
-                onBeforeOpenSheet={handleBeforeOpenSheet}
-                onStatusChanged={handleStatusChanged}
-                onInterviewDetailsChanged={handleInterviewDetailsChanged}
-                onDeleted={handleInterviewDeleted}
-                selectedSlotId={videoReminder?.row._id ?? null}
-                hideHeader
-                fillHeight
+            <div
+              className="relative h-full min-h-0 min-w-0 flex-1 overflow-hidden"
+              onContextMenu={(e) => e.preventDefault()}
+            >
+              {slotsLoading ? (
+                <div
+                  className="absolute inset-0 z-40 flex items-center justify-center bg-background/40"
+                  aria-busy
+                  aria-label="Loading interviews"
+                >
+                  <Loader2Icon className="size-8 animate-spin text-muted-foreground" />
+                </div>
+              ) : null}
+              {calendarView === "month" ? (
+                <InterviewMonthGrid
+                  selectedDay={selectedDay}
+                  onSelectDay={onSelectDay}
+                  interviews={listFilteredInterviews}
+                  profileMap={profileMap}
+                  profileDetailLinks={profileDetailLinks}
+                  profileColors={profileColors}
+                  onOpenInterview={openInterviewFromTimeline}
+                  onDescriptionSaved={handleDescriptionSaved}
+                  onBeforeOpenSheet={handleBeforeOpenSheet}
+                  selectedSlotId={videoReminder?.row._id ?? null}
+                />
+              ) : null}
+              {calendarView === "week" ? (
+                <InterviewCalendarTimeline
+                  mode="week"
+                  columnDays={weekTimelineDays}
+                  viewWeekStart={viewWeekStart}
+                  onViewWeekStartChange={onSelectDay}
+                  selectedDay={selectedDay}
+                  onSelectDay={onSelectDay}
+                  interviews={listFilteredInterviews}
+                  historyByApplication={historyByApplication}
+                  profileMap={profileMap}
+                  profileDetailLinks={profileDetailLinks}
+                  profileColors={profileColors}
+                  whoLabel={whoLabel}
+                  avatarMap={avatarMap}
+                  intervieweeOptions={intervieweeOptions}
+                  onOpenInterview={openInterviewFromTimeline}
+                  onDescriptionSaved={handleDescriptionSaved}
+                  onBeforeOpenSheet={handleBeforeOpenSheet}
+                  onStatusChanged={handleStatusChanged}
+                  onInterviewDetailsChanged={handleInterviewDetailsChanged}
+                  onDeleted={handleInterviewDeleted}
+                  availabilityDays={availabilityOpen ? availabilityDays : []}
+                  selectedSlotId={videoReminder?.row._id ?? null}
+                  hideHeader
+                  fillHeight
+                />
+              ) : null}
+              {calendarView === "day" ? (
+                <InterviewCalendarTimeline
+                  mode="day"
+                  columnDays={dayTimelineDays}
+                  viewWeekStart={viewWeekStart}
+                  onViewWeekStartChange={onSelectDay}
+                  selectedDay={selectedDay}
+                  onSelectDay={onSelectDay}
+                  interviews={listFilteredInterviews}
+                  historyByApplication={historyByApplication}
+                  profileMap={profileMap}
+                  profileDetailLinks={profileDetailLinks}
+                  profileColors={profileColors}
+                  whoLabel={whoLabel}
+                  avatarMap={avatarMap}
+                  intervieweeOptions={intervieweeOptions}
+                  onOpenInterview={openInterviewFromTimeline}
+                  onDescriptionSaved={handleDescriptionSaved}
+                  onBeforeOpenSheet={handleBeforeOpenSheet}
+                  onStatusChanged={handleStatusChanged}
+                  onInterviewDetailsChanged={handleInterviewDetailsChanged}
+                  onDeleted={handleInterviewDeleted}
+                  availabilityDays={availabilityOpen ? availabilityDays : []}
+                  selectedSlotId={videoReminder?.row._id ?? null}
+                  hideHeader
+                  fillHeight
+                />
+              ) : null}
+            </div>
+            {availabilityOpen ? (
+              <InterviewAvailabilityPanel
+                dayKeys={availabilityDayKeys}
+                interviews={interviews}
+                onClose={closeAvailability}
+                onDaysChange={handleAvailabilityDaysChange}
               />
             ) : null}
           </div>
