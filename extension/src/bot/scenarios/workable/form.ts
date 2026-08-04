@@ -12,11 +12,13 @@ import {
   customQuestionMatchesAnswer,
   customQuestionNeedsFill,
   customQuestions,
+  datePlaceholderForContainer,
   extractCheckboxOptions,
   extractRadioOptions,
   extractSelectOptions,
   fieldIsFilledByName,
   fillCheckboxGroup,
+  fillDateInput,
   fillRadio,
   fillSelect,
   fillTextInput,
@@ -49,9 +51,15 @@ function customQuestionFieldType(question: CustomQuestion): BotFormField["type"]
       return "select";
     case "textarea":
       return "textarea";
+    case "date":
+      return "date";
     default:
       return "text";
   }
+}
+
+function dateFormatDescription(placeholder: string): string {
+  return `Answer must be a calendar date in exactly this format: ${placeholder} (e.g. 12/31/2099). If documentation does not expire / is not applicable, use a far-future date. Never use N/A, Immediately, ASAP, or other non-date text.`;
 }
 
 function findCustomQuestionById(id: string): CustomQuestion | null {
@@ -128,14 +136,19 @@ export async function extractForm(options: {
         ? maxLengthForContainer(question.element)
         : undefined;
 
+    const type = customQuestionFieldType(question);
     fields.push({
       id: question.id,
       label: question.label,
-      type: customQuestionFieldType(question),
+      type,
       required: true,
       source: "question",
       options: fieldOptions?.length ? fieldOptions : undefined,
       maxLength,
+      description:
+        question.control === "date"
+          ? dateFormatDescription(datePlaceholderForContainer(question.element))
+          : undefined,
     });
   }
 
@@ -230,6 +243,9 @@ export async function fillForm(
         case "textarea":
           ok = Boolean(value) && fillTextarea(question.element, String(value));
           break;
+        case "date":
+          ok = Boolean(value) && (await fillDateInput(question.element, String(value)));
+          break;
         default:
           ok = Boolean(value) && fillTextInput(question.element, String(value));
       }
@@ -273,12 +289,13 @@ export function validateForm(
     }
 
     const storedAnswer = answers[field.id] ?? answers[field.label] ?? null;
+    if (customQuestionHasValue(question)) continue;
     if (storedAnswer != null) {
       if (!customQuestionMatchesAnswer(question, storedAnswer)) missing.push(field.id);
       continue;
     }
 
-    if (!customQuestionHasValue(question)) missing.push(field.id);
+    missing.push(field.id);
   }
 
   return { valid: missing.length === 0, missing };

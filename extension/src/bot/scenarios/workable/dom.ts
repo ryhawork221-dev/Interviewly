@@ -104,6 +104,9 @@ export function hasApplySuccess(): boolean {
   if (isSuccessUrl()) return true;
   if (document.querySelector('[data-ui="successful-submit"]')) return true;
   if (document.querySelector('[data-ui="application-form-success-subtitle"]')) return true;
+  if (document.querySelector(".successTitle__title--1B_V5, [class*='successTitle__title']")) {
+    return true;
+  }
 
   const text = bodyText();
   return (
@@ -236,6 +239,53 @@ export function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value
   el.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+const TYPE_CHAR_DELAY_MS = 45;
+
+function commitInputValue(input: HTMLInputElement, value: string): void {
+  const proto = HTMLInputElement.prototype;
+  const instanceSetter = Object.getOwnPropertyDescriptor(input, "value")?.set;
+  const protoSetter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+  const setter =
+    instanceSetter !== protoSetter && protoSetter ? protoSetter : instanceSetter ?? protoSetter;
+  setter?.call(input, value);
+}
+
+/** Type into an input character-by-character (needed for react-datepicker). */
+export async function typingText(input: HTMLInputElement, text: string): Promise<void> {
+  input.focus();
+  input.click();
+  input.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+
+  commitInputValue(input, "");
+  input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+  await sleep(40);
+
+  let built = "";
+  for (const char of text) {
+    built += char;
+    commitInputValue(input, built);
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: char, bubbles: true, cancelable: true })
+    );
+    input.dispatchEvent(
+      new InputEvent("input", {
+        bubbles: true,
+        cancelable: true,
+        inputType: "insertText",
+        data: char,
+      })
+    );
+    input.dispatchEvent(
+      new KeyboardEvent("keyup", { key: char, bubbles: true, cancelable: true })
+    );
+    await sleep(TYPE_CHAR_DELAY_MS);
+  }
+
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+  input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  input.blur();
+}
+
 export function maxLengthForElement(el: Element | null): number | undefined {
   if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return undefined;
   const max = el.maxLength;
@@ -303,7 +353,11 @@ function formFieldContainers(form: HTMLFormElement): Element[] {
     push(fieldContainer(el));
   }
 
-  return containers;
+  // Nested wrappers (e.g. styles__field--3JEd1 > styles__field--3IYUq) both match —
+  // keep only leaf containers so each question is extracted once.
+  return containers.filter(
+    (container) => !containers.some((other) => other !== container && container.contains(other))
+  );
 }
 
 function labelFromIds(ids: string): string {
@@ -425,7 +479,7 @@ export function fillTextInputByName(name: string, value: string): boolean {
   return nativeInputHasValue(name);
 }
 
-export type CustomQuestionControl = "radio" | "checkbox" | "select" | "textarea" | "text";
+export type CustomQuestionControl = "radio" | "checkbox" | "select" | "textarea" | "text" | "date";
 
 export interface CustomQuestion {
   id: string;
@@ -434,7 +488,92 @@ export interface CustomQuestion {
   element: Element;
 }
 
+function dateInputInContainer(container: Element): HTMLInputElement | null {
+  const native = container.querySelector<HTMLInputElement>('input[type="date"]');
+  if (native) return native;
+
+  // Prefer the typed date field — ignore month/year comboboxes inside the open calendar.
+  const byPlaceholder = container.querySelector<HTMLInputElement>(
+    'input[placeholder*="YYYY"]:not([role="combobox"]), input[placeholder*="yyyy"]:not([role="combobox"]), input[inputmode="tel"][name]:not([role="combobox"])'
+  );
+  if (byPlaceholder) return byPlaceholder;
+
+  return container.querySelector<HTMLInputElement>(
+    '.react-datepicker-wrapper input[type="text"]:not([role="combobox"])'
+  );
+}
+
+export function isDatepickerContainer(container: Element): boolean {
+  if (container.querySelector('input[type="date"]')) return true;
+  if (
+    container.querySelector(
+      '.react-datepicker-wrapper, [class*="datepicker-control--"], [class*="styles__datepicker"]'
+    )
+  ) {
+    return true;
+  }
+  const input = container.querySelector<HTMLInputElement>(
+    'input[type="text"]:not([role="combobox"]), input[type="tel"]:not([role="combobox"])'
+  );
+  if (!input) return false;
+  const placeholder = (input.placeholder ?? "").trim();
+  return /^(mm\/dd\/yyyy|dd\/mm\/yyyy|yyyy-mm-dd|yyyy\/mm\/dd)$/i.test(placeholder);
+}
+
+export function datePlaceholderForContainer(container: Element): string {
+  const el = dateInputInContainer(container);
+  const placeholder = (el?.placeholder ?? "").trim();
+  return placeholder || "MM/DD/YYYY";
+}
+
+/** Normalize common LLM date strings into the field placeholder format. */
+export function normalizeDateForPlaceholder(value: string, placeholder: string): string {
+  const raw = value.trim();
+  if (!raw) return "";
+
+  const iso = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  const slashYmd = raw.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/);
+  const slashMdy = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  const slashDmy = raw.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+
+  let year = 0;
+  let month = 0;
+  let day = 0;
+  if (iso) {
+    year = Number(iso[1]);
+    month = Number(iso[2]);
+    day = Number(iso[3]);
+  } else if (slashYmd) {
+    year = Number(slashYmd[1]);
+    month = Number(slashYmd[2]);
+    day = Number(slashYmd[3]);
+  } else if (slashMdy) {
+    month = Number(slashMdy[1]);
+    day = Number(slashMdy[2]);
+    year = Number(slashMdy[3]);
+  } else if (slashDmy) {
+    day = Number(slashDmy[1]);
+    month = Number(slashDmy[2]);
+    year = Number(slashDmy[3]);
+  } else {
+    return "";
+  }
+
+  if (!year || month < 1 || month > 12 || day < 1 || day > 31) return "";
+  const mm = String(month).padStart(2, "0");
+  const dd = String(day).padStart(2, "0");
+  const yyyy = String(year);
+  const fmt = placeholder.trim().toUpperCase();
+
+  if (fmt === "DD/MM/YYYY") return `${dd}/${mm}/${yyyy}`;
+  if (fmt === "YYYY-MM-DD") return `${yyyy}-${mm}-${dd}`;
+  if (fmt === "YYYY/MM/DD") return `${yyyy}/${mm}/${dd}`;
+  return `${mm}/${dd}/${yyyy}`;
+}
+
 function workableComboboxInContainer(container: Element): HTMLElement | null {
+  // Datepicker popups embed month/year selects; never treat those as the field control.
+  if (isDatepickerContainer(container)) return null;
   return container.querySelector<HTMLElement>('[data-input-type="select"]');
 }
 
@@ -550,6 +689,8 @@ async function closeWorkableCombobox(container: Element): Promise<void> {
 }
 
 function detectControl(container: Element): CustomQuestionControl | null {
+  // Must run before select — an open Workable datepicker injects month/year comboboxes.
+  if (isDatepickerContainer(container)) return "date";
   if (workableComboboxInContainer(container)) return "select";
   if (container.querySelector('fieldset[role="radiogroup"], [role="radiogroup"]')) return "radio";
   if (
@@ -622,6 +763,13 @@ function questionFieldName(container: Element): string | null {
     if (name && !isSkippableFieldName(name) && !isProfileFieldName(name)) return name;
   }
 
+  // Checkbox groups use role="group" data-ui="QA_…", not fieldset.
+  const group = container.querySelector<HTMLElement>('[role="group"][data-ui]');
+  if (group) {
+    const name = group.getAttribute("data-ui") ?? "";
+    if (name && !isSkippableFieldName(name) && !isProfileFieldName(name)) return name;
+  }
+
   const combobox = workableComboboxInContainer(container);
   if (combobox) {
     const name = combobox.getAttribute("data-ui") ?? "";
@@ -639,6 +787,15 @@ function questionFieldName(container: Element): string | null {
       continue;
     }
 
+    // Skip individual checkbox/radio option values (numeric ids); prefer QA_* / named fields.
+    if (
+      el instanceof HTMLInputElement &&
+      (el.type === "checkbox" || el.type === "radio") &&
+      /^\d+$/.test(el.name || "")
+    ) {
+      continue;
+    }
+
     const name = el.name || el.getAttribute("data-ui") || "";
     if (!name || isSkippableFieldName(name) || isProfileFieldName(name)) continue;
     return name;
@@ -650,6 +807,7 @@ function questionFieldName(container: Element): string | null {
 /** Required custom/posting questions (not standard profile or resume). */
 export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
   const questions: CustomQuestion[] = [];
+  const seenIds = new Set<string>();
 
   for (const container of formFieldContainers(form)) {
     if (isProfileQuestionContainer(container)) continue;
@@ -662,6 +820,8 @@ export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
     if (!label) continue;
 
     const id = questionFieldName(container) ?? label;
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
 
     questions.push({
       id,
@@ -907,6 +1067,11 @@ export function textInputHasValue(container: Element): boolean {
   return (el?.value ?? "").trim().length > 0;
 }
 
+export function dateInputHasValue(container: Element): boolean {
+  const el = dateInputInContainer(container);
+  return (el?.value ?? "").trim().length > 0;
+}
+
 function selectInContainer(container: Element): HTMLSelectElement | null {
   return container.querySelector<HTMLSelectElement>("select");
 }
@@ -934,6 +1099,8 @@ export function customQuestionHasValue(question: CustomQuestion): boolean {
       return questionSelectHasValue(question.element);
     case "textarea":
       return textareaHasValue(question.element);
+    case "date":
+      return dateInputHasValue(question.element);
     default:
       return textInputHasValue(question.element);
   }
@@ -966,15 +1133,17 @@ export function customQuestionNeedsFill(
   question: CustomQuestion,
   answers: Record<string, string | string[]> = {}
 ): boolean {
-  const storedAnswer = answers[question.id] ?? answers[question.label];
+  // Prefer DOM validity. Re-opening a filled Workable combobox to "correct" a
+  // mismatched stored answer (e.g. DOM N/A vs answer "No") often leaves the
+  // field in an error state and keeps Submit disabled.
+  if (customQuestionHasValue(question)) return false;
 
-  if (question.control === "radio" || question.control === "checkbox") {
-    if (storedAnswer == null) return true;
+  const storedAnswer = answers[question.id] ?? answers[question.label];
+  if (storedAnswer != null) {
     return !customQuestionMatchesAnswer(question, storedAnswer);
   }
 
-  if (storedAnswer != null && customQuestionMatchesAnswer(question, storedAnswer)) return false;
-  return !customQuestionHasValue(question);
+  return true;
 }
 
 export function extractRadioOptions(container: Element): string[] {
@@ -1162,8 +1331,54 @@ export function fillTextInput(container: Element, value: string): boolean {
   return textInputHasValue(container);
 }
 
+async function dismissDatepickerPopup(container: Element): Promise<void> {
+  // Prefer confirming the selected day — closes calendar without Escape (which dismisses the apply modal).
+  const selected =
+    container.querySelector<HTMLElement>(".react-datepicker__day--selected") ??
+    document.querySelector<HTMLElement>(
+      '.react-datepicker-popper .react-datepicker__day--selected, dialog.styles__dropdown--iHQJO .react-datepicker__day--selected'
+    );
+  if (selected) {
+    selected.click();
+    await sleep(120);
+  }
+
+  const el = dateInputInContainer(container);
+  el?.blur();
+  await sleep(60);
+}
+
+export async function fillDateInput(container: Element, value: string): Promise<boolean> {
+  if (!value.trim()) return false;
+  if (dateInputHasValue(container)) {
+    await dismissDatepickerPopup(container);
+    return true;
+  }
+
+  const el = dateInputInContainer(container);
+  if (!el) return false;
+
+  const placeholder = datePlaceholderForContainer(container);
+  const formatted = normalizeDateForPlaceholder(value, placeholder);
+  if (!formatted) return false;
+
+  if (el.type === "date") {
+    const iso = normalizeDateForPlaceholder(formatted, "YYYY-MM-DD");
+    setNativeValue(el, iso);
+    return dateInputHasValue(container);
+  }
+
+  await typingText(el, formatted);
+  await sleep(100);
+  await dismissDatepickerPopup(container);
+
+  return dateInputHasValue(container);
+}
+
 async function fillWorkableCombobox(container: Element, value: string): Promise<boolean> {
   if (workableComboboxMatchesAnswer(container, value)) return true;
+  // Already selected (e.g. N/A) — don't reopen; matches native <select> fill.
+  if (questionSelectHasValue(container)) return true;
 
   const combobox = workableComboboxInContainer(container);
   const trigger = workableComboboxTrigger(container);
@@ -1229,13 +1444,24 @@ export function fieldIsFilledByName(name: string): boolean {
   return nativeInputHasValue(name);
 }
 
+/** Form submit — prefer the in-form button (not overview `a[data-ui=apply-button]`). */
+function submitButton(): HTMLButtonElement | null {
+  const form = getForm();
+  return (
+    form?.querySelector<HTMLButtonElement>('button[data-ui="apply-button"]') ??
+    form?.querySelector<HTMLButtonElement>('button[type="submit"]') ??
+    document.querySelector<HTMLButtonElement>('button[data-ui="application-form-submit"]') ??
+    document.querySelector<HTMLButtonElement>('button[data-ui="apply-button"]')
+  );
+}
+
 export function isSubmitButtonEnabled(): boolean {
-  const btn = document.querySelector<HTMLButtonElement>('[data-ui="apply-button"]');
+  const btn = submitButton();
   return btn != null && !btn.disabled;
 }
 
 export function clickSubmit(): boolean {
-  const btn = document.querySelector<HTMLButtonElement>('[data-ui="apply-button"]');
+  const btn = submitButton();
   if (!btn || btn.disabled) return false;
   btn.click();
   return true;

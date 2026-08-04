@@ -10,6 +10,7 @@ import {
   dismissCookieConsent,
   fillProfileFields,
   getForm,
+  hasApplySuccess,
   hasRequiredAvatar,
   hasResumeField,
   isSubmitButtonEnabled,
@@ -27,12 +28,18 @@ export class WorkableFormScene implements BotSceneHandler {
 
   async make(): Promise<void> {
     dismissCookieConsent();
+    if (hasApplySuccess()) return;
 
     const config = loadPageConfig();
     if (!config) throw new Error("Bot config missing");
 
     const form = getForm();
-    if (!form) throw new Error("Workable apply form not found");
+    if (!form) {
+      // Submit often tears down the form before the success modal mounts.
+      if (hasApplySuccess()) return;
+      console.log("[bot] workable apply form missing — waiting for success");
+      return;
+    }
 
     if (hasRequiredAvatar(form)) {
       throw new WithheldError("Workable application requires a photo upload");
@@ -58,12 +65,17 @@ export class WorkableFormScene implements BotSceneHandler {
     }
     console.log("[bot] invalid fields to fill", fields);
 
-    const questionFields = fields.filter(
-      (field) =>
-        field.source === "question" &&
-        answers[field.id] == null &&
-        answers[field.label] == null
-    );
+    const questionFields = fields.filter((field) => {
+      if (field.source !== "question") return false;
+      const existing = answers[field.id] ?? answers[field.label];
+      if (existing == null) return true;
+      // Re-ask date fields when a prior non-date answer (e.g. N/A) blocked fill.
+      if (field.type === "date") {
+        const text = Array.isArray(existing) ? existing[0] ?? "" : String(existing);
+        return !/^\d{1,4}[./-]\d{1,2}[./-]\d{1,4}$/.test(text.trim());
+      }
+      return false;
+    });
     if (questionFields.length > 0) {
       if (!config.qaPath) throw new Error("Q&A path missing — form has questions to answer");
       answers = await requestAnswers(config.applicationId, questionFields);
@@ -74,6 +86,8 @@ export class WorkableFormScene implements BotSceneHandler {
   }
 
   async validate(): Promise<boolean> {
+    if (hasApplySuccess()) return true;
+
     if (hasResumeField()) {
       if (resumeUploadPending()) {
         console.log("[bot] form not yet valid — resume upload in progress");
@@ -83,6 +97,12 @@ export class WorkableFormScene implements BotSceneHandler {
         console.log("[bot] form not yet valid — resume upload pending");
         return false;
       }
+    }
+
+    if (!getForm()) {
+      // Form tore down mid-submit — wait for success scene detection.
+      console.log("[bot] form not yet valid — apply form gone");
+      return false;
     }
 
     const answers = loadPageAnswers();
@@ -107,6 +127,7 @@ export class WorkableFormScene implements BotSceneHandler {
   }
 
   async next(): Promise<void> {
+    if (hasApplySuccess()) return;
     if (!clickSubmit()) {
       throw new Error("Workable submit button not found or disabled");
     }
