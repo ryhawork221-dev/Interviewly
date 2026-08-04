@@ -53,7 +53,27 @@ export function hasJobDescriptionApply(): boolean {
   );
 }
 
+/** Close Workable cookie consent dialog (Decline all). */
+export function dismissCookieConsent(): boolean {
+  const dialog = document.querySelector<HTMLElement>(
+    '[data-ui="cookie-consent"][role="dialog"]'
+  );
+  if (!dialog) return false;
+
+  const decline =
+    dialog.querySelector<HTMLElement>('button[data-ui="cookie-consent-decline"]') ??
+    Array.from(dialog.querySelectorAll<HTMLElement>("button")).find((btn) =>
+      /decline\s*all/i.test((btn.textContent ?? "").replace(/\s+/g, " ").trim())
+    );
+  if (!decline) return false;
+
+  console.log("[bot] workable dismissing cookie consent");
+  decline.click();
+  return true;
+}
+
 export function clickJobDescriptionApply(): boolean {
+  dismissCookieConsent();
   const overview = document.querySelector<HTMLElement>('button[data-ui="overview-apply-now"]');
   if (overview) {
     overview.click();

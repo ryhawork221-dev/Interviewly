@@ -1,11 +1,14 @@
 import type { BotSceneHandler } from "../../base";
-import { clickJobDescriptionApply, hasJobDescriptionApply } from "../dom";
+import { clickJobDescriptionApply, dismissCookieConsent, hasJobDescriptionApply } from "../dom";
 
 /** Job posting page — click Apply to open the application form. */
 export class WorkableDescriptionScene implements BotSceneHandler {
-  async make(): Promise<void> {}
+  async make(): Promise<void> {
+    dismissCookieConsent();
+  }
 
   async validate(): Promise<boolean> {
+    dismissCookieConsent();
     return hasJobDescriptionApply();
   }
 
