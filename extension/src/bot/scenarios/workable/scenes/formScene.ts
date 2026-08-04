@@ -7,6 +7,7 @@ import {
   attachResumeFile,
   acceptGdpr,
   clickSubmit,
+  dismissCookieConsent,
   fillProfileFields,
   getForm,
   hasRequiredAvatar,
@@ -25,6 +26,8 @@ export class WorkableFormScene implements BotSceneHandler {
   maxRetries = 30;
 
   async make(): Promise<void> {
+    dismissCookieConsent();
+
     const config = loadPageConfig();
     if (!config) throw new Error("Bot config missing");
 
