@@ -9,6 +9,7 @@ import {
   pickFromAssociatedMenu,
   pickPhoneCodeOption,
   pickPhoneTypeOption,
+  pickPrefixOption,
   pickSourceFirstStep,
   pickSourceSecondStep,
   pickStateOption,
@@ -21,6 +22,7 @@ const LOG_PREFIX = "[bot] workday myInformation";
 const SOURCE_INPUT_ID = "source--source";
 const PREVIOUS_WORKER_NAME = "candidateIsPreviousWorker";
 const COUNTRY_BUTTON_ID = "country--country";
+const PREFIX_BUTTON_ID = "name--legalName--title";
 const STATE_BUTTON_ID = "address--countryRegion";
 const COUNTY_INPUT_ID = "address--regionSubdivision1";
 const EMAIL_INPUT_ID = "emailAddress--emailAddress";
@@ -165,6 +167,13 @@ export async function fillMyInformationForm(profile: BotProfileDetail): Promise<
     logSelectField(ctx.field!, "fill select — done", { ok });
   }
 
+  if (fieldExists(PREFIX_BUTTON_ID)) {
+    const ctx: SelectLogContext = { field: "Prefix", buttonId: PREFIX_BUTTON_ID };
+    logSelectField(ctx.field!, "fill select — start");
+    const ok = await fillButtonListbox(PREFIX_BUTTON_ID, pickPrefixOption, false, ctx);
+    logSelectField(ctx.field!, "fill select — done", { ok });
+  }
+
   if (profile.firstName?.trim()) fillInputById("name--legalName--firstName", profile.firstName.trim());
   if (profile.lastName?.trim()) fillInputById("name--legalName--lastName", profile.lastName.trim());
   if (profile.email?.trim()) fillInputById(EMAIL_INPUT_ID, profile.email.trim());
@@ -235,6 +244,9 @@ export function myInformationFormValid(): boolean {
   }
   if (fieldExists(COUNTRY_BUTTON_ID)) {
     checks.country = buttonFilled(COUNTRY_BUTTON_ID);
+  }
+  if (fieldExists(PREFIX_BUTTON_ID)) {
+    checks.prefix = buttonFilled(PREFIX_BUTTON_ID);
   }
   if (fieldExists("name--legalName--firstName")) {
     checks.firstName = inputByIdHasValue("name--legalName--firstName");

@@ -239,8 +239,16 @@ async function ensurePanel(
   return panelByLabel(root, panelId);
 }
 
-function formField(panel: Element, name: string): Element | null {
-  return panel.querySelector(`[data-automation-id="formField-${name}"]`);
+function formField(panel: Element, ...names: string[]): Element | null {
+  for (const name of names) {
+    const el = panel.querySelector(`[data-automation-id="formField-${name}"]`);
+    if (el) return el;
+  }
+  return null;
+}
+
+function isMultiselectField(field: Element): boolean {
+  return field.querySelector('[data-automation-id="multiSelectContainer"]') != null;
 }
 
 function isRequiredField(fieldEl: Element): boolean {
@@ -436,26 +444,41 @@ async function fillEducationFromResume(root: Element, edu: BotEducationItem): Pr
     return;
   }
 
-  const school = formField(panel, "school");
+  const school = formField(panel, "school", "schoolName");
   const degree = formField(panel, "degree");
   const fieldOfStudy = formField(panel, "fieldOfStudy");
   const firstYear = formField(panel, "firstYearAttended");
   const lastYear = formField(panel, "lastYearAttended");
 
-  if (multiselectFieldNeedsFill(school) && edu.school?.trim()) {
-    const id = controlIdInField(school!);
-    if (id) {
-      let ok = await fillSearchableMultiselect(id, edu.school.trim(), {
-        field: "School or University",
-        inputId: id,
-      });
-      if (!ok) {
-        ok = await fillSearchableMultiselect(id, "Other", {
-          field: "School or University",
-          inputId: id,
-        });
+  const schoolName = edu.school?.trim() ?? "";
+  if (school && schoolName) {
+    if (isMultiselectField(school)) {
+      if (multiselectFieldNeedsFill(school)) {
+        const id = controlIdInField(school);
+        if (id) {
+          let ok = await fillSearchableMultiselect(id, schoolName, {
+            field: "School or University",
+            inputId: id,
+          });
+          if (!ok) {
+            ok = await fillSearchableMultiselect(id, "Other", {
+              field: "School or University",
+              inputId: id,
+            });
+          }
+          console.log(LOG_PREFIX, "filled school (multiselect)", { school: schoolName, ok });
+        }
       }
-      console.log(LOG_PREFIX, "filled school", { school: edu.school, ok });
+    } else {
+      // Some tenants use plain text (formField-schoolName) instead of multiselect.
+      const input = textInputInField(school);
+      if (input && !input.value.trim()) {
+        const id = controlIdInField(school);
+        if (id) {
+          fillInputById(id, schoolName);
+          console.log(LOG_PREFIX, "filled school (text)", { school: schoolName, id });
+        }
+      }
     }
   }
 

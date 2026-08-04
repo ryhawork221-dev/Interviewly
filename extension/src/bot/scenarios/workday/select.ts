@@ -728,7 +728,7 @@ export async function fillSourceButtonListbox(
 }
 
 export function pickSourceFirstStep(options: string[]): string {
-  for (const term of ["job board", "job site", "glassdoor"]) {
+  for (const term of ["job board", "job site", "glassdoor", "indeed", "linkedin"]) {
     const found = options.find((o) => o.toLowerCase().includes(term));
     if (found) return found;
   }
@@ -736,8 +736,11 @@ export function pickSourceFirstStep(options: string[]): string {
 }
 
 export function pickSourceSecondStep(options: string[]): string {
-  const found = options.find((o) => o.toLowerCase().includes("glassdoor"));
-  return found ?? options[options.length - 1] ?? "";
+  for (const term of ["glassdoor", "indeed", "linkedin"]) {
+    const found = options.find((o) => o.toLowerCase().includes(term));
+    if (found) return found;
+  }
+  return options[options.length - 1] ?? "";
 }
 
 export function pickCountryOption(options: string[]): string {
@@ -773,6 +776,17 @@ export function pickPhoneTypeOption(options: string[]): string {
     const found = options.find((o) => o.toLowerCase().includes(term));
     if (found) return found;
   }
+  return options[options.length - 1] ?? "";
+}
+
+/** Prefer Mr. / Mister; otherwise last selectable option. */
+export function pickPrefixOption(options: string[]): string {
+  const exact = options.find((o) => /^mr\.?$/i.test(o.trim()));
+  if (exact) return exact;
+  const mister = options.find((o) => /\bmister\b/i.test(o));
+  if (mister) return mister;
+  const startsMr = options.find((o) => /^mr\b/i.test(o.trim()));
+  if (startsMr) return startsMr;
   return options[options.length - 1] ?? "";
 }
 
