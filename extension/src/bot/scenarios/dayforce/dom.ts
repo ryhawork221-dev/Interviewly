@@ -2185,6 +2185,11 @@ async function fillEditableWorkHistoryForm(
       historyInputByTestId(form, "work-history-address1-text-input"),
       city
     ) || changed;
+  changed =
+    fillHistoryText(
+      historyInputByTestId(form, "work-history-zippostalcode-text-input"),
+      profile.zipCode?.trim()
+    ) || changed;
 
   const duties = (exp.descriptionLines ?? []).join("\n").trim();
   changed =
