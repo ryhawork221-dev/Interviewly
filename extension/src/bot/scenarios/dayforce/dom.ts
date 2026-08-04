@@ -1844,12 +1844,13 @@ function workHistoryReasonLabel(form: HTMLFormElement): string {
     )?.checked === true;
 
   const role = [title, company].filter(Boolean).join(" at ");
+  const prefix = role
+    ? `Reason for leaving (${role})`
+    : "Reason for leaving this job";
   if (isCurrent) {
-    return role
-      ? `Reason for leaving (${role}, current role)? If still employed, briefly explain interest in a new opportunity.`
-      : "Reason for leaving (current role)? If still employed, briefly explain interest in a new opportunity.";
+    return `${prefix}? Reply with one short simple sentence. If still employed, briefly say why you are interested in a new opportunity.`;
   }
-  return role ? `Reason for leaving (${role})?` : "Reason for leaving?";
+  return `${prefix}? Reply with one short simple sentence.`;
 }
 
 /** Required empty Reason For Leaving fields on open work-history edit forms (ChatGPT). */
@@ -1896,6 +1897,15 @@ export async function fillWorkHistoryReasonFields(
     const raw = findAnswerForField(field, answers);
     const value = Array.isArray(raw) ? raw[0] : raw;
     if (!value?.trim()) continue;
+
+    // Keep required employer extras filled before Update (resume import often omits them).
+    const company =
+      historyInputByTestId(form, "work-history-employername-text-input")?.value?.trim() ?? "";
+    const city =
+      historyInputByTestId(form, "work-history-city-text-input")?.value?.trim() ?? "";
+    fillHistoryText(historyInputByTestId(form, "work-history-divisiondept-text-input"), company);
+    fillHistoryText(historyInputByTestId(form, "work-history-supervisor-text-input"), company);
+    fillHistoryText(historyInputByTestId(form, "work-history-address1-text-input"), city);
 
     if (fillHistoryText(el, String(value))) {
       clickHistoryUpdate(form, "workHistory-update-button");
@@ -2049,20 +2059,21 @@ function matchEducationForForm(
   return null;
 }
 
-async function fillWorkHistorySelectInForm(
+async function fillHistoryRegionSelectInForm(
   form: HTMLFormElement,
+  regionTestId: string,
   which: "country" | "state",
   wanted: string
 ): Promise<boolean> {
   if (!wanted.trim()) return false;
-  const region = form.querySelector('[test-id="work-history-country-region"]') ?? form;
+  const region = form.querySelector(`[test-id="${regionTestId}"]`) ?? form;
   const wrapper =
     which === "country"
       ? region.querySelector<HTMLElement>('[test-id="country-selector"]')
       : region.querySelector<HTMLElement>('[test-id="state-province-selector"]');
   const select = wrapper?.querySelector<HTMLElement>(".ant-select") ?? null;
   if (!select || selectIsDisabled(select)) return false;
-  const fallbacks = which === "country" ? ["United States"] : [];
+  const fallbacks = which === "country" ? ["United States", "United States of America"] : [];
   // Only skip when already correct — Dayforce may prefill another job's state
   // onto remote roles; fillAntSelect replaces mismatched selections.
   if (labelMatchesAny(selectSelectedLabel(select), [wanted, ...fallbacks])) return true;
@@ -2070,6 +2081,22 @@ async function fillWorkHistorySelectInForm(
     search: wanted,
     fallbacks,
   });
+}
+
+async function fillWorkHistorySelectInForm(
+  form: HTMLFormElement,
+  which: "country" | "state",
+  wanted: string
+): Promise<boolean> {
+  return fillHistoryRegionSelectInForm(form, "work-history-country-region", which, wanted);
+}
+
+async function fillEducationSelectInForm(
+  form: HTMLFormElement,
+  which: "country" | "state",
+  wanted: string
+): Promise<boolean> {
+  return fillHistoryRegionSelectInForm(form, "education-history-country-region", which, wanted);
 }
 
 function clickHistoryUpdate(form: HTMLFormElement, testId: string): void {
@@ -2136,11 +2163,27 @@ async function fillEditableWorkHistoryForm(
       force: forceLocation,
     }) || changed;
 
-  // Division/Dept often mirrors company when empty.
+  // Required employer extras that resume parse often omits.
+  const company = exp.company?.trim() ?? "";
+  const city =
+    historyInputByTestId(form, "work-history-city-text-input")?.value?.trim() ||
+    location.city?.trim() ||
+    "";
+
   changed =
     fillHistoryText(
       historyInputByTestId(form, "work-history-divisiondept-text-input"),
-      exp.company
+      company
+    ) || changed;
+  changed =
+    fillHistoryText(
+      historyInputByTestId(form, "work-history-supervisor-text-input"),
+      company
+    ) || changed;
+  changed =
+    fillHistoryText(
+      historyInputByTestId(form, "work-history-address1-text-input"),
+      city
     ) || changed;
 
   const duties = (exp.descriptionLines ?? []).join("\n").trim();
@@ -2159,7 +2202,8 @@ async function fillEditableWorkHistoryForm(
 
 async function fillEditableEducationHistoryForm(
   form: HTMLFormElement,
-  edu: BotEducationItem
+  edu: BotEducationItem,
+  profile: BotProfileDetail
 ): Promise<boolean> {
   let changed = false;
 
@@ -2187,6 +2231,21 @@ async function fillEditableEducationHistoryForm(
         edu.endDate
       ) || changed;
   }
+
+  if (await fillEducationSelectInForm(form, "country", DAYFORCE_COUNTRY)) changed = true;
+  await sleep(200);
+  const stateLabel = resolveStateOptionLabel(profile.state);
+  if (stateLabel && (await fillEducationSelectInForm(form, "state", stateLabel))) {
+    changed = true;
+  }
+
+  changed =
+    fillHistoryText(
+      historyInputByTestId(form, "education-history-city-text-input") ??
+        historyLabeledControl(form, /^city/i),
+      profile.city?.trim(),
+      { force: true }
+    ) || changed;
 
   if (changed) {
     clickHistoryUpdate(form, "educationHistory-update-button");
@@ -2221,7 +2280,7 @@ export async function fillHistoryFromResume(
   const usedEdu = new Set<number>();
   for (const form of editableEducationHistoryForms()) {
     const edu = matchEducationForForm(form, educations, usedEdu);
-    if (edu) await fillEditableEducationHistoryForm(form, edu);
+    if (edu) await fillEditableEducationHistoryForm(form, edu, profile);
   }
 }
 
