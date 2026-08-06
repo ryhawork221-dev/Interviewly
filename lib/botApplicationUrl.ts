@@ -2,6 +2,7 @@
 export const BOT_APPLICATION_HOST_SUFFIXES = [
   "applytojob.com",
   "app.dover.com",
+  "app.trinethire.com",
   "workable.com",
   "ats.rippling.com",
   "bamboohr.com",

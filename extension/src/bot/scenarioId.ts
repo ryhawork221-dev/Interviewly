@@ -166,6 +166,18 @@ const SCENARIO_URL_MATCHERS: { id: string; test: (url: string) => boolean }[] = 
     },
   },
   {
+    id: "trinethire",
+    test: (url) => {
+      try {
+        const parsed = new URL(url);
+        if (!/^app\.trinethire\.com$/i.test(parsed.hostname)) return false;
+        return /^\/companies\/[^/]+\/jobs\/[^/]+(?:\/thank_you)?\/?$/i.test(parsed.pathname);
+      } catch {
+        return /app\.trinethire\.com\/companies\/[^/]+\/jobs\/[^/?#]+(?:\/thank_you)?/i.test(url);
+      }
+    },
+  },
+  {
     id: "ultipro",
     test: (url) => {
       try {
