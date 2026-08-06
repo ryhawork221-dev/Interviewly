@@ -375,9 +375,17 @@ function multiselectContainerForInput(inputId: string): Element | null {
   );
 }
 function multiselectSearchEnabled(container: Element): boolean {
-  if (container.querySelector('[data-automation-hiddensearch="true"]')) return false;
   const input = container.querySelector("input");
   if (input instanceof HTMLInputElement && input.readOnly) return false;
+  // Skills-style moniker search stays typeable even when hiddenSearch flips to true.
+  if (
+    container.querySelector(
+      '[data-automation-id="monikerSearchBox"], [data-automation-id="searchBox"]'
+    )
+  ) {
+    return true;
+  }
+  if (container.querySelector('[data-automation-hiddensearch="true"]')) return false;
   return true;
 }
 
@@ -461,8 +469,10 @@ export async function fillSearchableMultiselect(
   await dispatchEnterKey(input);
 
   const picked = await pickFirstFromAssociatedMenu(widgetId, logCtx);
-  logSelect("fillSearchableMultiselect — done", logCtx, { picked });
-  return picked;
+  const selected = multiselectSelectedLabels(inputId).length > 0;
+  const ok = picked || selected;
+  logSelect("fillSearchableMultiselect — done", logCtx, { picked, selected, ok });
+  return ok;
 }
 
 export async function openMultiselect(inputId: string, ctx?: SelectLogContext): Promise<string | null> {

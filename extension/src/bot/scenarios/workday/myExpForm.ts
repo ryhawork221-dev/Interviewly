@@ -32,8 +32,20 @@ import {
 const LOG_PREFIX = "[bot] workday myExperience";
 const DELETE_XPATH = "//button[normalize-space(.)='Delete']";
 const LINKEDIN_INPUT_ID = "socialNetworkAccounts--linkedInAccount";
+/** Tenants use either "Work Experience" or "Professional Experience" labels. */
+const WORK_EXPERIENCE_PANELS = [
+  {
+    section: "Professional-Experience-section",
+    panel: "Professional-Experience-1-panel",
+  },
+  { section: "Work-Experience-section", panel: "Work-Experience-1-panel" },
+] as const;
 /** Panels we keep and fill — their Delete buttons must not block validation. */
-const KEPT_PANEL_LABELS = new Set(["Work-Experience-1-panel", "Education-1-panel"]);
+const KEPT_PANEL_LABELS = new Set([
+  "Work-Experience-1-panel",
+  "Professional-Experience-1-panel",
+  "Education-1-panel",
+]);
 
 export function hasMyExperiencePage(): boolean {
   return hasVisibleApplyFlowPage("applyFlowMyExpPage");
@@ -137,19 +149,49 @@ export function ensureLinkedInCleared(): boolean {
   return clearLinkedInProfile();
 }
 
-/** Q&A only for non experience/education panels — those come from applicationResume. */
+/** Q&A only for leftover fields — experience/education/skills are filled deterministically. */
 function includeMyExperienceQaField(fieldEl: Element): boolean {
   const panel = fieldEl.closest('[role="group"][aria-labelledby$="-panel"]');
   const panelLabel = panel?.getAttribute("aria-labelledby") ?? "";
-  if (panelLabel.startsWith("Work-Experience-") || panelLabel.startsWith("Education-")) {
+  if (
+    panelLabel.startsWith("Work-Experience-") ||
+    panelLabel.startsWith("Professional-Experience-") ||
+    panelLabel.startsWith("Education-")
+  ) {
+    return false;
+  }
+  if (
+    fieldEl.getAttribute("data-automation-id") === "formField-skills" ||
+    fieldEl.closest('[aria-labelledby="Skills-section"]')
+  ) {
     return false;
   }
   return true;
 }
 
+/** Resume experience is newest-first; take the latest role with a title or company. */
 function primaryExperience(resume: BotApplicationResume): BotExperienceItem | null {
   const items = resume.experience ?? [];
   return items.find((item) => item.title?.trim() || item.company?.trim()) ?? null;
+}
+
+function findWorkExperiencePanel(root: Element): Element | null {
+  for (const { panel } of WORK_EXPERIENCE_PANELS) {
+    const existing = panelByLabel(root, panel);
+    if (existing) return existing;
+  }
+  return null;
+}
+
+async function ensureWorkExperiencePanel(root: Element): Promise<Element | null> {
+  const existing = findWorkExperiencePanel(root);
+  if (existing) return existing;
+
+  for (const { section, panel } of WORK_EXPERIENCE_PANELS) {
+    const created = await ensurePanel(root, section, panel);
+    if (created) return created;
+  }
+  return null;
 }
 
 function primaryEducation(resume: BotApplicationResume): BotEducationItem | null {
@@ -393,7 +435,7 @@ async function fillWorkExperienceFromResume(
   root: Element,
   exp: BotExperienceItem
 ): Promise<void> {
-  const panel = await ensurePanel(root, "Work-Experience-section", "Work-Experience-1-panel");
+  const panel = await ensureWorkExperiencePanel(root);
   if (!panel) {
     console.log(LOG_PREFIX, "no Work Experience 1 panel");
     return;
@@ -405,6 +447,7 @@ async function fillWorkExperienceFromResume(
   const currently = formField(panel, "currentlyWorkHere");
   const startDate = formField(panel, "startDate");
   const endDate = formField(panel, "endDate");
+  const roleDescription = formField(panel, "roleDescription");
 
   if (textFieldNeedsFill(jobTitle) && exp.title?.trim()) {
     const id = controlIdInField(jobTitle!);
@@ -435,6 +478,57 @@ async function fillWorkExperienceFromResume(
   } else if (dateFieldNeedsFill(endDate)) {
     await fillDateFromResume(endDate, exp.endDate);
   }
+
+  if (textFieldNeedsFill(roleDescription)) {
+    const desc = (exp.descriptionLines ?? []).map((l) => l.trim()).filter(Boolean).join("\n");
+    if (desc) {
+      const id = controlIdInField(roleDescription!);
+      if (id) {
+        fillInputById(id, desc);
+        console.log(LOG_PREFIX, "filled role description from resume");
+      }
+    }
+  }
+}
+
+/** Required skills multiselect: search "software engineer", else "information"; pick first option. */
+async function fillRequiredSkills(root: Element): Promise<void> {
+  const section = sectionByLabel(root, "Skills-section");
+  if (!section) return;
+
+  const field =
+    formField(section, "skills") ??
+    section.querySelector('[data-automation-id="formField-skills"]');
+  if (!field || !fieldVisible(field) || !isRequiredField(field)) return;
+  if (!multiselectFieldNeedsFill(field)) {
+    console.log(LOG_PREFIX, "skills already filled");
+    return;
+  }
+
+  const id = controlIdInField(field);
+  if (!id) return;
+
+  console.log(LOG_PREFIX, "filling required skills");
+  let ok = await fillSearchableMultiselect(id, "software engineer", {
+    field: "Skills",
+    inputId: id,
+  });
+  if (!ok) {
+    ok = await fillSearchableMultiselect(id, "information", {
+      field: "Skills",
+      inputId: id,
+    });
+  }
+  console.log(LOG_PREFIX, "skills fill done", { ok });
+}
+
+function skillsSectionValid(root: Element | null): boolean {
+  if (!root) return true;
+  const section = sectionByLabel(root, "Skills-section");
+  if (!section) return true;
+  const field = section.querySelector('[data-automation-id="formField-skills"]');
+  if (!field) return true;
+  return formFieldFilled(field);
 }
 
 async function fillEducationFromResume(root: Element, edu: BotEducationItem): Promise<void> {
@@ -536,13 +630,15 @@ export async function fillExperienceEducationFromResume(
   } else {
     console.log(LOG_PREFIX, "no primary education in applicationResume");
   }
+
+  await fillRequiredSkills(root);
 }
 
 function experienceEducationValid(root: Element | null): boolean {
   if (!root) return true;
-  const we = panelByLabel(root, "Work-Experience-1-panel");
+  const we = findWorkExperiencePanel(root);
   const edu = panelByLabel(root, "Education-1-panel");
-  return panelRequiredFieldsValid(we) && panelRequiredFieldsValid(edu);
+  return panelRequiredFieldsValid(we) && panelRequiredFieldsValid(edu) && skillsSectionValid(root);
 }
 
 export async function myExperienceFormValid(): Promise<boolean> {
