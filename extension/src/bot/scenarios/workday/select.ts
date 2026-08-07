@@ -742,7 +742,13 @@ export function pickSourceFirstStep(options: string[]): string {
     const found = options.find((o) => o.toLowerCase().includes(term));
     if (found) return found;
   }
-  return options[options.length - 1] ?? "";
+  // Some tenants end with Referral (employee/agency) — prefer the prior category
+  // (e.g. External Application) so the second step can pick a job board.
+  const last = options[options.length - 1] ?? "";
+  if (/^referral$/i.test(last.trim()) && options.length >= 2) {
+    return options[options.length - 2] ?? last;
+  }
+  return last;
 }
 
 export function pickSourceSecondStep(options: string[]): string {
