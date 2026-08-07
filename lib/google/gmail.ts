@@ -522,14 +522,57 @@ export async function stopWatch(): Promise<void> {
   await persistMonitorFields({}, ["watchExpiration"]);
 }
 
-/** Extract a bare email address from a From/To header value. */
+/** Extract all bare email addresses from a From/To header (supports lists). */
+export function extractEmailAddresses(raw: string): string[] {
+  if (!raw.trim()) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const m of raw.matchAll(/[^\s<>",]+@[^\s<>",]+/g)) {
+    const email = m[0].toLowerCase();
+    if (seen.has(email)) continue;
+    seen.add(email);
+    out.push(email);
+  }
+  return out;
+}
+
+/** Extract the first bare email address from a From/To header value. */
 export function extractEmailAddress(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return "";
-  const angle = trimmed.match(/<([^>]+)>/);
-  const candidate = (angle?.[1] ?? trimmed).trim();
-  const email = candidate.match(/[^\s<>",]+@[^\s<>",]+/);
-  return email?.[0]?.toLowerCase() ?? "";
+  return extractEmailAddresses(raw)[0] ?? "";
+}
+
+/**
+ * Pick a known profile address from a To header (supports recipient lists).
+ * Returns null when none of the addresses match a profile — callers must not label.
+ */
+export function pickLabelToAddress(
+  toHeader: string,
+  profileEmails: ReadonlySet<string>
+): string | null {
+  if (profileEmails.size === 0) return null;
+  const addresses = extractEmailAddresses(toHeader);
+  return addresses.find((a) => profileEmails.has(a)) ?? null;
+}
+
+/** All profile emails used to nest Gmail labels under the right recipient. */
+export async function loadProfileEmails(): Promise<Set<string>> {
+  const db = await getDb();
+  const docs = await db
+    .collection(collections.profiles)
+    .find({}, { projection: { "detail.email": 1, "profile.info.email": 1 } })
+    .toArray();
+  const set = new Set<string>();
+  for (const doc of docs) {
+    const detail = (doc as { detail?: { email?: unknown } }).detail;
+    const info = (doc as { profile?: { info?: { email?: unknown } } }).profile
+      ?.info;
+    for (const raw of [detail?.email, info?.email]) {
+      if (typeof raw !== "string" || !raw.trim()) continue;
+      const email = extractEmailAddress(raw);
+      if (email) set.add(email);
+    }
+  }
+  return set;
 }
 
 /** Sanitize a dynamic Gmail leaf label name (no nested paths). */
@@ -618,22 +661,36 @@ async function ensureGmailLabel(
 /**
  * Find or create a Gmail label from the classifier name.
  * When `to` is set, Gmail gets `<to email>/<label>`; `leaf` is always the category only.
+ * `to` must resolve to a profile email (lists ok); otherwise throws — do not label.
  */
 export async function findOrCreateLabel(
   leafName: string,
-  options?: { to?: string }
+  options?: { to?: string; profileEmails?: ReadonlySet<string> }
 ): Promise<{
   labelId: string;
   /** Full Gmail label path (may include `<to email>/`). */
   name: string;
   /** Category leaf only — use this for DB storage. */
   leaf: string;
+  /** Bare To address used as the parent label (empty when not nested). */
+  toAddress: string;
 }> {
   const gmail = await getGmail();
   if (!gmail) throw new Error("Gmail not connected");
 
   const leaf = sanitizeLabelName(leafName);
-  const parent = options?.to ? sanitizeLabelParent(options.to) : "";
+  let toAddress = "";
+  let parent = "";
+  if (options?.to) {
+    const profileEmails =
+      options.profileEmails ?? (await loadProfileEmails());
+    const matched = pickLabelToAddress(options.to, profileEmails);
+    if (!matched) {
+      throw new Error("No profile email in To — skip label");
+    }
+    toAddress = matched;
+    parent = sanitizeLabelParent(toAddress);
+  }
   const name = parent ? `${parent}/${leaf}` : leaf;
 
   let listed = (await gmail.users.labels.list({ userId: "me" })).data.labels ?? [];
@@ -644,7 +701,7 @@ export async function findOrCreateLabel(
   }
 
   const created = await ensureGmailLabel(gmail, name, listed);
-  return { ...created, leaf };
+  return { ...created, leaf, toAddress };
 }
 
 export async function applyLabel(messageId: string, labelId: string): Promise<void> {

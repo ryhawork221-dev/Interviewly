@@ -8,9 +8,11 @@ import {
   getMessageForClassify,
   getWatchStatus,
   listHistoryMessageIds,
+  loadProfileEmails,
   loadStoredAccount,
   markMessageProcessed,
   messageMatchesClassifyFilters,
+  pickLabelToAddress,
   renewWatchIfExpiringSoon,
   wasMessageProcessed,
 } from "@/lib/google/gmail";
@@ -65,6 +67,8 @@ export async function processGmailPushNotification(): Promise<ProcessPushResult>
   const { messageIds, historyId } = await listHistoryMessageIds(startHistoryId);
   const legacyAiLabelIds =
     messageIds.length > 0 ? await listLegacyAiLabelIds() : new Set<string>();
+  const profileEmails =
+    messageIds.length > 0 ? await loadProfileEmails() : new Set<string>();
   let processed = 0;
   let skipped = 0;
   const errors: string[] = [];
@@ -109,6 +113,13 @@ export async function processGmailPushNotification(): Promise<ProcessPushResult>
           continue;
         }
 
+        const toAddress = pickLabelToAddress(msg.to, profileEmails);
+        if (!toAddress) {
+          // To has no profile email — do not classify or create a label.
+          skipped += 1;
+          continue;
+        }
+
         const classification = await classifyEmailForLabel(
           {
             subject: msg.subject,
@@ -121,11 +132,13 @@ export async function processGmailPushNotification(): Promise<ProcessPushResult>
         );
 
         const { labelId, leaf } = await findOrCreateLabel(classification.label, {
-          to: msg.to,
+          to: toAddress,
+          profileEmails,
         });
         await applyLabel(messageId, labelId);
         await markMessageProcessed(messageId, {
           ...baseMeta,
+          to: toAddress,
           labelName: leaf,
           reason: classification.reason,
         });
