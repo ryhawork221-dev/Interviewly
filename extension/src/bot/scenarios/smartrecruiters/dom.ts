@@ -1891,6 +1891,14 @@ export function screeningQuestionsForm(): Element | null {
 function normalizeQuestionLabel(label: string): string {
   return label
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    // Definition labels use markdown; rendered DOM uses plain text / HTML italics.
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/_([^_]+)_/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/<\/?[^>]+>/g, " ")
+    .replace(/[*_]+/g, "")
     .replace(/&nbsp;/gi, " ")
     .replace(/\u00a0/g, " ")
     .replace(/[\u201c\u201d\u201e\u201f]/g, '"')
