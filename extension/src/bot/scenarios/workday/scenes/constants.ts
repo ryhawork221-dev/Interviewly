@@ -11,6 +11,7 @@ export const WORKDAY_SCENES = {
   applicationQuestions: "applicationQuestions",
   voluntaryDisclosures: "voluntaryDisclosures",
   selfIdentify: "selfIdentify",
+  takeAssessment: "takeAssessment",
   review: "review",
 } as const;
 

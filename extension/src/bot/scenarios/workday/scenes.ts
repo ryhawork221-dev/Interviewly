@@ -7,6 +7,7 @@ import { hasApplicationQuestionsPage } from "./questionsForm";
 import { hasVoluntaryDisclosuresPage } from "./voluntaryDisclosuresForm";
 import { hasSelfIdentifyPage } from "./selfIdentifyForm";
 import { hasReviewPage } from "./scenes/reviewScene";
+import { hasTakeAssessmentPage } from "./scenes/takeAssessmentScene";
 import { isWorkdayAccountCreated } from "./session";
 import { WORKDAY_SCENES } from "./scenes/constants";
 
@@ -23,6 +24,7 @@ export function detectScene(): Scene {
   const applicationQuestionsPage = hasApplicationQuestionsPage();
   const voluntaryDisclosuresPage = hasVoluntaryDisclosuresPage();
   const selfIdentifyPage = hasSelfIdentifyPage();
+  const takeAssessmentPage = hasTakeAssessmentPage();
   const reviewPage = hasReviewPage();
   const alreadyApplied = hasAlreadyAppliedPage();
   const applicationSubmitted = hasApplicationSubmittedPage();
@@ -43,6 +45,7 @@ export function detectScene(): Scene {
     applicationQuestionsPage,
     voluntaryDisclosuresPage,
     selfIdentifyPage,
+    takeAssessmentPage,
     reviewPage,
     alreadyApplied,
     applicationSubmitted,
@@ -119,6 +122,7 @@ export function detectScene(): Scene {
 function detectApplyFlowScene(): Scene | null {
   const steps: [Scene, () => boolean][] = [
     [WORKDAY_SCENES.review, hasReviewPage],
+    [WORKDAY_SCENES.takeAssessment, hasTakeAssessmentPage],
     [WORKDAY_SCENES.selfIdentify, hasSelfIdentifyPage],
     [WORKDAY_SCENES.voluntaryDisclosures, hasVoluntaryDisclosuresPage],
     [WORKDAY_SCENES.applicationQuestions, hasApplicationQuestionsPage],

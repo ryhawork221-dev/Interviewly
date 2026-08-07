@@ -9,6 +9,7 @@ import { workdaySignInScene } from "./scenes/signInScene";
 import { workdaySignInSocialScene } from "./scenes/signInSocialScene";
 import { workdayReviewScene } from "./scenes/reviewScene";
 import { workdaySelfIdentifyScene } from "./scenes/selfIdentifyScene";
+import { workdayTakeAssessmentScene } from "./scenes/takeAssessmentScene";
 import { workdayVoluntaryDisclosuresScene } from "./scenes/voluntaryDisclosuresScene";
 import { workdayApplicationQuestionsScene } from "./scenes/applicationQuestionsScene";
 import { workdayMyExperienceScene } from "./scenes/myExperienceScene";
@@ -79,6 +80,10 @@ export class WorkdayScenario extends BotScenario {
       case WORKDAY_SCENES.selfIdentify:
         console.log("[bot] workday running selfIdentify scene");
         await runScene(workdaySelfIdentifyScene);
+        break;
+      case WORKDAY_SCENES.takeAssessment:
+        console.log("[bot] workday running takeAssessment scene");
+        await runScene(workdayTakeAssessmentScene);
         break;
       case WORKDAY_SCENES.review:
         console.log("[bot] workday running review scene");
