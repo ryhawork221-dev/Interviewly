@@ -210,7 +210,8 @@ export function degreeLevelSearchTerm(degree: string): "Master" | "Bachelor" | n
 
 /**
  * Map application resume experience/education onto the first Greenhouse entries
- * (index/key 0). Employment "current role" is signaled via `current-role-0`.
+ * (index/key 0). Employment "current role" is signaled via `current-role-0`
+ * (only applied when end-date fields are required — see fillForm).
  */
 export function buildResumeFormValues(resume: BotApplicationResume): Record<string, string> {
   const values: Record<string, string> = {};

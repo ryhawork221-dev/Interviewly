@@ -75,6 +75,15 @@ function employmentEndDateSatisfied(id: string): boolean {
   return index != null && checkboxChecked(`current-role-${index}`);
 }
 
+/** True when either employment end-date control for this entry is required. */
+function employmentEndDateRequired(index: number): boolean {
+  for (const id of [`end-date-month-${index}`, `end-date-year-${index}`]) {
+    const el = document.getElementById(id);
+    if (el && isRequired(el, id)) return true;
+  }
+  return false;
+}
+
 function controlDisabled(id: string): boolean {
   const el = document.getElementById(id);
   if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
@@ -248,11 +257,12 @@ export async function fillForm(
     ...buildResumeFormValues(loadPageApplicationResume() ?? {}),
   };
 
-  // Check "Current role" before filling end dates (disables those controls).
+  // Only check "Current role" when end dates are required (satisfies / disables them).
   for (const [id, value] of Object.entries(profileValues)) {
     if (!value || !id.startsWith("current-role-")) continue;
     const index = employmentIndex(id);
-    if (index != null) checkCurrentRole(index);
+    if (index == null || !employmentEndDateRequired(index)) continue;
+    checkCurrentRole(index);
   }
 
   for (const field of fields) {
