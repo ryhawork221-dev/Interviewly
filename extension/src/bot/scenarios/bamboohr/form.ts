@@ -49,13 +49,20 @@ function dateFormatDescription(placeholder?: string): string | undefined {
 }
 
 function refToField(ref: BambooFieldRef): BotFormField {
+  const descriptionParts: string[] = [];
+  if (ref.kind === "date") {
+    const dateDesc = dateFormatDescription(ref.placeholder);
+    if (dateDesc) descriptionParts.push(dateDesc);
+  }
+  if (ref.description) descriptionParts.push(ref.description);
+
   return {
     id: ref.id,
     label: ref.label,
     type: fieldType(ref),
     required: true,
     source: fieldSource(ref),
-    description: ref.kind === "date" ? dateFormatDescription(ref.placeholder) : undefined,
+    description: descriptionParts.length > 0 ? descriptionParts.join(" ") : undefined,
   };
 }
 

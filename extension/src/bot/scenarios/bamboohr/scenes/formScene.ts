@@ -1,6 +1,7 @@
 import { assertQuestionAnswers } from "../../../answers";
 import { requestAnswers } from "../../../contentRequests";
 import { loadPageAnswers, loadPageConfig } from "../../../pageSession";
+import { sleep } from "../../../util";
 import type { BotSceneHandler } from "../../base";
 import {
   clickSubmitApplication,
@@ -11,6 +12,10 @@ import {
 import { extractForm, fillForm, validateForm } from "../form";
 
 const VALIDATE_DELAY_MS = 2000;
+/** Wait for BambooHR to mount conditional / dependent sub-fields after a fill. */
+const SUBFIELD_REVEAL_DELAY_MS = 500;
+/** Max extract→answer→fill cycles when answers reveal follow-up fields. */
+const MAX_FILL_PASSES = 5;
 
 /** BambooHR application form — extract, fill, wait for captcha, submit. */
 export class BamboohrFormScene implements BotSceneHandler {
@@ -22,24 +27,48 @@ export class BamboohrFormScene implements BotSceneHandler {
     if (!config) throw new Error("Bot config missing");
 
     let answers = { ...loadPageAnswers() };
+    const knownIds = new Set(Object.keys(answers));
 
-    const fields = await extractForm({ loadSelectOptions: true, onlyInvalid: true });
-    if (fields.length === 0) {
-      console.log("[bot] no invalid fields to fill");
-      return;
+    // Multiple passes: answering a field can reveal dependent sub-fields (Other→specify,
+    // Yes→details, cascading questions, validation-only follow-ups, etc.).
+    for (let pass = 0; pass < MAX_FILL_PASSES; pass++) {
+      const fields = await extractForm({ loadSelectOptions: true, onlyInvalid: true });
+      if (fields.length === 0) {
+        if (pass === 0) console.log("[bot] no invalid fields to fill");
+        return;
+      }
+      console.log(`[bot] invalid fields to fill (pass ${pass + 1})`, fields);
+
+      const questionFields = fields.filter(
+        (field) => field.source === "question" && answers[field.id] == null
+      );
+      if (questionFields.length > 0) {
+        if (!config.qaPath) throw new Error("Q&A path missing — form has questions to answer");
+        answers = await requestAnswers(config.applicationId, questionFields);
+        assertQuestionAnswers(questionFields, answers);
+        for (const field of questionFields) knownIds.add(field.id);
+      }
+
+      await fillForm(answers, config.profileDetail, fields);
+      await sleep(SUBFIELD_REVEAL_DELAY_MS);
+
+      const remaining = await extractForm({ loadSelectOptions: false, onlyInvalid: true });
+      const newQuestions = remaining.filter(
+        (field) => field.source === "question" && !knownIds.has(field.id) && answers[field.id] == null
+      );
+      if (newQuestions.length === 0) {
+        // No newly revealed question fields — done unless something still empty with answers.
+        const stillMissingAnswers = remaining.filter(
+          (field) => field.source === "question" && answers[field.id] == null
+        );
+        if (stillMissingAnswers.length === 0) return;
+        // Invalid fields we somehow lack answers for — continue to request them.
+        console.log("[bot] unanswered invalid fields remain", stillMissingAnswers);
+        continue;
+      }
+      console.log("[bot] newly appeared sub-fields", newQuestions);
+      for (const field of newQuestions) knownIds.add(field.id);
     }
-    console.log("[bot] invalid fields to fill", fields);
-
-    const questionFields = fields.filter(
-      (field) => field.source === "question" && answers[field.id] == null
-    );
-    if (questionFields.length > 0) {
-      if (!config.qaPath) throw new Error("Q&A path missing — form has questions to answer");
-      answers = await requestAnswers(config.applicationId, questionFields);
-      assertQuestionAnswers(questionFields, answers);
-    }
-
-    await fillForm(answers, config.profileDetail, fields);
   }
 
   async validate(): Promise<boolean> {

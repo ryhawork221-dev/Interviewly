@@ -105,6 +105,161 @@ function isHoneypotInput(input: HTMLInputElement): boolean {
   return /^nickname_/i.test(name);
 }
 
+function isVisibleField(el: Element): boolean {
+  if (el.closest('[aria-hidden="true"]')) return false;
+  const style = window.getComputedStyle(el);
+  if (style.display === "none" || style.visibility === "hidden") return false;
+  const rect = el.getBoundingClientRect();
+  return rect.width > 0 || rect.height > 0;
+}
+
+function controlWrapper(el: Element): Element | null {
+  return (
+    el.closest(
+      '[data-fabric-component="TextField InputWrapper"], [data-fabric-component="TextArea InputWrapper"], [data-fabric-component="SelectField InputWrapper"], [data-fabric-component="DatePicker"], [data-fabric-component="Flex"]'
+    ) ?? el.parentElement
+  );
+}
+
+/** BambooHR inline validation under a field ("Please fill in this field."). */
+function hasInlineFieldError(el: Element): boolean {
+  const wrapper = controlWrapper(el);
+  if (!wrapper) return false;
+  for (const msg of wrapper.querySelectorAll(
+    '[data-fabric-component="InlineMessage"], [data-fabric-component="BodyText"]'
+  )) {
+    const text = (msg.textContent ?? "").replace(/\s+/g, " ").trim();
+    if (/please fill|required|this field|must (be|provide|enter|select)/i.test(text)) return true;
+  }
+  return false;
+}
+
+/** Required via native/ARIA attrs or current validation error — not only the label asterisk. */
+function isMarkedOrInvalidRequired(el: Element): boolean {
+  if (!isVisibleField(el)) return false;
+  if (el.getAttribute("aria-required") === "true") return true;
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) {
+    if (el.required) return true;
+  }
+  if (el.getAttribute("aria-invalid") === "true") return true;
+  if (el.closest(".Mui-error, [aria-invalid='true']")) return true;
+  return hasInlineFieldError(el);
+}
+
+/**
+ * Visible follow-up control nested with a parent radio/select that already has a value.
+ * BambooHR mounts these after a choice (Other → specify, Yes → details, etc.).
+ */
+function isChoiceFollowUpControl(form: HTMLFormElement, el: Element): boolean {
+  if (!isVisibleField(el)) return false;
+
+  const container = el.closest('[data-fabric-component="Flex"]');
+  if (!container) return false;
+
+  for (const fieldset of container.querySelectorAll<HTMLFieldSetElement>(
+    "fieldset[data-fabric-component='RadioGroup']"
+  )) {
+    if (fieldset.contains(el)) continue;
+    if (radioHasValue(fieldset)) return true;
+  }
+
+  for (const select of container.querySelectorAll<HTMLSelectElement>("select")) {
+    if (select === el || el.contains(select)) continue;
+    const name = select.name;
+    if (name && selectHasValueByName(form, name)) return true;
+  }
+
+  return false;
+}
+
+/** Resolve a usable label for unlabeled / follow-up controls. */
+function resolveControlLabel(form: HTMLFormElement, el: Element): string {
+  const direct = labelForControl(form, el);
+  if (direct) return direct;
+
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+    const aria = (el.getAttribute("aria-label") ?? "").trim();
+    if (aria) return cleanLabelText(aria);
+    const placeholder = (el.getAttribute("placeholder") ?? "").trim();
+    if (placeholder) {
+      const parent = parentChoiceLabel(el);
+      return parent ? `${parent} — ${placeholder}` : placeholder;
+    }
+  }
+
+  const parent = parentChoiceLabel(el);
+  if (parent) return `${parent} — follow-up`;
+
+  if (el instanceof HTMLElement) {
+    const name = (el as HTMLInputElement).name?.trim();
+    if (name) return name;
+    const id = el.id?.trim();
+    if (id) return id;
+  }
+  return "Follow-up field";
+}
+
+function parentChoiceLabel(el: Element): string {
+  const container = el.closest('[data-fabric-component="Flex"]');
+  if (!container) return "";
+
+  for (const fieldset of container.querySelectorAll<HTMLFieldSetElement>(
+    "fieldset[data-fabric-component='RadioGroup']"
+  )) {
+    if (fieldset.contains(el)) continue;
+    const label = radioGroupLabel(fieldset);
+    if (label) return label;
+  }
+
+  const select = container.querySelector("select");
+  if (select && select !== el && !el.contains(select)) {
+    const wrapper = select.closest('[data-fabric-component="SelectField InputWrapper"]');
+    const label = cleanLabelText(wrapper?.querySelector("label")?.textContent ?? "");
+    if (label) return label;
+  }
+
+  return "";
+}
+
+const FOLLOW_UP_DESCRIPTION =
+  "This is a follow-up / dependent field that appeared after answering a previous question. Provide a specific answer for this sub-field (not N/A unless truly unknown).";
+
+/** Include unlabeled or conditionally required text/date inputs that standard required-label checks miss. */
+function shouldIncludeTextLikeInput(form: HTMLFormElement, input: HTMLInputElement): boolean {
+  if (isHoneypotInput(input)) return false;
+  if (
+    input.type === "hidden" ||
+    input.type === "file" ||
+    input.type === "radio" ||
+    input.type === "checkbox"
+  ) {
+    return false;
+  }
+  if (!isVisibleField(input)) return false;
+  if (isRequiredTextInput(form, input)) return true;
+  if (isMarkedOrInvalidRequired(input)) return true;
+  if (isChoiceFollowUpControl(form, input)) return true;
+  return false;
+}
+
+function shouldIncludeTextarea(form: HTMLFormElement, textarea: HTMLTextAreaElement): boolean {
+  if (textarea.readOnly || textarea.tabIndex === -1) return false;
+  if (!isVisibleField(textarea)) return false;
+  if (isRequiredTextarea(textarea)) return true;
+  if (isMarkedOrInvalidRequired(textarea)) return true;
+  if (isChoiceFollowUpControl(form, textarea)) return true;
+  return false;
+}
+
+function shouldIncludeSelect(form: HTMLFormElement, select: HTMLSelectElement): boolean {
+  // Native <select> is aria-hidden + zero-sized; check the visible Fabric control instead.
+  if (!isVisibleField(selectVisibleRoot(select))) return false;
+  if (isRequiredSelect(select)) return true;
+  if (select.required || selectFieldIsInvalid(select)) return true;
+  if (isChoiceFollowUpControl(form, select)) return true;
+  return false;
+}
+
 export function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
   const proto =
     el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -156,21 +311,65 @@ export async function typingText(input: HTMLInputElement, text: string): Promise
 
 function selectToggleForName(form: HTMLFormElement, name: string): HTMLButtonElement | null {
   const select = form.querySelector<HTMLSelectElement>(`select[name="${CSS.escape(name)}"]`);
-  const container = select?.closest(".fab-Select");
+  return selectToggleForSelect(select);
+}
+
+function selectToggleForSelect(select: HTMLSelectElement | null | undefined): HTMLButtonElement | null {
+  if (!select) return null;
+  const container = select.closest(".fab-Select");
   return container?.querySelector<HTMLButtonElement>("button.fab-SelectToggle") ?? null;
 }
 
+/** Bamboo hides the native <select>; visibility must use the visible toggle/wrapper. */
+function selectVisibleRoot(select: HTMLSelectElement): Element {
+  return (
+    selectToggleForSelect(select) ??
+    select.closest('[data-fabric-component="SelectField InputWrapper"]') ??
+    select.closest(".fab-Select") ??
+    select
+  );
+}
+
+/** Selected value text — never the empty placeholder ("–Select–"). */
 function selectToggleText(toggle: HTMLButtonElement): string {
+  if (toggle.querySelector(".fab-SelectToggle__placeholder")) return "";
   const content = toggle.querySelector(".fab-SelectToggle__content");
-  if (content) return (content.textContent ?? "").trim();
-  return (toggle.querySelector(".fab-SelectToggle__placeholder")?.textContent ?? "").trim();
+  return (content?.textContent ?? "").trim();
+}
+
+function isSelectPlaceholderText(text: string): boolean {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  if (!normalized) return true;
+  // Bamboo uses en-dash/em-dash/hyphen variants: –Select–, -Select-, etc.
+  return /^[\u2013\u2014\u2212\-]*\s*select\s*[\u2013\u2014\u2212\-]*$/i.test(normalized);
 }
 
 export function selectHasValueByName(form: HTMLFormElement, name: string): boolean {
-  const toggle = selectToggleForName(form, name);
+  const select = form.querySelector<HTMLSelectElement>(`select[name="${CSS.escape(name)}"]`);
+  if (!select) return false;
+
+  const toggle = selectToggleForSelect(select);
   if (!toggle) return false;
+
+  // Empty / error UI — treat as unfilled even if placeholder text is non-empty.
+  if (toggle.getAttribute("aria-invalid") === "true") return false;
+  if (toggle.querySelector(".fab-SelectToggle__placeholder")) return false;
+  if (toggle.querySelector(".fab-SelectToggle__innerFacade--errorCondition")) return false;
+  if (!(select.value ?? "").trim()) return false;
+
   const text = selectToggleText(toggle);
-  return text.length > 0 && !/^–select–$/i.test(text.replace(/\s+/g, " "));
+  if (!text || isSelectPlaceholderText(text)) return false;
+
+  return true;
+}
+
+function selectFieldIsInvalid(select: HTMLSelectElement): boolean {
+  const toggle = selectToggleForSelect(select);
+  if (toggle?.getAttribute("aria-invalid") === "true") return true;
+  const wrapper = select.closest('[data-fabric-component="SelectField InputWrapper"]');
+  if (wrapper?.querySelector(".Mui-error, [aria-invalid='true']")) return true;
+  if (wrapper && hasInlineFieldError(select)) return true;
+  return false;
 }
 
 function normalizeChoice(value: string): string {
@@ -331,16 +530,25 @@ export function extractRadioOptions(fieldset: HTMLFieldSetElement): string[] {
   return radioInputs(fieldset).map((input) => radioOptionLabel(input, fieldset)).filter(Boolean);
 }
 
-export function fillRadioGroup(fieldset: HTMLFieldSetElement, value: string): boolean {
-  if (radioHasValue(fieldset)) return true;
+function radioOptionMatches(input: HTMLInputElement, fieldset: HTMLFieldSetElement, wanted: string): boolean {
+  const label = normalizeChoice(radioOptionLabel(input, fieldset));
+  const value = normalizeChoice(input.value);
+  return (
+    label === wanted ||
+    value === wanted ||
+    label.includes(wanted) ||
+    wanted.includes(label)
+  );
+}
 
+export function fillRadioGroup(fieldset: HTMLFieldSetElement, value: string): boolean {
   const wanted = normalizeChoice(value);
   const inputs = radioInputs(fieldset);
+  const checked = inputs.find((input) => input.checked);
+  if (checked && radioOptionMatches(checked, fieldset, wanted)) return true;
+
   const match =
-    inputs.find((input) => normalizeChoice(radioOptionLabel(input, fieldset)) === wanted) ??
-    inputs.find((input) => normalizeChoice(input.value) === wanted) ??
-    inputs.find((input) => normalizeChoice(radioOptionLabel(input, fieldset)).includes(wanted)) ??
-    inputs[0];
+    inputs.find((input) => radioOptionMatches(input, fieldset, wanted)) ?? inputs[0];
 
   if (!match) return false;
   if (!match.checked) match.click();
@@ -425,6 +633,8 @@ export interface BambooFieldRef {
   name?: string;
   /** Date format from the input placeholder (e.g. "dd mon yyyy"). */
   placeholder?: string;
+  /** Extra context for ChatGPT (e.g. dependent "Other" specify fields). */
+  description?: string;
   element: Element;
 }
 
@@ -527,10 +737,18 @@ function isDatePickerInput(input: HTMLInputElement): boolean {
 
 export function extractFieldRefs(form: HTMLFormElement): BambooFieldRef[] {
   const refs: BambooFieldRef[] = [];
+  const seen = new Set<Element>();
+
+  const pushRef = (ref: BambooFieldRef): void => {
+    if (seen.has(ref.element)) return;
+    seen.add(ref.element);
+    refs.push(ref);
+  };
 
   form.querySelectorAll<HTMLInputElement>("input").forEach((input) => {
-    if (input.type === "file" && input.required) {
-      refs.push({
+    if (input.type === "file") {
+      if (!input.required && !isMarkedOrInvalidRequired(input)) return;
+      pushRef({
         id: "Resume",
         label: "Resume",
         kind: "file",
@@ -540,10 +758,10 @@ export function extractFieldRefs(form: HTMLFormElement): BambooFieldRef[] {
     }
 
     if (input.type === "checkbox") {
-      if (!isRequiredCheckbox(input)) return;
+      if (!isRequiredCheckbox(input) && !isMarkedOrInvalidRequired(input)) return;
       const label = checkboxLabel(input);
       const id = input.name || input.id || label;
-      refs.push({
+      pushRef({
         id,
         label,
         kind: "checkbox",
@@ -554,72 +772,104 @@ export function extractFieldRefs(form: HTMLFormElement): BambooFieldRef[] {
     }
 
     if (isDatePickerInput(input)) {
-      const label = labelForControl(form, input);
-      if (!label) return;
-      const wrapper = input.closest('[data-fabric-component="TextField InputWrapper"]');
-      if (!isRequiredLabel(wrapper?.querySelector("label") ?? null)) return;
+      if (!shouldIncludeTextLikeInput(form, input) && !isRequiredDateInput(form, input)) return;
+      const label = resolveControlLabel(form, input);
       const placeholder = (input.placeholder ?? "").trim();
-      refs.push({
-        id: label,
+      const followUp =
+        !isRequiredDateInput(form, input) &&
+        (isMarkedOrInvalidRequired(input) || isChoiceFollowUpControl(form, input));
+      pushRef({
+        id: input.name || input.id || label,
         label,
         kind: "date",
         name: input.name || input.id,
         placeholder: placeholder || undefined,
+        description: followUp ? FOLLOW_UP_DESCRIPTION : undefined,
         element: input,
       });
       return;
     }
 
-    if (!isRequiredTextInput(form, input)) return;
-    const label = labelForControl(form, input);
-    refs.push({
-      id: label,
+    if (!shouldIncludeTextLikeInput(form, input)) return;
+    const label = resolveControlLabel(form, input);
+    const followUp =
+      !isRequiredTextInput(form, input) &&
+      (isMarkedOrInvalidRequired(input) || isChoiceFollowUpControl(form, input));
+    pushRef({
+      id: input.name || label,
       label,
       kind: "text",
-      name: input.name,
+      name: input.name || undefined,
+      description: followUp ? FOLLOW_UP_DESCRIPTION : undefined,
       element: input,
     });
   });
 
   form.querySelectorAll<HTMLTextAreaElement>("textarea").forEach((textarea) => {
-    if (!isRequiredTextarea(textarea)) return;
-    const label = labelForControl(form, textarea);
-    refs.push({
-      id: label,
+    if (!shouldIncludeTextarea(form, textarea)) return;
+    const label = resolveControlLabel(form, textarea);
+    const followUp =
+      !isRequiredTextarea(textarea) &&
+      (isMarkedOrInvalidRequired(textarea) || isChoiceFollowUpControl(form, textarea));
+    pushRef({
+      id: textarea.name || label,
       label,
       kind: "textarea",
-      name: textarea.name,
+      name: textarea.name || undefined,
+      description: followUp ? FOLLOW_UP_DESCRIPTION : undefined,
       element: textarea,
     });
   });
 
   form.querySelectorAll<HTMLSelectElement>("select").forEach((select) => {
-    if (!isRequiredSelect(select)) return;
+    if (!shouldIncludeSelect(form, select)) return;
     const wrapper = select.closest('[data-fabric-component="SelectField InputWrapper"]');
-    const label = cleanLabelText(wrapper?.querySelector("label")?.textContent ?? "");
+    const label =
+      cleanLabelText(wrapper?.querySelector("label")?.textContent ?? "") ||
+      resolveControlLabel(form, select);
     if (!label) return;
-    refs.push({
-      id: label,
+    const followUp =
+      !isRequiredSelect(select) &&
+      (selectFieldIsInvalid(select) || isChoiceFollowUpControl(form, select));
+    pushRef({
+      id: select.name || label,
       label,
       kind: "select",
       name: select.name,
+      description: followUp ? FOLLOW_UP_DESCRIPTION : undefined,
       element: select,
     });
   });
 
-  form.querySelectorAll<HTMLFieldSetElement>("fieldset[data-fabric-component='RadioGroup']").forEach((fieldset) => {
-    if (fieldset.getAttribute("aria-required") !== "true") return;
-    const label = radioGroupLabel(fieldset);
-    if (!label) return;
-    refs.push({
-      id: label,
-      label,
-      kind: "radio",
-      element: fieldset,
-    });
-  });
+  form.querySelectorAll<HTMLFieldSetElement>("fieldset[data-fabric-component='RadioGroup']").forEach(
+    (fieldset) => {
+      if (!isVisibleField(fieldset)) return;
+      const required =
+        fieldset.getAttribute("aria-required") === "true" ||
+        isMarkedOrInvalidRequired(fieldset) ||
+        isChoiceFollowUpControl(form, fieldset);
+      if (!required) return;
+      const label = radioGroupLabel(fieldset) || resolveControlLabel(form, fieldset);
+      if (!label) return;
+      const followUp = fieldset.getAttribute("aria-required") !== "true";
+      pushRef({
+        id: label,
+        label,
+        kind: "radio",
+        description: followUp ? FOLLOW_UP_DESCRIPTION : undefined,
+        element: fieldset,
+      });
+    }
+  );
 
   return refs;
+}
+
+function isRequiredDateInput(form: HTMLFormElement, input: HTMLInputElement): boolean {
+  const label = labelForControl(form, input);
+  if (!label) return false;
+  const wrapper = input.closest('[data-fabric-component="TextField InputWrapper"]');
+  return isRequiredLabel(wrapper?.querySelector("label") ?? null);
 }
 
 export function fieldSource(ref: BambooFieldRef): "profile" | "question" {
