@@ -75,13 +75,29 @@ export function labelEl(row: Element): HTMLLabelElement | null {
   return row.querySelector<HTMLLabelElement>(".ashby-application-form-question-title");
 }
 
-export function normalizedLabel(row: Element): string {
-  const label = labelEl(row);
-  return (label?.textContent ?? "")
+function normalizeFieldText(text: string): string {
+  return text
     .replace(/\*/g, "")
     .replace(/\u00a0/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/**
+ * Question title text. Ashby consent checkboxes often leave the title empty and
+ * put the full consent copy on the option label — fall back to that.
+ */
+export function normalizedLabel(row: Element): string {
+  const fromTitle = normalizeFieldText(labelEl(row)?.textContent ?? "");
+  if (fromTitle) return fromTitle;
+
+  const checkboxOptions = extractCheckboxOptions(row);
+  if (checkboxOptions.length === 1) return checkboxOptions[0];
+
+  const radioOptions = extractRadioOptions(row);
+  if (radioOptions.length === 1) return radioOptions[0];
+
+  return "";
 }
 
 export function normalizedDescription(row: Element): string {
@@ -366,19 +382,72 @@ export function extractCheckboxOptions(row: Element): string[] {
     .filter(Boolean);
 }
 
+/**
+ * Single acknowledgment / consent checkbox that should be checked without Q&A.
+ * Ashby often renders these with an empty question title and the consent text
+ * only on the option label (e.g. "By checking this box, you consent…").
+ */
+export function isAutoCheckCheckbox(row: Element): boolean {
+  if (controlType(row) !== "checkbox") return false;
+  if (isMultiCheckboxRow(row)) return false;
+  const options = extractCheckboxOptions(row);
+  if (options.length !== 1) return false;
+
+  const title = normalizeFieldText(labelEl(row)?.textContent ?? "");
+  if (!title) return true;
+
+  const text = `${title} ${options[0]}`.toLowerCase();
+  return /consent|agree|acknowledge|by checking|terms (of|and)|privacy|policy|authorize|permission/.test(
+    text
+  );
+}
+
 /** Multiple checkboxes where several options may be selected. */
 export function isMultiCheckboxRow(row: Element): boolean {
   const count = row.querySelectorAll('input[type="checkbox"]').length;
   if (count <= 1) return false;
-  const label = normalizedLabel(row).toLowerCase();
+  // Use the question title only — avoiding option-label fallback which can be long.
+  const label = normalizeFieldText(labelEl(row)?.textContent ?? "").toLowerCase();
   if (/check only one|select only one|choose only one/i.test(label)) return false;
   return true;
 }
 
 export function checkboxHasValue(row: Element): boolean {
   return Array.from(row.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')).some(
-    (input) => input.checked
+    (input) => checkboxInputIsChecked(input)
   );
+}
+
+function checkboxInputIsChecked(input: HTMLInputElement): boolean {
+  if (input.checked) return true;
+  const container = input.closest<HTMLElement>("[data-disabled], [data-state], [aria-checked]");
+  if (!container) return false;
+  return (
+    container.getAttribute("aria-checked") === "true" ||
+    container.getAttribute("data-state") === "checked" ||
+    container.getAttribute("data-checked") === "true"
+  );
+}
+
+function clickCheckboxInput(input: HTMLInputElement, row: Element): void {
+  if (checkboxInputIsChecked(input)) return;
+
+  const label = input.id
+    ? row.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(input.id)}"]`)
+    : null;
+  if (label) {
+    label.click();
+    if (checkboxInputIsChecked(input)) return;
+  }
+
+  // Ashby custom checkbox: the clickable surface is the wrapper around the input.
+  const container = input.closest<HTMLElement>("[data-disabled]");
+  if (container) {
+    container.click();
+    if (checkboxInputIsChecked(input)) return;
+  }
+
+  input.click();
 }
 
 function normalizeChoice(value: string): string {
@@ -400,13 +469,8 @@ export function fillCheckbox(row: Element, value: string): boolean {
     inputs[0];
 
   if (!match) return false;
-  if (!match.checked) {
-    const label = match.id
-      ? row.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(match.id)}"]`)
-      : null;
-    (label ?? match).click();
-  }
-  return match.checked;
+  if (!checkboxInputIsChecked(match)) clickCheckboxInput(match, row);
+  return checkboxInputIsChecked(match);
 }
 
 export function fillCheckboxGroup(row: Element, value: string | string[]): boolean {
@@ -424,19 +488,14 @@ export function fillCheckboxGroup(row: Element, value: string | string[]): boole
         const label = normalizeChoice(optionLabelForInput(input, row));
         return label.includes(choice) || choice.includes(label);
       });
-    if (match && !match.checked) {
-      const label = match.id
-        ? row.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(match.id)}"]`)
-        : null;
-      (label ?? match).click();
-    }
+    if (match && !checkboxInputIsChecked(match)) clickCheckboxInput(match, row);
   }
 
   return wanted.every((choice) => {
     const match = inputs.find(
       (input) => normalizeChoice(optionLabelForInput(input, row)) === choice
     );
-    return match?.checked ?? false;
+    return match ? checkboxInputIsChecked(match) : false;
   });
 }
 

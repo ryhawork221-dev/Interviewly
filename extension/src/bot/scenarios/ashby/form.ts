@@ -25,6 +25,7 @@ import {
   fillYesNo,
   getFormRoot,
   htmlTextInputType,
+  isAutoCheckCheckbox,
   isMultiCheckboxRow,
   isRequiredRow,
   normalizedDescription,
@@ -81,7 +82,8 @@ function textInputFieldType(row: Element): BotFormField["type"] {
 }
 
 function fieldSource(row: Element): BotFormField["source"] {
-  return isProfileFieldPath(fieldPath(row)) ? "profile" : "question";
+  if (isProfileFieldPath(fieldPath(row)) || isAutoCheckCheckbox(row)) return "profile";
+  return "question";
 }
 
 /** Stable id: prefer data-field-path (system key / question uuid), else label. */
@@ -277,6 +279,18 @@ export async function fillProfileFields(root: Element, profile: BotProfileDetail
   for (const row of fieldRows(root)) {
     const label = normalizedLabel(row);
     const path = fieldPath(row);
+
+    // Consent / acknowledgment checkboxes — check without Q&A.
+    if (isAutoCheckCheckbox(row)) {
+      if (!rowIsFilled(row)) {
+        const option = extractCheckboxOptions(row)[0] ?? "Yes";
+        if (fillCheckbox(row, option)) {
+          await sleep(FIELD_FILL_DELAY_MS);
+        }
+      }
+      continue;
+    }
+
     if (!isProfileFieldPath(path)) continue;
 
     const type = controlType(row);
