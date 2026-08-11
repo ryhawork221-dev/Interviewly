@@ -53,21 +53,28 @@ export class BamboohrFormScene implements BotSceneHandler {
       await sleep(SUBFIELD_REVEAL_DELAY_MS);
 
       const remaining = await extractForm({ loadSelectOptions: false, onlyInvalid: true });
+      if (remaining.length === 0) return;
+
       const newQuestions = remaining.filter(
         (field) => field.source === "question" && !knownIds.has(field.id) && answers[field.id] == null
       );
-      if (newQuestions.length === 0) {
-        // No newly revealed question fields — done unless something still empty with answers.
-        const stillMissingAnswers = remaining.filter(
-          (field) => field.source === "question" && answers[field.id] == null
-        );
-        if (stillMissingAnswers.length === 0) return;
+      if (newQuestions.length > 0) {
+        console.log("[bot] newly appeared sub-fields", newQuestions);
+        for (const field of newQuestions) knownIds.add(field.id);
+        continue;
+      }
+
+      const stillMissingAnswers = remaining.filter(
+        (field) => field.source === "question" && answers[field.id] == null
+      );
+      if (stillMissingAnswers.length > 0) {
         // Invalid fields we somehow lack answers for — continue to request them.
         console.log("[bot] unanswered invalid fields remain", stillMissingAnswers);
         continue;
       }
-      console.log("[bot] newly appeared sub-fields", newQuestions);
-      for (const field of newQuestions) knownIds.add(field.id);
+
+      // Remaining invalid fields already have answers — retry fill on the next pass.
+      console.log("[bot] retrying fill for still-invalid fields with answers", remaining);
     }
   }
 

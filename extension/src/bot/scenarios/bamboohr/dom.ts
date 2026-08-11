@@ -149,6 +149,10 @@ function isMarkedOrInvalidRequired(el: Element): boolean {
 /**
  * Visible follow-up control nested with a parent radio/select that already has a value.
  * BambooHR mounts these after a choice (Other → specify, Yes → details, etc.).
+ *
+ * Only treat the nearest Flex as a follow-up group when it has a single choice control —
+ * large section Flex wrappers contain many answered radios and must not pull in every
+ * optional sibling text field (Address, previous-employer Title, …).
  */
 function isChoiceFollowUpControl(form: HTMLFormElement, el: Element): boolean {
   if (!isVisibleField(el)) return false;
@@ -156,20 +160,19 @@ function isChoiceFollowUpControl(form: HTMLFormElement, el: Element): boolean {
   const container = el.closest('[data-fabric-component="Flex"]');
   if (!container) return false;
 
-  for (const fieldset of container.querySelectorAll<HTMLFieldSetElement>(
-    "fieldset[data-fabric-component='RadioGroup']"
-  )) {
-    if (fieldset.contains(el)) continue;
-    if (radioHasValue(fieldset)) return true;
-  }
+  const radioGroups = Array.from(
+    container.querySelectorAll<HTMLFieldSetElement>("fieldset[data-fabric-component='RadioGroup']")
+  ).filter((fieldset) => !fieldset.contains(el));
+  const selects = Array.from(container.querySelectorAll<HTMLSelectElement>("select")).filter(
+    (select) => select !== el && !el.contains(select)
+  );
 
-  for (const select of container.querySelectorAll<HTMLSelectElement>("select")) {
-    if (select === el || el.contains(select)) continue;
-    const name = select.name;
-    if (name && selectHasValueByName(form, name)) return true;
-  }
+  if (radioGroups.length + selects.length !== 1) return false;
 
-  return false;
+  if (radioGroups.length === 1) return radioHasValue(radioGroups[0]!);
+
+  const select = selects[0]!;
+  return Boolean(select.name && selectHasValueByName(form, select.name));
 }
 
 /** Resolve a usable label for unlabeled / follow-up controls. */
@@ -563,23 +566,172 @@ function textControlHasValue(el: HTMLInputElement | HTMLTextAreaElement): boolea
   return (el.value ?? "").trim().length > 0;
 }
 
+/** Label for a BambooHR FileUpload block (sibling BodyText: "Resume*", "Cover Letter"). */
+function fileUploadSectionLabel(el: Element): string {
+  const flex = el.closest('[data-fabric-component="Flex"]') ?? el.parentElement;
+  if (!flex) return "";
+  for (const node of flex.querySelectorAll('[data-fabric-component="BodyText"]')) {
+    if (el.contains(node)) continue;
+    const text = cleanLabelText(node.textContent ?? "");
+    if (text) return text;
+  }
+  return cleanLabelText(flex.querySelector('[data-fabric-component="BodyText"]')?.textContent ?? "");
+}
+
+function isCoverLetterUploadLabel(label: string): boolean {
+  return /\bcover\s*letter\b/i.test(label);
+}
+
+function isResumeUploadLabel(label: string): boolean {
+  return /\bresume\b|\bcv\b/i.test(label);
+}
+
+/** Stable field id for required BambooHR cover letter (ChatGPT → PDF blob). */
+export const BAMBOO_COVER_LETTER_FIELD = "coverLetter";
+
+function fileUploadRequiredByLabel(el: Element): boolean {
+  return /\*/.test(fileUploadSectionLabel(el));
+}
+
+/** Cover Letter FileUpload root. */
+function coverLetterFileUploadRoot(form: HTMLFormElement): Element | null {
+  for (const upload of form.querySelectorAll('[data-fabric-component="FileUpload"]')) {
+    if (isCoverLetterUploadLabel(fileUploadSectionLabel(upload))) return upload;
+  }
+
+  const hidden = form.querySelector('input[name="coverLetterFileId"]');
+  return (
+    hidden?.closest('[data-fabric-component="Flex"]')?.querySelector('[data-fabric-component="FileUpload"]') ??
+    null
+  );
+}
+
+/** True when Cover Letter is marked required (asterisk / native required / invalid). */
+export function isCoverLetterRequired(form: HTMLFormElement): boolean {
+  const upload = coverLetterFileUploadRoot(form);
+  if (!upload) return false;
+  if (fileUploadRequiredByLabel(upload)) return true;
+  const input = upload.querySelector<HTMLInputElement>('input[type="file"]');
+  if (input && (input.required || isMarkedOrInvalidRequired(input))) return true;
+  return false;
+}
+
+function coverLetterFileInput(form: HTMLFormElement): HTMLInputElement | null {
+  const upload = coverLetterFileUploadRoot(form);
+  if (upload) {
+    const input = upload.querySelector<HTMLInputElement>('input[type="file"]');
+    if (input) return input;
+  }
+
+  const hidden = form.querySelector('input[name="coverLetterFileId"]');
+  const fromFlex = hidden
+    ?.closest('[data-fabric-component="Flex"]')
+    ?.querySelector<HTMLInputElement>('input[type="file"]');
+  if (fromFlex) return fromFlex;
+
+  for (const input of form.querySelectorAll<HTMLInputElement>('input[type="file"]')) {
+    if (isCoverLetterUploadLabel(fileUploadSectionLabel(input))) return input;
+  }
+  return null;
+}
+
+export function coverLetterUploaded(form: HTMLFormElement): boolean {
+  const hidden = form.querySelector<HTMLInputElement>('input[name="coverLetterFileId"]');
+  if ((hidden?.value ?? "").trim().length > 0) return true;
+
+  const upload = coverLetterFileUploadRoot(form);
+  if (!upload) return false;
+
+  const fileInput = upload.querySelector<HTMLInputElement>('input[type="file"]');
+  if (fileInput instanceof HTMLInputElement && (fileInput.files?.length ?? 0) > 0) return true;
+
+  return fileUploadShowsFilename(upload);
+}
+
+export function attachCoverLetterFile(dataBase64: string, filename: string): boolean {
+  const form = getForm();
+  if (!form) return false;
+  if (coverLetterUploaded(form)) return true;
+
+  const input = coverLetterFileInput(form);
+  if (!(input instanceof HTMLInputElement)) return false;
+
+  try {
+    const bytes = Uint8Array.from(atob(dataBase64), (c) => c.charCodeAt(0));
+    const file = new File([bytes], filename || "cover letter.pdf", { type: "application/pdf" });
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    input.files = dt.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Resume FileUpload root (never Cover Letter — it often appears first in the DOM). */
+function resumeFileUploadRoot(form: HTMLFormElement): Element | null {
+  for (const upload of form.querySelectorAll('[data-fabric-component="FileUpload"]')) {
+    const label = fileUploadSectionLabel(upload);
+    if (isCoverLetterUploadLabel(label)) continue;
+    if (isResumeUploadLabel(label)) return upload;
+  }
+
+  const hidden = form.querySelector('input[name="resumeFileId"]');
+  return (
+    hidden?.closest('[data-fabric-component="Flex"]')?.querySelector('[data-fabric-component="FileUpload"]') ??
+    null
+  );
+}
+
+function resumeFileInput(form: HTMLFormElement): HTMLInputElement | null {
+  const upload = resumeFileUploadRoot(form);
+  if (upload) {
+    const input = upload.querySelector<HTMLInputElement>('input[type="file"]');
+    if (input) return input;
+  }
+
+  const hidden = form.querySelector('input[name="resumeFileId"]');
+  const fromResumeFlex = hidden
+    ?.closest('[data-fabric-component="Flex"]')
+    ?.querySelector<HTMLInputElement>('input[type="file"]');
+  if (fromResumeFlex) return fromResumeFlex;
+
+  // Last resort: first file input that is not under Cover Letter.
+  for (const input of form.querySelectorAll<HTMLInputElement>('input[type="file"]')) {
+    const label = fileUploadSectionLabel(input);
+    if (isCoverLetterUploadLabel(label)) continue;
+    if (isResumeUploadLabel(label) || !label) return input;
+  }
+  return null;
+}
+
+function fileUploadShowsFilename(upload: Element): boolean {
+  const name = upload.querySelector('[data-fabric-component="FileUploadList"] [class*="-name"]');
+  if ((name?.textContent ?? "").trim().length > 0) return true;
+  const statusText = upload.querySelector('[data-fabric-component="BodyText"]')?.textContent ?? "";
+  return statusText.trim().length > 0 && !/no file selected/i.test(statusText);
+}
+
 export function resumeUploaded(form: HTMLFormElement): boolean {
   const hidden = form.querySelector<HTMLInputElement>('input[name="resumeFileId"]');
   if ((hidden?.value ?? "").trim().length > 0) return true;
 
-  const fileInput = form.querySelector<HTMLInputElement>('input[type="file"][aria-label="file-input"]');
+  const upload = resumeFileUploadRoot(form);
+  if (!upload) return false;
+
+  const fileInput = upload.querySelector<HTMLInputElement>('input[type="file"]');
   if (fileInput instanceof HTMLInputElement && (fileInput.files?.length ?? 0) > 0) return true;
 
-  const uploadRoot = form.querySelector('[data-fabric-component="FileUpload"]');
-  const statusText = uploadRoot?.querySelector('[data-fabric-component="BodyText"]')?.textContent ?? "";
-  return statusText.trim().length > 0 && !/no file selected/i.test(statusText);
+  return fileUploadShowsFilename(upload);
 }
 
 export function attachResumeFile(dataBase64: string, filename: string): boolean {
   const form = getForm();
   if (!form) return false;
 
-  const input = form.querySelector<HTMLInputElement>('input[type="file"][aria-label="file-input"]');
+  const input = resumeFileInput(form);
   if (!(input instanceof HTMLInputElement)) return false;
 
   try {
@@ -716,6 +868,12 @@ function fieldIsFilled(ref: BambooFieldRef, form: HTMLFormElement): boolean {
     case "checkbox":
       return (ref.element as HTMLInputElement).checked;
     case "file":
+      if (
+        ref.id === BAMBOO_COVER_LETTER_FIELD ||
+        isCoverLetterUploadLabel(ref.label)
+      ) {
+        return coverLetterUploaded(form);
+      }
       return resumeUploaded(form);
     default:
       return false;
@@ -747,10 +905,25 @@ export function extractFieldRefs(form: HTMLFormElement): BambooFieldRef[] {
 
   form.querySelectorAll<HTMLInputElement>("input").forEach((input) => {
     if (input.type === "file") {
-      if (!input.required && !isMarkedOrInvalidRequired(input)) return;
+      const label = fileUploadSectionLabel(input) || "Resume";
+      const requiredByLabel = fileUploadRequiredByLabel(input);
+
+      if (isCoverLetterUploadLabel(label)) {
+        if (!input.required && !isMarkedOrInvalidRequired(input) && !requiredByLabel) return;
+        pushRef({
+          id: BAMBOO_COVER_LETTER_FIELD,
+          label: "Cover Letter",
+          kind: "file",
+          element: input,
+        });
+        return;
+      }
+
+      if (!isResumeUploadLabel(label) && label !== "Resume") return;
+      if (!input.required && !isMarkedOrInvalidRequired(input) && !requiredByLabel) return;
       pushRef({
         id: "Resume",
-        label: "Resume",
+        label: cleanLabelText(label.replace(/\*+\s*$/, "")) || "Resume",
         kind: "file",
         element: input,
       });
@@ -873,7 +1046,12 @@ function isRequiredDateInput(form: HTMLFormElement, input: HTMLInputElement): bo
 }
 
 export function fieldSource(ref: BambooFieldRef): "profile" | "question" {
-  if (ref.kind === "file") return "profile";
+  if (ref.kind === "file") {
+    if (ref.id === BAMBOO_COVER_LETTER_FIELD || isCoverLetterUploadLabel(ref.label)) {
+      return "question";
+    }
+    return "profile";
+  }
   // Required BambooHR checkboxes are acknowledgments (consent / certify) — auto-check.
   if (ref.kind === "checkbox") return "profile";
   if (ref.name && isProfileFieldName(ref.name)) return "profile";
