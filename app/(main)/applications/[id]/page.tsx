@@ -53,7 +53,7 @@ export default function ApplicationDetailPage() {
   const startNewInterview = async () => {
     try {
       const data = await createInterview(id);
-      if (data?.slug) router.push(`/interviews/${data.slug}`);
+      if (data?.slug) router.push("/interviews?schedule=1");
     } catch {
       // ignore
     }

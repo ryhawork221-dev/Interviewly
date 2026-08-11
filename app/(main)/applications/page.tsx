@@ -429,7 +429,7 @@ function ApplicationsPageContent() {
         error: "Failed to create interview",
       });
       if (data?.slug) {
-        router.push(`/interviews/${data.slug}`);
+        router.push("/interviews?schedule=1");
         refetch();
       }
     } catch {

@@ -1,7 +1,7 @@
 "use client";
 
 import { addMonths, startOfDay, subMonths } from "date-fns";
-import { CalendarClock, Loader2Icon, Settings } from "lucide-react";
+import { CalendarClock, CalendarPlus, Loader2Icon, Settings } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
@@ -10,10 +10,15 @@ import {
   weekColumnDays,
 } from "@/components/InterviewCalendarTimeline";
 import { InterviewAvailabilityPanel } from "@/components/InterviewAvailabilityPanel";
+import {
+  InterviewSchedulePanel,
+  type SchedulePanelRow,
+} from "@/components/InterviewSchedulePanel";
 import { InterviewCalendarSettingsDialog } from "@/components/InterviewCalendarSettingsDialog";
 import { InterviewMonthGrid, monthGridDateRange } from "@/components/InterviewMonthGrid";
 import type { ApplicationInterviewListRow } from "@/components/applicationDetailTypes";
 import { VideoInterviewRecordingReminderDialog } from "@/components/VideoInterviewRecordingReminderDialog";
+import { BubbleReactions } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import { Calendar, CalendarDayButton } from "@/components/ui/calendar";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -331,17 +336,82 @@ function InterviewsPageContent() {
     () => new Set(loadInterviewCalendarSettings().visibleStatuses)
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [availabilityOpen, setAvailabilityOpen] = useState(false);
+  const [sidePanel, setSidePanelState] = useState<"availability" | "schedule" | null>(
+    () => (searchParams.get("schedule") === "1" ? "schedule" : null)
+  );
   const [availabilityDays, setAvailabilityDays] = useState<AvailabilityDay[]>([]);
+  const [scheduleRows, setScheduleRows] = useState<SchedulePanelRow[]>([]);
+  const [scheduleLoading, setScheduleLoading] = useState(false);
+  const availabilityOpen = sidePanel === "availability";
+  const scheduleOpen = sidePanel === "schedule";
+  const sidePanelOpen = sidePanel != null;
 
   const handleAvailabilityDaysChange = useCallback((days: AvailabilityDay[]) => {
     setAvailabilityDays(days);
   }, []);
 
-  const closeAvailability = useCallback(() => {
-    setAvailabilityOpen(false);
-    setAvailabilityDays([]);
-  }, []);
+  const buildCalendarParams = useCallback(
+    (opts: {
+      viewport: CalendarPanelView;
+      from: string;
+      to: string;
+      schedule?: boolean;
+    }) => {
+      const next = new URLSearchParams();
+      next.set("viewport", opts.viewport);
+      next.set("from", opts.from);
+      next.set("to", opts.to);
+      if (opts.schedule) next.set("schedule", "1");
+      return next;
+    },
+    []
+  );
+
+  const syncScheduleUrl = useCallback(
+    (open: boolean) => {
+      if (!urlReady) return;
+      const hasSchedule = searchParams.get("schedule") === "1";
+      if (hasSchedule === open) return;
+      const next = buildCalendarParams({
+        viewport: calendarView,
+        from: fetchRange.dateFrom,
+        to: fetchRange.dateTo,
+        schedule: open,
+      });
+      router.replace(`/interviews?${next.toString()}`, { scroll: false });
+    },
+    [
+      urlReady,
+      searchParams,
+      buildCalendarParams,
+      calendarView,
+      fetchRange.dateFrom,
+      fetchRange.dateTo,
+      router,
+    ]
+  );
+
+  const setSidePanel = useCallback(
+    (panel: "availability" | "schedule" | null) => {
+      setSidePanelState(panel);
+      if (panel !== "availability") setAvailabilityDays([]);
+      syncScheduleUrl(panel === "schedule");
+    },
+    [syncScheduleUrl]
+  );
+
+  const closeSidePanel = useCallback(() => {
+    setSidePanel(null);
+  }, [setSidePanel]);
+
+  // Applications / deep-link: open schedule tab when URL has schedule=1.
+  useEffect(() => {
+    if (searchParams.get("schedule") === "1") {
+      setSidePanelState("schedule");
+      setAvailabilityDays([]);
+    }
+  }, [searchParams]);
+
   const [videoReminder, setVideoReminder] = useState<{
     row: TimelineInterviewRow;
     proceed: () => void;
@@ -353,32 +423,37 @@ function InterviewsPageContent() {
     const viewport = loadInterviewCalendarSettings().defaultViewport;
     const today = todayDayKey();
     const r = rangeForViewportAndDay(viewport, dayKeyToReferenceDate(today));
-    const params = new URLSearchParams();
-    params.set("viewport", viewport);
-    params.set("from", r.from);
-    params.set("to", r.to);
+    const params = buildCalendarParams({
+      viewport,
+      from: r.from,
+      to: r.to,
+      schedule: searchParams.get("schedule") === "1",
+    });
     router.replace(`/interviews?${params.toString()}`, { scroll: false });
-  }, [urlReady, router]);
+  }, [urlReady, router, buildCalendarParams, searchParams]);
 
   const navigateCalendar = useCallback(
     (viewport: CalendarPanelView, day: Date) => {
       const r = rangeForViewportAndDay(viewport, day);
       setSelectedDay(day);
-      const next = new URLSearchParams();
-      next.set("viewport", viewport);
-      next.set("from", r.from);
-      next.set("to", r.to);
+      const next = buildCalendarParams({
+        viewport,
+        from: r.from,
+        to: r.to,
+        schedule: scheduleOpen,
+      });
       const qs = next.toString();
       if (
         searchParams.get("viewport") === viewport &&
         searchParams.get("from") === r.from &&
-        searchParams.get("to") === r.to
+        searchParams.get("to") === r.to &&
+        (searchParams.get("schedule") === "1") === scheduleOpen
       ) {
         return;
       }
       router.replace(`/interviews?${qs}`, { scroll: false });
     },
-    [router, searchParams]
+    [router, searchParams, buildCalendarParams, scheduleOpen]
   );
 
   // Back/forward / URL range change: keep selectedDay inside the visible range.
@@ -472,6 +547,27 @@ function InterviewsPageContent() {
       dateTo: queryRange.dateTo,
     });
   }, [loadInterviews, queryRange.dateFrom, queryRange.dateTo, urlReady]);
+
+  const loadScheduleRows = useCallback((opts?: { silent?: boolean }) => {
+    if (!opts?.silent) setScheduleLoading(true);
+    return loadInterviewsApi({ scheduleOnly: true, pageSize: 100, page: 1 })
+      .then((data) => {
+        setScheduleRows((data.interviews ?? []) as unknown as SchedulePanelRow[]);
+      })
+      .catch(() => setScheduleRows([]))
+      .finally(() => {
+        if (!opts?.silent) setScheduleLoading(false);
+      });
+  }, []);
+
+  useEffect(() => {
+    void loadScheduleRows();
+  }, [loadScheduleRows]);
+
+  useEffect(() => {
+    if (!scheduleOpen) return;
+    void loadScheduleRows({ silent: true });
+  }, [scheduleOpen, loadScheduleRows]);
 
   useEffect(() => {
     loadProfileOptions()
@@ -715,6 +811,21 @@ function InterviewsPageContent() {
     router.push(`/interviews/${interviewDetailSlug(row.associatedApplication, row._id)}`);
   }, [router]);
 
+  const openScheduleInterview = useCallback(
+    (row: SchedulePanelRow) => {
+      router.push(`/interviews/${interviewDetailSlug(row.associatedApplication, row._id)}`);
+    },
+    [router]
+  );
+
+  const toggleAvailability = useCallback(() => {
+    setSidePanel(sidePanel === "availability" ? null : "availability");
+  }, [sidePanel, setSidePanel]);
+
+  const toggleSchedule = useCallback(() => {
+    setSidePanel(sidePanel === "schedule" ? null : "schedule");
+  }, [sidePanel, setSidePanel]);
+
   const handleBeforeOpenSheet = useCallback(
     (row: TimelineInterviewRow, open: () => void) => {
       if (
@@ -905,14 +1016,31 @@ function InterviewsPageContent() {
                   aria-label="Extract availability"
                   title="Extract availability"
                   aria-pressed={availabilityOpen}
-                  onClick={() =>
-                    setAvailabilityOpen((open) => {
-                      if (open) setAvailabilityDays([]);
-                      return !open;
-                    })
-                  }
+                  onClick={toggleAvailability}
                 >
                   <CalendarClock className="size-4" />
+                </Button>
+                <Button
+                  type="button"
+                  variant={scheduleOpen ? "secondary" : "ghost"}
+                  size="icon-sm"
+                  className="relative"
+                  aria-label="Scheduling queue"
+                  title="Scheduling queue"
+                  aria-pressed={scheduleOpen}
+                  onClick={toggleSchedule}
+                >
+                  <CalendarPlus className="size-4" />
+                  {scheduleRows.length > 0 ? (
+                    <BubbleReactions
+                      side="top"
+                      align="end"
+                      className="pointer-events-none right-0 left-auto h-4 min-w-4 translate-x-1/4 -translate-y-1/4 justify-center bg-destructive px-1 text-[10px] font-bold text-highlight-foreground ring ring-background"
+                      aria-label={`${scheduleRows.length} interviews to schedule`}
+                    >
+                      {scheduleRows.length > 99 ? "99+" : scheduleRows.length}
+                    </BubbleReactions>
+                  ) : null}
                 </Button>
               </div>
               <Button
@@ -946,7 +1074,7 @@ function InterviewsPageContent() {
           <div
             className={cn(
               "relative flex min-h-0 min-w-0 overflow-hidden",
-              availabilityOpen && "gap-3"
+              sidePanelOpen && "gap-3"
             )}
           >
             <div
@@ -1033,13 +1161,40 @@ function InterviewsPageContent() {
                 />
               ) : null}
             </div>
-            {availabilityOpen ? (
-              <InterviewAvailabilityPanel
-                dayKeys={availabilityDayKeys}
-                interviews={interviews}
-                onClose={closeAvailability}
-                onDaysChange={handleAvailabilityDaysChange}
-              />
+            {sidePanelOpen ? (
+              <div className="relative h-full w-80 shrink-0">
+                <div
+                  className={cn(
+                    "absolute inset-0 flex min-h-0 flex-col",
+                    sidePanel !== "availability" && "hidden"
+                  )}
+                >
+                  <InterviewAvailabilityPanel
+                    dayKeys={availabilityDayKeys}
+                    interviews={interviews}
+                    onClose={closeSidePanel}
+                    onDaysChange={
+                      sidePanel === "availability"
+                        ? handleAvailabilityDaysChange
+                        : undefined
+                    }
+                  />
+                </div>
+                <div
+                  className={cn(
+                    "absolute inset-0 flex min-h-0 flex-col",
+                    sidePanel !== "schedule" && "hidden"
+                  )}
+                >
+                  <InterviewSchedulePanel
+                    rows={scheduleRows}
+                    loading={scheduleLoading}
+                    profileMap={profileMap}
+                    onClose={closeSidePanel}
+                    onOpenInterview={openScheduleInterview}
+                  />
+                </div>
+              </div>
             ) : null}
           </div>
         </section>

@@ -98,10 +98,10 @@ export function InterviewAvailabilityPanel({
   };
 
   return (
-    <div className="p-px">
+    <div className="flex h-full min-h-0 flex-col p-px">
       <Card
         size="sm"
-        className="flex h-full min-h-0 w-80 shrink-0 flex-col gap-0 overflow-hidden"
+        className="flex h-full min-h-0 w-full flex-col gap-0 overflow-hidden"
       >
         <CardHeader className="shrink-0 flex items-center justify-between border-b [.border-b]:pb-3">
           <CardTitle>Availability</CardTitle>
