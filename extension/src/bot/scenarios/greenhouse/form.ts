@@ -26,7 +26,7 @@ import {
   labelFor,
   nativeInputHasValue,
   reactSelectHasValue,
-  questionResumeFileFieldsInForm,
+  questionFileFieldsInForm,
   resumeFieldInForm,
 } from "./dom";
 import {
@@ -50,6 +50,9 @@ function isResumeFileField(field: BotFormField): boolean {
 
 const COVER_LETTER_FILE_DESCRIPTION =
   "Provide the full cover letter body as plain text (paragraphs separated by blank lines). It will be converted to PDF and uploaded.";
+
+const DOCUMENT_FILE_DESCRIPTION =
+  "Provide the full document body as plain text (paragraphs separated by blank lines). It will be converted to PDF and uploaded.";
 
 function checkboxGroupLabel(fieldset: HTMLFieldSetElement): string {
   const text = fieldset.querySelector("legend")?.textContent ?? "";
@@ -202,14 +205,16 @@ export async function extractForm(options: {
     }
   }
 
-  for (const resumeField of questionResumeFileFieldsInForm(form)) {
-    if (onlyInvalid && fileInputHasValue(resumeField.id)) continue;
+  for (const fileField of questionFileFieldsInForm(form)) {
+    if (onlyInvalid && fileInputHasValue(fileField.id)) continue;
+    const resumeLike = /\bresume\b|\bcv\b/i.test(fileField.label);
     fields.push({
-      id: resumeField.id,
-      label: resumeField.label,
+      id: fileField.id,
+      label: fileField.label,
       type: "file",
       required: true,
-      source: "profile",
+      source: resumeLike ? "profile" : "question",
+      description: resumeLike ? undefined : DOCUMENT_FILE_DESCRIPTION,
     });
   }
 
@@ -286,20 +291,8 @@ export async function fillForm(
       }
 
       if (field.type === "file") {
-        if (field.id === GREENHOUSE_COVER_LETTER_FIELD) {
-          if (fileInputHasValue(field.id)) {
-            filled.push(field.id);
-          } else {
-            const blob = loadPageCoverLetter(field.id);
-            if (
-              blob?.dataBase64 &&
-              attachCoverLetterFile(blob.dataBase64, blob.filename ?? "cover letter.pdf")
-            ) {
-              filled.push(field.id);
-            } else if (field.required) {
-              missingRequired.push(field.id);
-            }
-          }
+        if (fileInputHasValue(field.id)) {
+          filled.push(field.id);
           continue;
         }
 
@@ -316,7 +309,18 @@ export async function fillForm(
           continue;
         }
 
-        if (field.required) missingRequired.push(field.id);
+        // Cover letter + other document uploads (e.g. transcripts): ChatGPT text → PDF blob.
+        const blob = loadPageCoverLetter(field.id);
+        const filename = blob?.filename ?? (field.id === GREENHOUSE_COVER_LETTER_FIELD
+          ? "cover letter.pdf"
+          : "document.pdf");
+        const attached =
+          blob?.dataBase64 &&
+          (field.id === GREENHOUSE_COVER_LETTER_FIELD
+            ? attachCoverLetterFile(blob.dataBase64, filename)
+            : attachResumeFile(blob.dataBase64, filename, field.id));
+        if (attached) filled.push(field.id);
+        else if (field.required) missingRequired.push(field.id);
         continue;
       }
 

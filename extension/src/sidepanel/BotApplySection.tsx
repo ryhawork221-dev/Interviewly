@@ -90,7 +90,10 @@ function buildCoverLetterBlobsFromAnswers(
     const text = Array.isArray(raw) ? raw.join("\n") : raw;
     if (typeof text !== "string" || !text.trim()) continue;
 
-    const filename = "cover letter.pdf";
+    const filename =
+      id === "cover_letter" || /cover[_.\s-]*letter/i.test(id)
+        ? "cover letter.pdf"
+        : "document.pdf";
     blobs[id] = coverLetterTextToBlob(text.trim(), filename);
   }
 

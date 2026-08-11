@@ -515,20 +515,20 @@ function isRequiredFileUpload(upload: HTMLElement): boolean {
 }
 
 /**
- * Required custom question file uploads labeled as Resume (not the standard
- * `#resume` / `#cover_letter` widgets).
+ * Required custom question file uploads (not the standard `#resume` /
+ * `#cover_letter` widgets). Includes transcripts and other document asks,
+ * plus resume-labeled extras.
  */
-export function questionResumeFileFieldsInForm(
+export function questionFileFieldsInForm(
   form: HTMLFormElement
 ): { id: string; label: string }[] {
   const results: { id: string; label: string }[] = [];
   for (const upload of form.querySelectorAll<HTMLElement>(".file-upload")) {
     if (!isRequiredFileUpload(upload)) continue;
-    const label = fileUploadLabel(upload);
-    if (!/\bresume\b|\bcv\b/i.test(label)) continue;
     const id = fileUploadFieldId(upload);
     if (!id || id === "resume" || id === "cover_letter") continue;
-    results.push({ id, label: label || "Resume" });
+    const label = fileUploadLabel(upload);
+    results.push({ id, label: label || "File upload" });
   }
   return results;
 }
