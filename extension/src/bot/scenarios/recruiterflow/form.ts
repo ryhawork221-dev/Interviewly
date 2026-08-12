@@ -1,3 +1,4 @@
+import { findAnswerForField } from "../../answers";
 import {
   type BotFillResult,
   type BotFormField,
@@ -244,7 +245,7 @@ export async function fillForm(
         continue;
       }
 
-      const answer = answers[field.id] ?? "";
+      const answer = findAnswerForField(field, answers) ?? answers[field.id] ?? "";
       const value =
         field.type === "multiselect"
           ? Array.isArray(answer)

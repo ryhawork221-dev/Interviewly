@@ -769,23 +769,22 @@ function additionalInfoContainers(form: HTMLFormElement): HTMLElement[] {
   const root = form.querySelector(".additional-info-inputs-container");
   if (!root || !isVisibleElement(root)) return [];
 
+  const questionWrapperSelector =
+    ".yes-no-input-wrapper, .multi-select-input-wrapper, .single-select-input-wrapper, .text-input-wrapper, .radio-input-wrapper, .checkbox-input-wrapper, .select-input-wrapper, .textarea-input-wrapper, .text-area-input-wrapper, .rich-text-input-wrapper, .common-input-wrapper";
+
   const direct = Array.from(root.children).filter(
     (el): el is HTMLElement =>
       el instanceof HTMLElement &&
       isVisibleElement(el) &&
-      (el.matches(
-        ".yes-no-input-wrapper, .multi-select-input-wrapper, .single-select-input-wrapper, .text-input-wrapper, .radio-input-wrapper, .checkbox-input-wrapper, .select-input-wrapper, .textarea-input-wrapper, .common-input-wrapper"
-      ) ||
+      (el.matches(questionWrapperSelector) ||
         Boolean(el.querySelector(".form-label, p.form-label")))
   );
 
   if (direct.length > 0) return direct;
 
-  return Array.from(
-    root.querySelectorAll<HTMLElement>(
-      ".yes-no-input-wrapper, .multi-select-input-wrapper, .single-select-input-wrapper, .text-input-wrapper, .radio-input-wrapper, .checkbox-input-wrapper, .select-input-wrapper, .textarea-input-wrapper"
-    )
-  ).filter(isVisibleElement);
+  return Array.from(root.querySelectorAll<HTMLElement>(questionWrapperSelector)).filter(
+    isVisibleElement
+  );
 }
 
 /** Required custom/posting questions (not profile, resume, or experience). */
@@ -982,6 +981,7 @@ export function customQuestionHasValue(question: CustomQuestion): boolean {
     case "yesno":
       return yesNoHasValue(question.element);
     case "textarea":
+      if (isTinyMceContainer(question.element)) return tinyMceHasContent(question.element);
       return (
         (question.element.querySelector<HTMLTextAreaElement>("textarea")?.value ?? "").trim().length > 0
       );
@@ -1266,8 +1266,121 @@ export function fillCheckboxGroup(container: Element, value: string | string[]):
   );
 }
 
+type TinyMceEditor = {
+  setContent: (html: string) => void;
+  getContent: (args?: { format?: string }) => string;
+  fire?: (name: string) => void;
+};
+
+function tinymceEditorFor(id: string): TinyMceEditor | null {
+  const api = (window as unknown as { tinymce?: { get?: (editorId: string) => TinyMceEditor | null } })
+    .tinymce;
+  return api?.get?.(id) ?? null;
+}
+
+function isTinyMceContainer(container: Element): boolean {
+  return Boolean(
+    container.matches(".rich-text-input-wrapper") ||
+      container.querySelector(
+        ".tox-tinymce, .tinymce-wrapper, .default-tinymce-container, textarea[id^='question-editor-']"
+      )
+  );
+}
+
+function tinyMceTextarea(container: Element): HTMLTextAreaElement | null {
+  return (
+    container.querySelector<HTMLTextAreaElement>("textarea[id^='question-editor-']") ??
+    container.querySelector<HTMLTextAreaElement>(
+      ".tinymce-wrapper textarea, .default-tinymce-container textarea"
+    ) ??
+    container.querySelector<HTMLTextAreaElement>("textarea")
+  );
+}
+
+function plainTextToTinyMceHtml(text: string): string {
+  const escaped = text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+  return escaped
+    .split(/\n{2,}/)
+    .map((paragraph) => `<p>${paragraph.replace(/\n/g, "<br>")}</p>`)
+    .join("");
+}
+
+function htmlToPlainText(html: string): string {
+  return html
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/p>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/\u00a0/g, " ")
+    .trim();
+}
+
+function tinyMceHasContent(container: Element): boolean {
+  const textarea = tinyMceTextarea(container);
+  if (textarea?.id) {
+    const editor = tinymceEditorFor(textarea.id);
+    if (editor) {
+      const text = (editor.getContent({ format: "text" }) ?? "").trim();
+      if (text) return true;
+    }
+  }
+
+  if (textarea && htmlToPlainText(textarea.value ?? "").length > 0) return true;
+
+  const iframe = container.querySelector<HTMLIFrameElement>(
+    "iframe.tox-edit-area__iframe, iframe[id$='_ifr']"
+  );
+  const bodyText = (iframe?.contentDocument?.body?.textContent ?? "")
+    .replace(/\u00a0/g, " ")
+    .trim();
+  return bodyText.length > 0;
+}
+
+function fillTinyMceInContainer(container: Element, value: string): boolean {
+  if (!value.trim()) return false;
+  if (tinyMceHasContent(container)) return true;
+
+  const textarea = tinyMceTextarea(container);
+  const html = plainTextToTinyMceHtml(value.trim());
+
+  if (textarea?.id) {
+    const editor = tinymceEditorFor(textarea.id);
+    if (editor) {
+      editor.setContent(html);
+      editor.fire?.("change");
+      editor.fire?.("input");
+      setNativeValue(textarea, html);
+      return tinyMceHasContent(container);
+    }
+  }
+
+  const iframe = container.querySelector<HTMLIFrameElement>(
+    "iframe.tox-edit-area__iframe, iframe[id$='_ifr']"
+  );
+  const body = iframe?.contentDocument?.body;
+  if (body) {
+    body.innerHTML = html;
+    body.dispatchEvent(new Event("input", { bubbles: true }));
+    body.dispatchEvent(new Event("change", { bubbles: true }));
+    if (textarea) setNativeValue(textarea, html);
+    return tinyMceHasContent(container);
+  }
+
+  if (!textarea) return false;
+  setNativeValue(textarea, html);
+  return htmlToPlainText(textarea.value ?? "").length > 0;
+}
+
 export function fillTextareaInContainer(container: Element, value: string): boolean {
   if (!value.trim()) return false;
+  if (isTinyMceContainer(container)) return fillTinyMceInContainer(container, value);
+
   const el = container.querySelector<HTMLTextAreaElement>("textarea");
   if (!el) return false;
   if ((el.value ?? "").trim()) return true;
