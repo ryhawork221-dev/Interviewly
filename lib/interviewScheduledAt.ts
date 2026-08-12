@@ -39,3 +39,13 @@ export function isInterviewPast(
   const endsAt = interviewEndsAtMs(interview);
   return endsAt !== null && endsAt < nowMs;
 }
+
+/** True when the slot start is strictly before `nowMs` (Eastern wall clock). */
+export function isInterviewStartInPast(
+  date?: string | null,
+  time?: string | null,
+  nowMs: number = Date.now()
+): boolean {
+  const start = interviewWallClockMs(date, time);
+  return start !== null && start < nowMs;
+}

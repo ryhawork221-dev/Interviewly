@@ -604,6 +604,27 @@ export const interviewMutationResolvers = {
         $set.interview = merged;
       }
 
+      const transitioningToScheduling =
+        args.status === "scheduling" &&
+        (existing.status as InterviewWorkflowStatus) !== "scheduling";
+
+      // Returning to the schedule queue: clear slot assignment fields so leftover
+      // date/time/who/platform cannot auto-promote the row back to scheduled.
+      if (transitioningToScheduling) {
+        const base =
+          $set.interview !== undefined
+            ? { ...($set.interview as Record<string, unknown>) }
+            : { ...prevIv };
+        base.date = null;
+        base.time = null;
+        base.durationMinutes = null;
+        base.intervieweeId = null;
+        base.who = null;
+        base.platform = null;
+        $set.interview = normalizeInterviewForStorage(base);
+        $set.scheduleQueueMode = "todo";
+      }
+
       const effectiveInterview = (
         $set.interview !== undefined
           ? ($set.interview as Record<string, unknown>)
@@ -619,8 +640,13 @@ export const interviewMutationResolvers = {
         if (schedErr) throw badRequest(schedErr);
       }
 
+      // Auto-promote scheduling → scheduled only when the client is saving interview
+      // slot fields (e.g. confirm placement). Do not promote on unrelated patches
+      // such as scheduleQueueMode toggles, which previously flipped rows that still
+      // had leftover date/time back to scheduled.
       if (
         statusAfterPatch === "scheduling" &&
+        args.interview !== undefined &&
         hasScheduledSlot(effectiveInterview) &&
         validateInterviewScheduledNumerics(effectiveInterview) === null
       ) {

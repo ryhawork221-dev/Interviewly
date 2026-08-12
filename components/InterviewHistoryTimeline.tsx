@@ -132,6 +132,11 @@ export interface InterviewHistoryTimelineProps {
   interviews: ApplicationInterviewListRow[];
   highlightInterviewId?: string;
   whoLabel: (interview: TimelineInterview) => string;
+  /**
+   * When set (e.g. calendar hover), selecting a row uses this instead of
+   * navigating to the interview detail page.
+   */
+  onSelectInterview?: (interview: ApplicationInterviewListRow) => void;
 }
 
 export function InterviewHistoryTimeline({
@@ -139,6 +144,7 @@ export function InterviewHistoryTimeline({
   interviews,
   highlightInterviewId,
   whoLabel,
+  onSelectInterview,
 }: InterviewHistoryTimelineProps) {
   const sorted = sortInterviewsNewestFirst(interviews);
   const activeStep =
@@ -162,6 +168,10 @@ export function InterviewHistoryTimeline({
           const who = whoLabel(iv.interview);
           const platform = formatPlatform(iv.interview?.platform);
           const duration = formatDuration(iv.interview);
+          const timeLabel = formatInterviewTime(iv.interview);
+          const canFocusOnCalendar = Boolean(
+            onSelectInterview && interviewScheduledAtMs(iv.interview) != null
+          );
 
           return (
             <TimelineItem
@@ -205,9 +215,33 @@ export function InterviewHistoryTimeline({
                         highlighted ? "text-primary" : undefined
                       )}
                     >
-                      <Link href={href} className="hover:underline">
-                        {formatInterviewTime(iv.interview)}
-                      </Link>
+                      {onSelectInterview ? (
+                        <button
+                          type="button"
+                          className={cn(
+                            "text-left hover:underline",
+                            !canFocusOnCalendar && "cursor-default opacity-60 hover:no-underline"
+                          )}
+                          disabled={!canFocusOnCalendar}
+                          title={
+                            canFocusOnCalendar
+                              ? "Show on calendar"
+                              : "Unscheduled — no calendar slot"
+                          }
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (!canFocusOnCalendar) return;
+                            onSelectInterview(iv);
+                          }}
+                        >
+                          {timeLabel}
+                        </button>
+                      ) : (
+                        <Link href={href} className="hover:underline">
+                          {timeLabel}
+                        </Link>
+                      )}
                     </TimelineTitle>
                     <Badge
                       variant={statusBadgeVariant(status)}

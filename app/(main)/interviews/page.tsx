@@ -5,6 +5,18 @@ import { CalendarClock, CalendarPlus, Loader2Icon, Settings } from "lucide-react
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  pointerWithin,
+  useSensor,
+  useSensors,
+  type CollisionDetection,
+  type DragEndEvent,
+  type DragMoveEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
+import {
   InterviewCalendarTimeline,
   type TimelineInterviewRow,
   weekColumnDays,
@@ -12,6 +24,7 @@ import {
 import { InterviewAvailabilityPanel } from "@/components/InterviewAvailabilityPanel";
 import {
   InterviewSchedulePanel,
+  ScheduleDragOverlayCard,
   type SchedulePanelRow,
 } from "@/components/InterviewSchedulePanel";
 import { InterviewCalendarSettingsDialog } from "@/components/InterviewCalendarSettingsDialog";
@@ -33,7 +46,9 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { cn } from "@/lib/utils";
 import {
   type InterviewDetails,
+  type InterviewPlatform,
   type InterviewWorkflowStatus,
+  type ScheduleQueueMode,
 } from "@/types";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
 import {
@@ -61,14 +76,26 @@ import {
   profileCheckboxStyle,
   resolveProfileColor,
 } from "@/lib/profileTimelineColor";
-import { isInterviewPast } from "@/lib/interviewScheduledAt";
-import { defaultInterviewDurationMinutes } from "@/lib/interviewTimeline";
-import { isVideoInterviewPlatform } from "@/lib/videoInterviewRecordingReminder";
+import { isInterviewPast, isInterviewStartInPast } from "@/lib/interviewScheduledAt";
 import {
+  defaultInterviewDurationMinutes,
+  SCHEDULE_DROP_DURATION_MINUTES,
+  clientPointToSlot,
+} from "@/lib/interviewTimeline";
+import {
+  SCHEDULE_DELETE_BIN_ID,
+  isScheduleDragData,
+  parseCalendarDayDropId,
+} from "@/lib/scheduleDrag";
+import { isVideoInterviewPlatform } from "@/lib/videoInterviewRecordingReminder";
+import { toastPromise } from "@/lib/toast";
+import {
+  deleteInterview as deleteInterviewApi,
   loadIntervieweeOptions,
   loadInterviews as loadInterviewsApi,
   loadProfileOptions,
   promotePastScheduledToWaitingFeedback,
+  updateInterview,
   type ProfileOption,
 } from "@/lib/graphql/api";
 
@@ -342,6 +369,32 @@ function InterviewsPageContent() {
   const [availabilityDays, setAvailabilityDays] = useState<AvailabilityDay[]>([]);
   const [scheduleRows, setScheduleRows] = useState<SchedulePanelRow[]>([]);
   const [scheduleLoading, setScheduleLoading] = useState(false);
+  const [activeScheduleDragId, setActiveScheduleDragId] = useState<string | null>(
+    null
+  );
+  const [scheduleDropBlocked, setScheduleDropBlocked] = useState(false);
+  const scheduleDragPointerRef = useRef<{ x: number; y: number } | null>(null);
+  const stopSchedulePointerTrackingRef = useRef<(() => void) | null>(null);
+
+  const stopSchedulePointerTracking = useCallback(() => {
+    stopSchedulePointerTrackingRef.current?.();
+    stopSchedulePointerTrackingRef.current = null;
+  }, []);
+
+  useEffect(() => () => stopSchedulePointerTracking(), [stopSchedulePointerTracking]);
+
+  const [pendingPlacementIds, setPendingPlacementIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const pendingPlacementIdsRef = useRef(pendingPlacementIds);
+  pendingPlacementIdsRef.current = pendingPlacementIds;
+  const [placementHoverId, setPlacementHoverId] = useState<string | null>(null);
+  const [placementMovingId, setPlacementMovingId] = useState<string | null>(null);
+  const [placementConfirmingId, setPlacementConfirmingId] = useState<string | null>(
+    null
+  );
+  /** After history → calendar jump, focus this slot button once load finishes. */
+  const pendingFocusSlotIdRef = useRef<string | null>(null);
   const availabilityOpen = sidePanel === "availability";
   const scheduleOpen = sidePanel === "schedule";
   const sidePanelOpen = sidePanel != null;
@@ -490,7 +543,14 @@ function InterviewsPageContent() {
         .then((data) => {
           if (gen !== fetchGenRef.current) return;
           const rows = (data.interviews ?? []) as unknown as InterviewRow[];
-          setInterviews(rows);
+          setInterviews((prev) => {
+            const pending = prev.filter((r) =>
+              pendingPlacementIdsRef.current.has(r._id)
+            );
+            if (pending.length === 0) return rows;
+            const ids = new Set(rows.map((r) => r._id));
+            return [...rows, ...pending.filter((p) => !ids.has(p._id))];
+          });
           setSlotsLoading(false);
 
           const appIds = [
@@ -663,13 +723,20 @@ function InterviewsPageContent() {
 
   const listFilteredInterviews = useMemo(() => {
     return interviews.filter((row) => {
-      if (!visibleStatuses.has(row.status)) return false;
+      const isPendingPlacement = pendingPlacementIds.has(row._id);
+      if (!isPendingPlacement && !visibleStatuses.has(row.status)) return false;
       const intervieweeKey = interviewIntervieweeKey(row.interview ?? undefined);
       if (intervieweeKey && hiddenIntervieweeIds.has(intervieweeKey)) return false;
       if (hiddenProfileIds.has(row.associatedProfile)) return false;
       return true;
     });
-  }, [interviews, hiddenIntervieweeIds, hiddenProfileIds, visibleStatuses]);
+  }, [
+    interviews,
+    hiddenIntervieweeIds,
+    hiddenProfileIds,
+    visibleStatuses,
+    pendingPlacementIds,
+  ]);
 
   const handleSettingsSaved = useCallback((settings: InterviewCalendarSettings) => {
     setVisibleStatuses(new Set(settings.visibleStatuses));
@@ -811,11 +878,68 @@ function InterviewsPageContent() {
     router.push(`/interviews/${interviewDetailSlug(row.associatedApplication, row._id)}`);
   }, [router]);
 
-  const openScheduleInterview = useCallback(
-    (row: SchedulePanelRow) => {
-      router.push(`/interviews/${interviewDetailSlug(row.associatedApplication, row._id)}`);
+  const focusInterviewOnCalendar = useCallback(
+    (interview: ApplicationInterviewListRow) => {
+      const dayKey = interviewDayKey(interview.interview?.date);
+      if (!dayKey) return;
+      pendingFocusSlotIdRef.current = interview._id;
+      navigateCalendar(calendarView, dayKeyToReferenceDate(dayKey));
+      // If the slot is already on screen (same range), focus now.
+      requestAnimationFrame(() => {
+        const id = pendingFocusSlotIdRef.current;
+        if (!id) return;
+        const el = document.querySelector(
+          `[data-interview-slot="${id}"] button`
+        ) as HTMLButtonElement | null;
+        if (!el) return;
+        pendingFocusSlotIdRef.current = null;
+        el.focus();
+        el.scrollIntoView({ block: "nearest", inline: "nearest" });
+      });
     },
-    [router]
+    [calendarView, navigateCalendar]
+  );
+
+  useEffect(() => {
+    if (slotsLoading) return;
+    const id = pendingFocusSlotIdRef.current;
+    if (!id) return;
+    const el = document.querySelector(
+      `[data-interview-slot="${id}"] button`
+    ) as HTMLButtonElement | null;
+    if (!el) return;
+    pendingFocusSlotIdRef.current = null;
+    el.focus();
+    el.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [
+    slotsLoading,
+    listFilteredInterviews,
+    fetchRange.dateFrom,
+    fetchRange.dateTo,
+    calendarView,
+  ]);
+
+  const handleToggleScheduleQueueMode = useCallback(
+    async (row: SchedulePanelRow, mode: ScheduleQueueMode) => {
+      const prev = row.scheduleQueueMode ?? "todo";
+      if (prev === mode) return;
+      const slug = interviewDetailSlug(row.associatedApplication, row._id);
+      setScheduleRows((rows) =>
+        rows.map((r) =>
+          r._id === row._id ? { ...r, scheduleQueueMode: mode } : r
+        )
+      );
+      try {
+        await updateInterview({ slug, scheduleQueueMode: mode });
+      } catch {
+        setScheduleRows((rows) =>
+          rows.map((r) =>
+            r._id === row._id ? { ...r, scheduleQueueMode: prev } : r
+          )
+        );
+      }
+    },
+    []
   );
 
   const toggleAvailability = useCallback(() => {
@@ -867,10 +991,33 @@ function InterviewsPageContent() {
   const handleStatusChanged = useCallback(
     (interviewId: string, status: InterviewWorkflowStatus) => {
       setInterviews((prev) =>
-        prev.map((row) => (row._id === interviewId ? { ...row, status } : row))
+        prev.map((row) => {
+          if (row._id !== interviewId) return row;
+          if (status !== "scheduling") return { ...row, status };
+          const iv =
+            row.interview && typeof row.interview === "object"
+              ? { ...row.interview }
+              : {};
+          return {
+            ...row,
+            status,
+            interview: {
+              ...iv,
+              date: undefined,
+              time: undefined,
+              durationMinutes: undefined,
+              intervieweeId: undefined,
+              who: undefined,
+              platform: undefined,
+            },
+          };
+        })
       );
+      if (status === "scheduling") {
+        void loadScheduleRows({ silent: true });
+      }
     },
-    []
+    [loadScheduleRows]
   );
 
   const handleInterviewDetailsChanged = useCallback(
@@ -891,16 +1038,355 @@ function InterviewsPageContent() {
 
   const handleInterviewDeleted = useCallback((interviewId: string) => {
     setInterviews((prev) => prev.filter((row) => row._id !== interviewId));
+    setScheduleRows((prev) => prev.filter((row) => row._id !== interviewId));
+    setPendingPlacementIds((prev) => {
+      if (!prev.has(interviewId)) return prev;
+      const next = new Set(prev);
+      next.delete(interviewId);
+      return next;
+    });
+    setPlacementHoverId((id) => (id === interviewId ? null : id));
+    setPlacementMovingId((id) => (id === interviewId ? null : id));
   }, []);
+
+  const handleDeleteDraggedSchedule = useCallback(async (row: SchedulePanelRow) => {
+    if (
+      !confirm(
+        "Delete this interview? The application will stay; only this interview row is removed."
+      )
+    ) {
+      return;
+    }
+    const slug = interviewDetailSlug(row.associatedApplication, row._id);
+    try {
+      await toastPromise(deleteInterviewApi(slug), {
+        loading: "Deleting…",
+        success: "Interview deleted",
+        error: (e) => (e instanceof Error ? e.message : "Delete failed"),
+      });
+      handleInterviewDeleted(row._id);
+    } catch {
+      // toastPromise surfaced the error
+    }
+  }, [handleInterviewDeleted]);
+
+  const handleScheduleDrop = useCallback(
+    (payload: {
+      interviewId: string;
+      applicationId: string;
+      date: string;
+      time: string;
+      durationMinutes: number;
+    }) => {
+      if (pendingPlacementIds.size > 0) return;
+      const scheduleRow = scheduleRows.find((r) => r._id === payload.interviewId);
+      if (!scheduleRow) return;
+
+      const existingIv =
+        scheduleRow.interview && typeof scheduleRow.interview === "object"
+          ? scheduleRow.interview
+          : {};
+      const nextIv: InterviewDetails = {
+        ...existingIv,
+        date: payload.date,
+        time: payload.time,
+        durationMinutes: payload.durationMinutes || SCHEDULE_DROP_DURATION_MINUTES,
+      };
+      if (
+        nextIv.round === undefined ||
+        nextIv.round === null ||
+        `${nextIv.round}`.trim() === ""
+      ) {
+        nextIv.round = 1;
+      }
+
+      // Local placement only — keep list row until Confirm.
+      setInterviews((prev) => {
+        const mapped: InterviewRow = {
+          _id: scheduleRow._id,
+          associatedApplication: scheduleRow.associatedApplication,
+          associatedProfile: scheduleRow.associatedProfile,
+          associatedJob: scheduleRow.associatedJob,
+          status: "scheduling",
+          interview: nextIv,
+          applicationCreatedAt: scheduleRow.applicationCreatedAt,
+          updatedAt: new Date().toISOString(),
+        };
+        const without = prev.filter((r) => r._id !== payload.interviewId);
+        return [...without, mapped];
+      });
+      setPendingPlacementIds((prev) => new Set(prev).add(payload.interviewId));
+      setPlacementHoverId(payload.interviewId);
+    },
+    [pendingPlacementIds, scheduleRows]
+  );
+
+  const scheduleDndSensors = useSensors(
+    useSensor(PointerSensor, {
+      // Small threshold so clicks still work, without the sticky "pull free" feel.
+      activationConstraint: { distance: 3 },
+    })
+  );
+
+  const scheduleCollisionDetection = useCallback<CollisionDetection>((args) => {
+    // Pointer-only so calendar previews / drops don't snap when outside the grid.
+    return pointerWithin(args);
+  }, []);
+
+  const activeScheduleDragRow = useMemo(
+    () =>
+      activeScheduleDragId
+        ? scheduleRows.find((r) => r._id === activeScheduleDragId) ?? null
+        : null,
+    [activeScheduleDragId, scheduleRows]
+  );
+
+  const scheduleListCount = scheduleRows.length;
+
+  const onScheduleDragStart = useCallback((event: DragStartEvent) => {
+    const data = event.active.data.current;
+    if (!isScheduleDragData(data)) return;
+    setActiveScheduleDragId(data.interviewId);
+    setScheduleDropBlocked(false);
+    if (event.activatorEvent instanceof PointerEvent) {
+      scheduleDragPointerRef.current = {
+        x: event.activatorEvent.clientX,
+        y: event.activatorEvent.clientY,
+      };
+    }
+    // Track real viewport coordinates. dnd-kit's event.delta is scroll-adjusted when
+    // the pointer enters the scrolled calendar, which would skew clientPointToSlot.
+    stopSchedulePointerTracking();
+    const onPointerMove = (e: PointerEvent) => {
+      scheduleDragPointerRef.current = { x: e.clientX, y: e.clientY };
+    };
+    window.addEventListener("pointermove", onPointerMove);
+    stopSchedulePointerTrackingRef.current = () => {
+      window.removeEventListener("pointermove", onPointerMove);
+    };
+  }, [stopSchedulePointerTracking]);
+
+  const syncScheduleDropBlocked = useCallback(
+    (overId: string | number | undefined | null) => {
+      const dayKey = parseCalendarDayDropId(overId);
+      const pointer = scheduleDragPointerRef.current;
+      if (!dayKey || !pointer || calendarView === "month") {
+        setScheduleDropBlocked(false);
+        return;
+      }
+      const el = document.querySelector(
+        `[data-timeline-day="${dayKey}"]`
+      ) as HTMLElement | null;
+      if (!el) {
+        setScheduleDropBlocked(false);
+        return;
+      }
+      const point = clientPointToSlot({
+        columnEl: el,
+        clientY: pointer.y,
+        dayKey,
+        durationMinutes: SCHEDULE_DROP_DURATION_MINUTES,
+      });
+      setScheduleDropBlocked(isInterviewStartInPast(point.date, point.time));
+    },
+    [calendarView]
+  );
+
+  const onScheduleDragMove = useCallback(
+    (event: DragMoveEvent) => {
+      if (!isScheduleDragData(event.active.data.current)) return;
+      syncScheduleDropBlocked(event.over?.id);
+    },
+    [syncScheduleDropBlocked]
+  );
+
+  const onScheduleDragEnd = useCallback(
+    (event: DragEndEvent) => {
+      const data = event.active.data.current;
+      setActiveScheduleDragId(null);
+      setScheduleDropBlocked(false);
+      stopSchedulePointerTracking();
+      if (!isScheduleDragData(data)) {
+        scheduleDragPointerRef.current = null;
+        return;
+      }
+
+      const overId = event.over?.id;
+      if (overId === SCHEDULE_DELETE_BIN_ID) {
+        const row = scheduleRows.find((r) => r._id === data.interviewId);
+        scheduleDragPointerRef.current = null;
+        if (row) void handleDeleteDraggedSchedule(row);
+        return;
+      }
+
+      const dayKey = parseCalendarDayDropId(overId);
+      const pointer = scheduleDragPointerRef.current;
+      scheduleDragPointerRef.current = null;
+      if (!dayKey || !pointer || calendarView === "month") return;
+
+      const el = document.querySelector(
+        `[data-timeline-day="${dayKey}"]`
+      ) as HTMLElement | null;
+      if (!el) return;
+
+      const point = clientPointToSlot({
+        columnEl: el,
+        clientY: pointer.y,
+        dayKey,
+        durationMinutes: SCHEDULE_DROP_DURATION_MINUTES,
+      });
+      if (isInterviewStartInPast(point.date, point.time)) return;
+      // Confirm one placement at a time — block another drop while one is pending.
+      if (pendingPlacementIds.size > 0) return;
+      handleScheduleDrop({
+        interviewId: data.interviewId,
+        applicationId: data.applicationId,
+        date: point.date,
+        time: point.time,
+        durationMinutes: SCHEDULE_DROP_DURATION_MINUTES,
+      });
+    },
+    [
+      calendarView,
+      handleDeleteDraggedSchedule,
+      handleScheduleDrop,
+      pendingPlacementIds,
+      scheduleRows,
+      stopSchedulePointerTracking,
+    ]
+  );
+
+  const onScheduleDragCancel = useCallback(() => {
+    setActiveScheduleDragId(null);
+    setScheduleDropBlocked(false);
+    stopSchedulePointerTracking();
+    scheduleDragPointerRef.current = null;
+  }, [stopSchedulePointerTracking]);
+
+  const handleConfirmPlacement = useCallback(
+    async (
+      row: TimelineInterviewRow,
+      patch: {
+        platform: InterviewPlatform;
+        intervieweeId: string;
+        description: string;
+        time: string;
+        durationMinutes: number;
+      }
+    ) => {
+      const iv =
+        row.interview && typeof row.interview === "object" ? row.interview : {};
+      const nextIv: InterviewDetails = {
+        ...iv,
+        platform: patch.platform,
+        intervieweeId: patch.intervieweeId,
+        description: patch.description,
+        time: patch.time,
+        durationMinutes: patch.durationMinutes,
+      };
+      if (
+        nextIv.round === undefined ||
+        nextIv.round === null ||
+        `${nextIv.round}`.trim() === ""
+      ) {
+        nextIv.round = 1;
+      }
+
+      const slug = interviewDetailSlug(row.associatedApplication, row._id);
+      setPlacementConfirmingId(row._id);
+      try {
+        await toastPromise(
+          updateInterview({
+            slug,
+            interview: nextIv as Record<string, unknown>,
+          }),
+          {
+            loading: "Confirming…",
+            success: "Interview confirmed",
+            error: (e) => (e instanceof Error ? e.message : "Confirm failed"),
+          }
+        );
+        setInterviews((prev) =>
+          prev.map((r) =>
+            r._id === row._id
+              ? {
+                  ...r,
+                  status: "scheduled",
+                  interview: {
+                    ...(r.interview && typeof r.interview === "object"
+                      ? r.interview
+                      : {}),
+                    ...nextIv,
+                  },
+                }
+              : r
+          )
+        );
+        setScheduleRows((prev) => prev.filter((r) => r._id !== row._id));
+        setPendingPlacementIds((prev) => {
+          const next = new Set(prev);
+          next.delete(row._id);
+          return next;
+        });
+        setPlacementHoverId(null);
+      } catch {
+        // toastPromise surfaced the error
+      } finally {
+        setPlacementConfirmingId(null);
+      }
+    },
+    []
+  );
+
+  const handleCancelPlacement = useCallback((row: TimelineInterviewRow) => {
+    setInterviews((prev) => prev.filter((r) => r._id !== row._id));
+    setPendingPlacementIds((prev) => {
+      if (!prev.has(row._id)) return prev;
+      const next = new Set(prev);
+      next.delete(row._id);
+      return next;
+    });
+    setPlacementHoverId((id) => (id === row._id ? null : id));
+    setPlacementMovingId((id) => (id === row._id ? null : id));
+  }, []);
+
+  const handlePlacementMoveStart = useCallback((row: TimelineInterviewRow) => {
+    setPlacementMovingId(row._id);
+  }, []);
+
+  const handlePlacementMoveEnd = useCallback((row: TimelineInterviewRow) => {
+    setPlacementMovingId(null);
+    setPlacementHoverId(row._id);
+  }, []);
+
+  /** Geometry stays local until Confirm — no server write on move/resize end. */
+  const handleSlotGeometryCommit = useCallback(
+    (_row: TimelineInterviewRow, _patch: Partial<InterviewDetails>) => {},
+    []
+  );
 
   const intervieweeOptions = useMemo(
     () =>
       interviewees.map((p) => ({
         id: p._id,
         name: p.name?.trim() || p._id,
+        avatar: p.avatar ?? null,
       })),
     [interviewees]
   );
+
+  const timelinePlacementProps = {
+    placementSlotIds: pendingPlacementIds,
+    placementHoverId,
+    placementMovingId,
+    onPlacementHoverIdChange: setPlacementHoverId,
+    placementConfirmingId,
+    onConfirmPlacement: handleConfirmPlacement,
+    onCancelPlacement: handleCancelPlacement,
+    onPlacementMoveStart: handlePlacementMoveStart,
+    onPlacementMoveEnd: handlePlacementMoveEnd,
+    onSlotGeometryCommit: handleSlotGeometryCommit,
+  };
 
   return (
     <div className="box-border flex h-full min-h-0 flex-col overflow-hidden px-4 py-3">
@@ -1031,14 +1517,14 @@ function InterviewsPageContent() {
                   onClick={toggleSchedule}
                 >
                   <CalendarPlus className="size-4" />
-                  {scheduleRows.length > 0 ? (
+                  {scheduleListCount > 0 ? (
                     <BubbleReactions
                       side="top"
                       align="end"
                       className="pointer-events-none right-0 left-auto h-4 min-w-4 translate-x-1/4 -translate-y-1/4 justify-center bg-destructive px-1 text-[10px] font-bold text-highlight-foreground ring ring-background"
-                      aria-label={`${scheduleRows.length} interviews to schedule`}
+                      aria-label={`${scheduleListCount} interviews to schedule`}
                     >
-                      {scheduleRows.length > 99 ? "99+" : scheduleRows.length}
+                      {scheduleListCount > 99 ? "99+" : scheduleListCount}
                     </BubbleReactions>
                   ) : null}
                 </Button>
@@ -1071,6 +1557,14 @@ function InterviewsPageContent() {
               </div>
             </div>
           </div>
+          <DndContext
+            sensors={scheduleDndSensors}
+            collisionDetection={scheduleCollisionDetection}
+            onDragStart={onScheduleDragStart}
+            onDragMove={onScheduleDragMove}
+            onDragEnd={onScheduleDragEnd}
+            onDragCancel={onScheduleDragCancel}
+          >
           <div
             className={cn(
               "relative flex min-h-0 min-w-0 overflow-hidden",
@@ -1127,9 +1621,11 @@ function InterviewsPageContent() {
                   onInterviewDetailsChanged={handleInterviewDetailsChanged}
                   onDeleted={handleInterviewDeleted}
                   availabilityDays={availabilityOpen ? availabilityDays : []}
-                  selectedSlotId={videoReminder?.row._id ?? null}
+                  selectedSlotId={videoReminder?.row._id ?? placementHoverId}
                   hideHeader
                   fillHeight
+                  {...timelinePlacementProps}
+                  onSelectHistoryInterview={focusInterviewOnCalendar}
                 />
               ) : null}
               {calendarView === "day" ? (
@@ -1155,9 +1651,11 @@ function InterviewsPageContent() {
                   onInterviewDetailsChanged={handleInterviewDetailsChanged}
                   onDeleted={handleInterviewDeleted}
                   availabilityDays={availabilityOpen ? availabilityDays : []}
-                  selectedSlotId={videoReminder?.row._id ?? null}
+                  selectedSlotId={videoReminder?.row._id ?? placementHoverId}
                   hideHeader
                   fillHeight
+                  {...timelinePlacementProps}
+                  onSelectHistoryInterview={focusInterviewOnCalendar}
                 />
               ) : null}
             </div>
@@ -1190,13 +1688,35 @@ function InterviewsPageContent() {
                     rows={scheduleRows}
                     loading={scheduleLoading}
                     profileMap={profileMap}
+                    profileDetailLinks={profileDetailLinks}
+                    profileColors={profileColors}
                     onClose={closeSidePanel}
-                    onOpenInterview={openScheduleInterview}
+                    onToggleQueueMode={handleToggleScheduleQueueMode}
+                    placedIds={pendingPlacementIds}
                   />
                 </div>
               </div>
             ) : null}
           </div>
+          <DragOverlay dropAnimation={null}>
+            {activeScheduleDragRow ? (
+              <ScheduleDragOverlayCard
+                row={activeScheduleDragRow}
+                profileName={
+                  profileMap[activeScheduleDragRow.associatedProfile] ||
+                  activeScheduleDragRow.associatedProfile ||
+                  "—"
+                }
+                profileColor={
+                  profileColors[activeScheduleDragRow.associatedProfile] ??
+                  resolveProfileColor(activeScheduleDragRow.associatedProfile)
+                }
+                pointerRef={scheduleDragPointerRef}
+                dropBlocked={scheduleDropBlocked}
+              />
+            ) : null}
+          </DragOverlay>
+          </DndContext>
         </section>
       </div>
       <VideoInterviewRecordingReminderDialog

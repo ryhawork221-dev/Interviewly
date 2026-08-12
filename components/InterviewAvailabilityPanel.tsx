@@ -3,7 +3,7 @@
 import { Check, Copy, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -101,21 +101,19 @@ export function InterviewAvailabilityPanel({
     <div className="flex h-full min-h-0 flex-col p-px">
       <Card
         size="sm"
-        className="flex h-full min-h-0 w-full flex-col gap-0 overflow-hidden"
+        className="flex h-full min-h-0 w-full flex-col gap-0 overflow-hidden pt-0"
       >
-        <CardHeader className="shrink-0 flex items-center justify-between border-b [.border-b]:pb-3">
-          <CardTitle>Availability</CardTitle>
-          <CardAction className="self-center">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Close availability panel"
-              onClick={onClose}
-            >
-              <X className="size-4" />
-            </Button>
-          </CardAction>
+        <CardHeader className="flex h-12 shrink-0 flex-row items-center justify-between gap-2 rounded-t-xl border-b px-(--card-spacing) [.border-b]:pb-0">
+          <CardTitle className="leading-none">Availability</CardTitle>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Close availability panel"
+            onClick={onClose}
+          >
+            <X className="size-4" />
+          </Button>
         </CardHeader>
 
         <CardContent className="flex min-h-0 flex-1 flex-col overflow-hidden p-0">

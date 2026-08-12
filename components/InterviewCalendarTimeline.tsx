@@ -4,7 +4,17 @@ import {
   format,
   startOfDay,
 } from "date-fns";
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
+import { useDroppable, useDndContext } from "@dnd-kit/core";
 import {
   INTERVIEW_PLATFORM_LABELS,
   INTERVIEW_PLATFORMS,
@@ -31,11 +41,20 @@ import {
 } from "@/lib/appTimezone";
 import {
   defaultInterviewDurationMinutes,
+  HOUR_PX,
   interviewStartMinutesFromMidnight,
+  clientPointToSlot,
+  snapMinutes,
   TIMELINE_END_HOUR,
+  TIMELINE_GRID_HEIGHT_PX,
+  TIMELINE_SNAP_MINUTES,
   TIMELINE_START_HOUR,
 } from "@/lib/interviewTimeline";
-import { isInterviewPast } from "@/lib/interviewScheduledAt";
+import {
+  calendarDayDropId,
+  isScheduleDragData,
+} from "@/lib/scheduleDrag";
+import { isInterviewPast, isInterviewStartInPast } from "@/lib/interviewScheduledAt";
 import type { AvailabilityDay } from "@/lib/interviewAvailability";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
 import {
@@ -92,10 +111,41 @@ function pastStatusBubbleClass(status: InterviewWorkflowStatus): string {
   }
 }
 
-/** Pixels per hour row; slot heights scale with this (e.g. 30 min = HOUR_PX / 2). */
-const HOUR_PX = 60;
-const MIN_TOTAL_MIN = (TIMELINE_END_HOUR - TIMELINE_START_HOUR) * 60;
-const GRID_HEIGHT_PX = MIN_TOTAL_MIN * (HOUR_PX / 60);
+const GRID_HEIGHT_PX = TIMELINE_GRID_HEIGHT_PX;
+
+function TimelineDayDropColumn({
+  dayKeyStr,
+  className,
+  style,
+  setColumnEl,
+  children,
+}: {
+  dayKeyStr: string;
+  className?: string;
+  style?: CSSProperties;
+  setColumnEl: (el: HTMLDivElement | null) => void;
+  children: ReactNode;
+}) {
+  const { setNodeRef } = useDroppable({
+    id: calendarDayDropId(dayKeyStr),
+    data: { dayKey: dayKeyStr },
+  });
+
+  return (
+    <div
+      ref={(el) => {
+        setNodeRef(el);
+        setColumnEl(el);
+      }}
+      data-timeline-day={dayKeyStr}
+      className={className}
+      style={style}
+    >
+      {children}
+    </div>
+  );
+}
+
 export interface TimelineInterviewRow {
   _id: string;
   associatedApplication: string;
@@ -163,7 +213,11 @@ function assignLanes(events: { row: TimelineInterviewRow; startMin: number; endM
   }));
 }
 
-function eventsForColumns(columns: Date[], interviews: TimelineInterviewRow[]): Map<number, PlacedEvent[]> {
+function eventsForColumns(
+  columns: Date[],
+  interviews: TimelineInterviewRow[],
+  soloIds?: ReadonlySet<string>
+): Map<number, PlacedEvent[]> {
   const startAbs = TIMELINE_START_HOUR * 60;
   const endAbs = TIMELINE_END_HOUR * 60;
 
@@ -195,7 +249,18 @@ function eventsForColumns(columns: Date[], interviews: TimelineInterviewRow[]): 
 
   const out = new Map<number, PlacedEvent[]>();
   for (let i = 0; i < columns.length; i++) {
-    out.set(i, assignLanes(byCol.get(i) ?? []));
+    const events = byCol.get(i) ?? [];
+    const normal = events.filter((e) => !soloIds?.has(e.row._id));
+    const solo = events.filter((e) => soloIds?.has(e.row._id));
+    // Pending scheduling placements stay full-width and do not share lanes
+    // with regular calendar interviews.
+    const placedNormal = assignLanes(normal);
+    const placedSolo: PlacedEvent[] = solo.map((e) => ({
+      ...e,
+      lane: 0,
+      laneCount: 1,
+    }));
+    out.set(i, [...placedNormal, ...placedSolo]);
   }
   return out;
 }
@@ -272,6 +337,17 @@ function InterviewTimelineSlot({
   onStatusChanged,
   onInterviewDetailsChanged,
   onDeleted,
+  placementEditable,
+  placementHoverOpen,
+  onPlacementHoverOpenChange,
+  placementConfirming,
+  onConfirmPlacement,
+  onCancelPlacement,
+  onPlacementMoveStart,
+  onPlacementMoveEnd,
+  onGeometryCommit,
+  resolveDropPoint,
+  onSelectHistoryInterview,
 }: {
   row: TimelineInterviewRow;
   headline: string;
@@ -286,7 +362,7 @@ function InterviewTimelineSlot({
   whoLabel: (iv: InterviewDetails | null | undefined) => string;
   avatarUrl: string;
   history?: ApplicationInterviewListRow[];
-  intervieweeOptions: { id: string; name: string }[];
+  intervieweeOptions: { id: string; name: string; avatar?: string | null }[];
   onOpenInterview: (row: TimelineInterviewRow) => void;
   onDescriptionSaved: (interviewId: string, description: string) => void;
   onBeforeOpen?: (row: TimelineInterviewRow, open: () => void) => boolean;
@@ -296,16 +372,55 @@ function InterviewTimelineSlot({
     patch: Partial<InterviewDetails>
   ) => void;
   onDeleted: (interviewId: string) => void;
+  placementEditable?: boolean;
+  placementHoverOpen?: boolean;
+  onPlacementHoverOpenChange?: (open: boolean) => void;
+  placementConfirming?: boolean;
+  onConfirmPlacement?: (patch: {
+    platform: InterviewPlatform;
+    intervieweeId: string;
+    description: string;
+    time: string;
+    durationMinutes: number;
+  }) => void;
+  onCancelPlacement?: () => void;
+  onPlacementMoveStart?: () => void;
+  onPlacementMoveEnd?: () => void;
+  onGeometryCommit?: (patch: Partial<InterviewDetails>) => void;
+  resolveDropPoint?: (
+    clientX: number,
+    clientY: number,
+    durationMinutes: number
+  ) => { date: string; time: string; startMinutes: number } | null;
+  onSelectHistoryInterview?: (interview: ApplicationInterviewListRow) => void;
 }) {
   const st = row.status;
   const isRescheduled = st === "rescheduled";
   const isCanceled = st === "canceled";
   const isPast = isInterviewPast(row.interview);
   const selectedClass = selected
-    ? "ring-2 ring-blue-500 ring-offset-1 dark:ring-blue-400"
+    ? "z-[130]! ring-2 ring-blue-500 ring-offset-2 shadow-[0_0_0_4px_rgba(59,130,246,0.35)] dark:ring-blue-400 dark:shadow-[0_0_0_4px_rgba(96,165,250,0.35)]"
     : "";
+  const focusClass =
+    "outline-none focus:z-[130]! focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:shadow-[0_0_0_4px_rgba(59,130,246,0.35)] dark:focus:ring-blue-400 dark:focus:shadow-[0_0_0_4px_rgba(96,165,250,0.35)]";
   const showStatusBubble =
     isPast && st != null && PAST_STATUS_BUBBLE.has(st);
+  const gestureRef = useRef<{
+    kind: "move" | "resize";
+    pointerId: number;
+    originY: number;
+    /** Pointer Y offset from the top of the slot when the move began. */
+    grabOffsetY: number;
+    originStartMin: number;
+    originDuration: number;
+    lastPatch: Partial<InterviewDetails>;
+  } | null>(null);
+  const rafRef = useRef(0);
+  const pendingPatchRef = useRef<Partial<InterviewDetails> | null>(null);
+  const listenersRef = useRef<{
+    move: (e: PointerEvent) => void;
+    up: (e: PointerEvent) => void;
+  } | null>(null);
 
   let slotClass: string;
   let headlineClass: string;
@@ -324,8 +439,10 @@ function InterviewTimelineSlot({
     slotClass = cn(
       "flex h-full w-full min-h-0 cursor-pointer rounded-md border-2 bg-transparent px-0.5 text-left hover:ring-1 hover:ring-foreground",
       bottomShadowClass,
+      focusClass,
       selectedClass,
-      isPast && "opacity-60"
+      isPast && "opacity-60",
+      placementEditable && "cursor-grab active:cursor-grabbing"
     );
     colorStyle = profileOutlineBorderStyle(profileColor);
     headlineClass =
@@ -338,8 +455,10 @@ function InterviewTimelineSlot({
     slotClass = cn(
       "flex h-full w-full min-h-0 cursor-pointer rounded-md border-2 bg-transparent px-0.5 text-left hover:ring-1 hover:ring-foreground",
       bottomShadowClass,
+      focusClass,
       selectedClass,
-      isPast && "opacity-60"
+      isPast && "opacity-60",
+      placementEditable && "cursor-grab active:cursor-grabbing"
     );
     colorStyle = profileOutlineBorderStyle(profileColor);
     headlineClass =
@@ -351,10 +470,12 @@ function InterviewTimelineSlot({
     title = undefined;
   } else {
     slotClass = cn(
-      "flex h-full w-full min-h-0 cursor-pointer rounded-md border px-0.5 text-left text-[10px] leading-tight text-white hover:ring-1 hover:ring-foreground",
+      "relative flex h-full w-full min-h-0 cursor-pointer rounded-md border px-0.5 text-left text-[10px] leading-tight text-white hover:ring-1 hover:ring-foreground",
       bottomShadowClass,
+      focusClass,
       isPast ? "opacity-60" : "hover:opacity-90",
-      selectedClass
+      selectedClass,
+      placementEditable && "cursor-grab active:cursor-grabbing"
     );
     colorStyle = profileSlotStyle(profileColor);
     headlineClass = "line-clamp-2 min-w-0 flex-1 font-semibold text-white";
@@ -436,6 +557,164 @@ function InterviewTimelineSlot({
     }
   };
 
+  const detachGestureListeners = () => {
+    const listeners = listenersRef.current;
+    if (!listeners) return;
+    window.removeEventListener("pointermove", listeners.move);
+    window.removeEventListener("pointerup", listeners.up);
+    window.removeEventListener("pointercancel", listeners.up);
+    listenersRef.current = null;
+  };
+
+  const queuePatch = (patch: Partial<InterviewDetails>) => {
+    pendingPatchRef.current = patch;
+    if (gestureRef.current) gestureRef.current.lastPatch = patch;
+    if (!rafRef.current) {
+      rafRef.current = window.requestAnimationFrame(() => {
+        rafRef.current = 0;
+        const next = pendingPatchRef.current;
+        if (!next) return;
+        pendingPatchRef.current = null;
+        onInterviewDetailsChanged(row._id, next);
+      });
+    }
+  };
+
+  const endGesture = () => {
+    const g = gestureRef.current;
+    if (!g) return;
+    const wasMove = g.kind === "move";
+    const lastPatch = g.lastPatch;
+    gestureRef.current = null;
+    detachGestureListeners();
+    if (rafRef.current) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+    }
+    if (pendingPatchRef.current) {
+      const patch = pendingPatchRef.current;
+      pendingPatchRef.current = null;
+      onInterviewDetailsChanged(row._id, patch);
+    }
+    if (Object.keys(lastPatch).length > 0) {
+      onGeometryCommit?.(lastPatch);
+    }
+    if (wasMove) onPlacementMoveEnd?.();
+  };
+
+  const onMovePointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!placementEditable || !resolveDropPoint) return;
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const iv = row.interview;
+    const originStartMin = interviewStartMinutesFromMidnight(iv?.time);
+    const originDuration = defaultInterviewDurationMinutes(iv?.durationMinutes);
+    const slotTop = e.currentTarget.getBoundingClientRect().top;
+    gestureRef.current = {
+      kind: "move",
+      pointerId: e.pointerId,
+      originY: e.clientY,
+      grabOffsetY: e.clientY - slotTop,
+      originStartMin,
+      originDuration,
+      lastPatch: {},
+    };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Window listeners are the primary tracking path.
+    }
+    onPlacementMoveStart?.();
+
+    const onMove = (ev: PointerEvent) => {
+      const g = gestureRef.current;
+      if (!g || g.pointerId !== ev.pointerId || g.kind !== "move") return;
+      ev.preventDefault();
+      // Map the slot's top edge (not the pointer) so the grab point stays under the cursor.
+      const point = resolveDropPoint(
+        ev.clientX,
+        ev.clientY - g.grabOffsetY,
+        g.originDuration
+      );
+      if (!point) return;
+      if (isInterviewStartInPast(point.date, point.time)) return;
+      queuePatch({
+        date: point.date,
+        time: point.time,
+        durationMinutes: g.originDuration,
+      });
+    };
+    const onUp = (ev: PointerEvent) => {
+      const g = gestureRef.current;
+      if (!g || g.pointerId !== ev.pointerId) return;
+      endGesture();
+    };
+    detachGestureListeners();
+    listenersRef.current = { move: onMove, up: onUp };
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  };
+
+  const onResizePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!placementEditable) return;
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const iv = row.interview;
+    const originStartMin = interviewStartMinutesFromMidnight(iv?.time);
+    const originDuration = defaultInterviewDurationMinutes(iv?.durationMinutes);
+    gestureRef.current = {
+      kind: "resize",
+      pointerId: e.pointerId,
+      originY: e.clientY,
+      grabOffsetY: 0,
+      originStartMin,
+      originDuration,
+      lastPatch: {},
+    };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Window listeners are the primary tracking path.
+    }
+
+    const onMove = (ev: PointerEvent) => {
+      const g = gestureRef.current;
+      if (!g || g.pointerId !== ev.pointerId || g.kind !== "resize") return;
+      ev.preventDefault();
+      const deltaMin = ((ev.clientY - g.originY) / HOUR_PX) * 60;
+      let nextDur = snapMinutes(g.originDuration + deltaMin, TIMELINE_SNAP_MINUTES);
+      nextDur = Math.max(TIMELINE_SNAP_MINUTES, Math.min(8 * 60, nextDur));
+      const maxEnd = TIMELINE_END_HOUR * 60;
+      if (g.originStartMin + nextDur > maxEnd) {
+        nextDur = snapMinutes(maxEnd - g.originStartMin, TIMELINE_SNAP_MINUTES);
+        nextDur = Math.max(TIMELINE_SNAP_MINUTES, nextDur);
+      }
+      queuePatch({ durationMinutes: nextDur });
+    };
+    const onUp = (ev: PointerEvent) => {
+      const g = gestureRef.current;
+      if (!g || g.pointerId !== ev.pointerId) return;
+      endGesture();
+    };
+    detachGestureListeners();
+    listenersRef.current = { move: onMove, up: onUp };
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  };
+
+  useEffect(() => {
+    return () => {
+      // Don't detach active window gesture listeners here: moving a slot to
+      // another day remounts this component under a different column, and
+      // endGesture() is responsible for cleanup when the pointer is released.
+      if (rafRef.current) window.cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
+
   return (
     <ContextMenu>
       <InterviewCalendarSlotHoverCard
@@ -443,6 +722,24 @@ function InterviewTimelineSlot({
         whoLabel={whoLabel}
         avatarUrl={avatarUrl}
         history={history}
+        profileName={
+          profileMap[row.associatedProfile] || row.associatedProfile || undefined
+        }
+        mode={placementEditable ? "place" : "view"}
+        open={placementEditable ? placementHoverOpen : undefined}
+        onOpenChange={
+          placementEditable ? onPlacementHoverOpenChange : undefined
+        }
+        intervieweeOptions={intervieweeOptions}
+        confirming={placementConfirming}
+        onConfirmPlacement={onConfirmPlacement}
+        onCancelPlacement={onCancelPlacement}
+        onDraftChange={
+          placementEditable
+            ? (patch) => onInterviewDetailsChanged(row._id, patch)
+            : undefined
+        }
+        onSelectHistoryInterview={onSelectHistoryInterview}
       >
         <ContextMenuTrigger
           data-interview-slot={row._id}
@@ -450,6 +747,42 @@ function InterviewTimelineSlot({
           style={style}
           onClick={(e) => e.stopPropagation()}
         >
+          {placementEditable ? (
+            <button
+              type="button"
+              aria-label={ariaLabel}
+              title={title}
+              className={slotClass}
+              style={colorStyle}
+              onPointerDown={onMovePointerDown}
+            >
+              <span className="flex h-full w-full min-h-0 items-start gap-1 overflow-hidden">
+                <Avatar
+                  size="sm"
+                  className="mt-px size-4 shrink-0 after:border-white/40 data-[size=sm]:size-4"
+                >
+                  <AvatarImage src={avatarUrl} alt="" />
+                  <AvatarFallback className="text-[7px] leading-none">
+                    {slotInitials(whoLabel(row.interview))}
+                  </AvatarFallback>
+                </Avatar>
+                <span className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                  <span className="flex w-full items-start justify-between gap-0.5">
+                    <span className={headlineClass}>{headline}</span>
+                    {round ? <SlotRoundBadge round={round} variant={badgeVariant} /> : null}
+                  </span>
+                  {subtitle ? <span className={subtitleClass}>{subtitle}</span> : null}
+                </span>
+              </span>
+              <div
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label="Resize duration"
+                className="absolute inset-x-0 bottom-0 z-10 h-2.5 cursor-ns-resize"
+                onPointerDown={onResizePointerDown}
+              />
+            </button>
+          ) : (
           <InterviewDescriptionSheet
             row={row}
             profileMap={profileMap}
@@ -495,6 +828,7 @@ function InterviewTimelineSlot({
               </span>
             </button>
           </InterviewDescriptionSheet>
+          )}
           {showStatusBubble && st ? (
             <BubbleReactions
               side="bottom"
@@ -608,6 +942,17 @@ export function InterviewCalendarTimeline({
   selectedSlotId = null,
   hideHeader = false,
   fillHeight = false,
+  placementSlotIds,
+  placementHoverId = null,
+  placementMovingId = null,
+  onPlacementHoverIdChange,
+  placementConfirmingId = null,
+  onConfirmPlacement,
+  onCancelPlacement,
+  onPlacementMoveStart,
+  onPlacementMoveEnd,
+  onSlotGeometryCommit,
+  onSelectHistoryInterview,
 }: {
   mode: "week" | "day";
   columnDays: Date[];
@@ -623,7 +968,7 @@ export function InterviewCalendarTimeline({
   whoLabel: (iv: InterviewDetails | null | undefined) => string;
   /** intervieweeId → avatar path (null/missing uses default). */
   avatarMap?: Record<string, string | null | undefined>;
-  intervieweeOptions?: { id: string; name: string }[];
+  intervieweeOptions?: { id: string; name: string; avatar?: string | null }[];
   onOpenInterview: (row: TimelineInterviewRow) => void;
   onDescriptionSaved: (interviewId: string, description: string) => void;
   /** Return false to defer sheet open (call `open` later, e.g. after a gate dialog). */
@@ -641,13 +986,91 @@ export function InterviewCalendarTimeline({
   hideHeader?: boolean;
   /** Stretch to fill parent height (scroll inside the grid). */
   fillHeight?: boolean;
+  placementSlotIds?: ReadonlySet<string>;
+  placementHoverId?: string | null;
+  placementMovingId?: string | null;
+  onPlacementHoverIdChange?: (id: string | null) => void;
+  placementConfirmingId?: string | null;
+  onConfirmPlacement?: (
+    row: TimelineInterviewRow,
+    patch: {
+      platform: InterviewPlatform;
+      intervieweeId: string;
+      description: string;
+      time: string;
+      durationMinutes: number;
+    }
+  ) => void;
+  onCancelPlacement?: (row: TimelineInterviewRow) => void;
+  onPlacementMoveStart?: (row: TimelineInterviewRow) => void;
+  onPlacementMoveEnd?: (row: TimelineInterviewRow) => void;
+  onSlotGeometryCommit?: (
+    row: TimelineInterviewRow,
+    patch: Partial<InterviewDetails>
+  ) => void;
+  /** Jump calendar to another interview from the slot hover history list. */
+  onSelectHistoryInterview?: (interview: ApplicationInterviewListRow) => void;
 }) {
   const now = useNowTick(60_000);
   const tz = useMemo(() => appTzAbbrev(), []);
+  const columnElsRef = useRef<(HTMLDivElement | null)[]>([]);
+  const { active } = useDndContext();
+  const scheduleDragging = isScheduleDragData(active?.data.current);
+  const showPastOverlay =
+    scheduleDragging || Boolean(placementSlotIds && placementSlotIds.size > 0);
 
   const dayKey = useCallback((d: Date) => format(startOfDay(d), "yyyy-MM-dd"), []);
 
-  const placedByCol = useMemo(() => eventsForColumns(columnDays, interviews), [columnDays, interviews]);
+  const placedByCol = useMemo(
+    () => eventsForColumns(columnDays, interviews, placementSlotIds),
+    [columnDays, interviews, placementSlotIds]
+  );
+
+  const resolveDropPoint = useCallback(
+    (clientX: number, clientY: number, durationMinutes: number) => {
+      const els = columnElsRef.current;
+      for (let i = 0; i < columnDays.length; i++) {
+        const el = els[i];
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (clientX < rect.left || clientX >= rect.right) continue;
+        if (clientY < rect.top || clientY >= rect.bottom) {
+          // Still allow vertical move slightly outside while keeping the column.
+        }
+        const day = toDayKey(columnDays[i]!);
+        const point = clientPointToSlot({
+          columnEl: el,
+          clientY,
+          dayKey: day,
+          durationMinutes,
+        });
+        return point;
+      }
+      // Fallback: pick nearest column by X.
+      let bestIdx = -1;
+      let bestDist = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < columnDays.length; i++) {
+        const el = els[i];
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        const mid = (rect.left + rect.right) / 2;
+        const dist = Math.abs(clientX - mid);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = i;
+        }
+      }
+      if (bestIdx < 0) return null;
+      const el = els[bestIdx]!;
+      return clientPointToSlot({
+        columnEl: el,
+        clientY,
+        dayKey: toDayKey(columnDays[bestIdx]!),
+        durationMinutes,
+      });
+    },
+    [columnDays]
+  );
 
   const availabilityByCol = useMemo(() => {
     const startAbs = TIMELINE_START_HOUR * 60;
@@ -833,14 +1256,26 @@ export function InterviewCalendarTimeline({
                 style={{ minHeight: GRID_HEIGHT_PX }}
               >
                 {columnDays.map((day, colIdx) => {
+                  const dayKeyStr = toDayKey(day);
                   const isTodayCol =
                     nowClock != null && dateMatchesDayKey(day, nowClock.dayKey);
                   const showNowHere = isTodayCol && nowLine != null;
+                  const isPastDay =
+                    nowClock != null && dayKeyStr < nowClock.dayKey;
+                  const pastHeightPx = isPastDay
+                    ? GRID_HEIGHT_PX
+                    : isTodayCol && nowLine != null
+                      ? nowLine.topPx
+                      : 0;
                   return (
-                    <div
+                    <TimelineDayDropColumn
                       key={dayKey(day)}
+                      dayKeyStr={dayKeyStr}
                       className="relative border-l border-border first:border-l-0"
                       style={{ minHeight: GRID_HEIGHT_PX }}
+                      setColumnEl={(el) => {
+                        columnElsRef.current[colIdx] = el;
+                      }}
                     >
                       {hours.map((h) => (
                         <div
@@ -849,6 +1284,22 @@ export function InterviewCalendarTimeline({
                           style={{ height: HOUR_PX }}
                         />
                       ))}
+                      {showPastOverlay && pastHeightPx > 0 ? (
+                        <div
+                          aria-hidden
+                          className="pointer-events-none absolute inset-x-0 top-0 z-1"
+                          style={{
+                            height: pastHeightPx,
+                            backgroundImage: `repeating-linear-gradient(
+                              -45deg,
+                              transparent,
+                              transparent 14px,
+                              color-mix(in oklab, var(--destructive) 42%, transparent) 14px,
+                              color-mix(in oklab, var(--destructive) 42%, transparent) 15px
+                            )`,
+                          }}
+                        />
+                      ) : null}
                       {(availabilityByCol.get(colIdx) ?? []).map((block) => {
                         const top = (block.startMin / 60) * HOUR_PX;
                         const height = Math.max(
@@ -895,16 +1346,26 @@ export function InterviewCalendarTimeline({
                         const avatarUrl = resolveAvatarUrl(
                           iv?.intervieweeId ? avatarMap?.[iv.intervieweeId] : null
                         );
+                        const placementEditable = Boolean(
+                          placementSlotIds?.has(ev.row._id)
+                        );
 
                         const slotStyle: CSSProperties = {
                           top,
                           height,
-                          left: `calc(${left}% + 1px)`,
-                          width: `calc(${w}% - 2px)`,
+                          left: placementEditable
+                            ? "1px"
+                            : `calc(${left}% + 1px)`,
+                          width: placementEditable
+                            ? "calc(100% - 2px)"
+                            : `calc(${w}% - 2px)`,
                           boxSizing: "border-box",
-                          // Keep below sticky day header (z-200). Earlier slots still stack above later ones.
+                          // Keep below sticky day header (z-200). Placement
+                          // drafts float above regular slots; earlier slots
+                          // still stack above later ones within their group.
                           ["--slot-z" as string]: String(
-                            10 + Math.max(0, Math.floor((1440 - ev.startMin) / 15))
+                            (placementEditable ? 80 : 10) +
+                              Math.max(0, Math.floor((1440 - ev.startMin) / 15))
                           ),
                         };
 
@@ -934,6 +1395,53 @@ export function InterviewCalendarTimeline({
                             onStatusChanged={onStatusChanged}
                             onInterviewDetailsChanged={onInterviewDetailsChanged}
                             onDeleted={onDeleted}
+                            placementEditable={placementEditable}
+                            placementHoverOpen={
+                              placementEditable
+                                ? placementHoverId === ev.row._id &&
+                                  placementMovingId !== ev.row._id
+                                : undefined
+                            }
+                            onPlacementHoverOpenChange={
+                              placementEditable
+                                ? (open) => {
+                                    // Stay open while pending unless parent clears hover id.
+                                    if (open) onPlacementHoverIdChange?.(ev.row._id);
+                                  }
+                                : undefined
+                            }
+                            placementConfirming={
+                              placementConfirmingId === ev.row._id
+                            }
+                            onConfirmPlacement={
+                              placementEditable && onConfirmPlacement
+                                ? (patch) => onConfirmPlacement(ev.row, patch)
+                                : undefined
+                            }
+                            onCancelPlacement={
+                              placementEditable && onCancelPlacement
+                                ? () => onCancelPlacement(ev.row)
+                                : undefined
+                            }
+                            onPlacementMoveStart={
+                              placementEditable && onPlacementMoveStart
+                                ? () => onPlacementMoveStart(ev.row)
+                                : undefined
+                            }
+                            onPlacementMoveEnd={
+                              placementEditable && onPlacementMoveEnd
+                                ? () => onPlacementMoveEnd(ev.row)
+                                : undefined
+                            }
+                            onGeometryCommit={
+                              placementEditable && onSlotGeometryCommit
+                                ? (patch) => onSlotGeometryCommit(ev.row, patch)
+                                : undefined
+                            }
+                            resolveDropPoint={
+                              placementEditable ? resolveDropPoint : undefined
+                            }
+                            onSelectHistoryInterview={onSelectHistoryInterview}
                           />
                         );
                       })}
@@ -951,7 +1459,7 @@ export function InterviewCalendarTimeline({
                           </div>
                         </div>
                       ) : null}
-                    </div>
+                    </TimelineDayDropColumn>
                   );
                 })}
               </div>
