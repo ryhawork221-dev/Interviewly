@@ -22,6 +22,7 @@ import {
   weekColumnDays,
 } from "@/components/InterviewCalendarTimeline";
 import { InterviewAvailabilityPanel } from "@/components/InterviewAvailabilityPanel";
+import { InterviewCalendarSearch } from "@/components/InterviewCalendarSearch";
 import {
   InterviewSchedulePanel,
   ScheduleDragOverlayCard,
@@ -1491,9 +1492,19 @@ function InterviewsPageContent() {
               </div>
             </div>
             <div className="flex items-center gap-1.5">
+              <InterviewCalendarSearch
+                profileMap={profileMap}
+                profileColors={profileColors}
+                profileDetailLinks={profileDetailLinks}
+                onSelectInterview={focusInterviewOnCalendar}
+                onScheduleCreated={() => {
+                  setSidePanel("schedule");
+                  void loadScheduleRows({ silent: true });
+                }}
+              />
               <div
                 data-slot="button-group"
-                className="flex items-center rounded-lg border border-border p-0.5"
+                className="ml-8 flex items-center rounded-lg border border-border p-0.5"
               >
                 <Button
                   type="button"
