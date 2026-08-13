@@ -71,6 +71,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { BubbleReactions } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
+import { CircleDot, Eye, Trash2, User, Video } from "lucide-react";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -845,9 +846,13 @@ function InterviewTimelineSlot({
         </ContextMenuTrigger>
       </InterviewCalendarSlotHoverCard>
       <ContextMenuContent className="min-w-48">
-        <ContextMenuItem onClick={() => onOpenInterview(row)}>View</ContextMenuItem>
+        <ContextMenuItem onClick={() => onOpenInterview(row)}>
+          <Eye />
+          View
+        </ContextMenuItem>
         <ContextMenuSub>
           <ContextMenuSubTrigger>
+            <CircleDot />
             Status: <span className="text-muted-foreground">{statusLabel}</span>
           </ContextMenuSubTrigger>
           <ContextMenuSubContent className="min-w-44">
@@ -868,6 +873,7 @@ function InterviewTimelineSlot({
         </ContextMenuSub>
         <ContextMenuSub>
           <ContextMenuSubTrigger>
+            <User />
             Who: <span className="text-muted-foreground">{whoValue}</span>
           </ContextMenuSubTrigger>
           <ContextMenuSubContent className="min-w-44">
@@ -888,6 +894,7 @@ function InterviewTimelineSlot({
         </ContextMenuSub>
         <ContextMenuSub>
           <ContextMenuSubTrigger>
+            <Video />
             Platform: <span className="text-muted-foreground">{platformLabelText}</span>
           </ContextMenuSubTrigger>
           <ContextMenuSubContent className="min-w-36">
@@ -910,6 +917,7 @@ function InterviewTimelineSlot({
         </ContextMenuSub>
         <ContextMenuSeparator />
         <ContextMenuItem variant="destructive" onClick={() => void handleDelete()}>
+          <Trash2 />
           Delete
         </ContextMenuItem>
       </ContextMenuContent>

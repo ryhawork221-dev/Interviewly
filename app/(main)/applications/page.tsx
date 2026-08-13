@@ -49,7 +49,7 @@ import {
   type VisibilityState,
   useReactTable,
 } from "@tanstack/react-table";
-import { MoreVertical, Pencil, Trash2, CalendarPlus, ListOrdered, Eye } from "lucide-react";
+import { Bot, CircleDot, MoreVertical, Pencil, Trash2, CalendarPlus, ListOrdered, Eye } from "lucide-react";
 
 const PAGE_SIZES = [10, 25, 50, 100];
 const DEFAULT_PAGE_SIZE = 10;
@@ -771,7 +771,10 @@ function ApplicationsPageContent() {
                 <DropdownMenuSeparator />
 
                 <DropdownMenuSub>
-                  <DropdownMenuSubTrigger>Status</DropdownMenuSubTrigger>
+                  <DropdownMenuSubTrigger>
+                    <CircleDot />
+                    Status
+                  </DropdownMenuSubTrigger>
                   <DropdownMenuSubContent className="w-44">
                     <DropdownMenuRadioGroup
                       value={row.original.status}
@@ -796,6 +799,7 @@ function ApplicationsPageContent() {
                       void handleToggleBot(row.original._id, checked === true)
                     }
                   >
+                    <Bot />
                     Bot
                   </DropdownMenuCheckboxItem>
                 ) : null}

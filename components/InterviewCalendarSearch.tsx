@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   CalendarPlus,
+  CircleDot,
   EllipsisVertical,
   Eye,
   Loader2Icon,
@@ -577,7 +578,10 @@ function AppResultRows({
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuSub>
-                <DropdownMenuSubTrigger>Status</DropdownMenuSubTrigger>
+                <DropdownMenuSubTrigger>
+                  <CircleDot />
+                  Status
+                </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent className="w-44">
                   <DropdownMenuRadioGroup
                     value={status}
