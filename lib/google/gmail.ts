@@ -29,8 +29,8 @@ type OAuth2Client = InstanceType<typeof google.auth.OAuth2>;
 type Credentials = Parameters<OAuth2Client["setCredentials"]>[0];
 type GmailClient = ReturnType<typeof google.gmail>;
 
-/** Single monitored mailbox stored as a singleton doc. */
-const GMAIL_MONITOR_ID = "gmailMonitor";
+/** Legacy singleton id from single-mailbox builds. Migrated to email-keyed docs. */
+const LEGACY_MONITOR_ID = "gmailMonitor";
 
 /** Parent label used by older builds (nested as AI/Leaf). Kept for legacy reads. */
 export const AI_LABEL_PARENT = "AI";
@@ -58,6 +58,39 @@ export interface StoredGoogleAccount {
    * Legacy single-object / string[] shapes are normalized on read.
    */
   classifyFilters?: ClassifyFilters | Record<string, unknown> | string[];
+}
+
+export function accountIdFromEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+/** One-shot: rewrite legacy `_id: gmailMonitor` to email-keyed id. */
+async function migrateLegacyMonitorAccount(): Promise<void> {
+  const db = await getDb();
+  const coll = db.collection<StoredGoogleAccount>(collections.googleAccounts);
+  const legacy = await coll.findOne({ _id: LEGACY_MONITOR_ID });
+  if (!legacy?.email?.trim()) return;
+
+  const id = accountIdFromEmail(legacy.email);
+  if (id === LEGACY_MONITOR_ID) return;
+
+  const existing = await coll.findOne({ _id: id });
+  if (!existing) {
+    const { _id: _legacyId, ...rest } = legacy;
+    await coll.insertOne({ ...rest, _id: id, email: id });
+    // Attribute pre-multi-account inbox rows to this mailbox.
+    await db.collection(collections.gmailProcessedMessages).updateMany(
+      {
+        $or: [
+          { monitorEmail: { $exists: false } },
+          { monitorEmail: null },
+          { monitorEmail: "" },
+        ],
+      },
+      { $set: { monitorEmail: id } }
+    );
+  }
+  await coll.deleteOne({ _id: LEGACY_MONITOR_ID });
 }
 
 export interface GmailMessageDetail {
@@ -153,25 +186,29 @@ export function buildAuthUrl(state: string): string {
   });
 }
 
-/** Exchange the OAuth code for tokens and persist the monitored account. */
+/** Exchange the OAuth code for tokens and upsert by mailbox email. */
 export async function exchangeCodeAndStore(
   code: string,
   connectedByEmail: string
 ): Promise<StoredGoogleAccount> {
+  await migrateLegacyMonitorAccount();
+
   const client = createOAuthClient();
   const { tokens } = await client.getToken(code);
   client.setCredentials(tokens);
 
   const gmail = google.gmail({ version: "v1", auth: client });
   const profile = await gmail.users.getProfile({ userId: "me" });
-  const email = profile.data.emailAddress ?? "";
+  const emailRaw = profile.data.emailAddress ?? "";
+  const email = accountIdFromEmail(emailRaw);
+  if (!email) throw new Error("Google profile did not return an email address");
 
   const db = await getDb();
   const coll = db.collection<StoredGoogleAccount>(collections.googleAccounts);
 
   // Google only returns a refresh token on first consent; keep the old one if
   // this exchange didn't include a new one.
-  const existing = await coll.findOne({ _id: GMAIL_MONITOR_ID });
+  const existing = await coll.findOne({ _id: email });
   const refreshToken = tokens.refresh_token ?? existing?.refreshToken;
   if (!refreshToken) {
     throw new Error(
@@ -184,7 +221,7 @@ export async function exchangeCodeAndStore(
     : existing?.refreshTokenObtainedAt ?? new Date();
 
   const doc: StoredGoogleAccount = {
-    _id: GMAIL_MONITOR_ID,
+    _id: email,
     email,
     refreshToken,
     refreshTokenObtainedAt,
@@ -193,29 +230,54 @@ export async function exchangeCodeAndStore(
     scope: tokens.scope ?? undefined,
     connectedByEmail,
     updatedAt: new Date(),
-    // Preserve watch/history across reconnect when same mailbox.
+    // Preserve watch/history across reconnect for the same mailbox only.
     historyId: existing?.historyId,
     watchExpiration: existing?.watchExpiration,
+    classifyFilters: existing?.classifyFilters,
   };
-  await coll.updateOne({ _id: GMAIL_MONITOR_ID }, { $set: doc }, { upsert: true });
+  await coll.updateOne({ _id: email }, { $set: doc }, { upsert: true });
   return doc;
 }
 
-export async function loadStoredAccount(): Promise<StoredGoogleAccount | null> {
+/** All connected Gmail monitor accounts (email-keyed). */
+export async function listStoredAccounts(): Promise<StoredGoogleAccount[]> {
+  await migrateLegacyMonitorAccount();
   const db = await getDb();
   return db
     .collection<StoredGoogleAccount>(collections.googleAccounts)
-    .findOne({ _id: GMAIL_MONITOR_ID });
+    .find({ _id: { $ne: LEGACY_MONITOR_ID } })
+    .sort({ email: 1 })
+    .toArray();
 }
 
-export async function disconnectAccount(): Promise<void> {
+/**
+ * Load one account by email. With no email, returns the first connected account
+ * (legacy single-mailbox callers / ATS helpers).
+ */
+export async function loadStoredAccount(
+  email?: string | null
+): Promise<StoredGoogleAccount | null> {
+  await migrateLegacyMonitorAccount();
   const db = await getDb();
-  await db
-    .collection<StoredGoogleAccount>(collections.googleAccounts)
-    .deleteOne({ _id: GMAIL_MONITOR_ID });
+  const coll = db.collection<StoredGoogleAccount>(collections.googleAccounts);
+  if (email?.trim()) {
+    return coll.findOne({ _id: accountIdFromEmail(email) });
+  }
+  return coll.findOne(
+    { _id: { $ne: LEGACY_MONITOR_ID } },
+    { sort: { email: 1 } }
+  );
+}
+
+export async function disconnectAccount(email: string): Promise<void> {
+  const id = accountIdFromEmail(email);
+  if (!id) throw new Error("Account email is required");
+  const db = await getDb();
+  await db.collection<StoredGoogleAccount>(collections.googleAccounts).deleteOne({ _id: id });
 }
 
 async function persistMonitorFields(
+  accountEmail: string,
   update: Partial<
     Pick<
       StoredGoogleAccount,
@@ -224,6 +286,7 @@ async function persistMonitorFields(
   >,
   unset: Array<"watchExpiration" | "classifyFilters"> = []
 ): Promise<void> {
+  const id = accountIdFromEmail(accountEmail);
   const db = await getDb();
   const op: {
     $set: Record<string, unknown>;
@@ -236,10 +299,14 @@ async function persistMonitorFields(
   }
   await db
     .collection<StoredGoogleAccount>(collections.googleAccounts)
-    .updateOne({ _id: GMAIL_MONITOR_ID }, op);
+    .updateOne({ _id: id }, op);
 }
 
-async function persistRefreshedTokens(tokens: Credentials): Promise<void> {
+async function persistRefreshedTokens(
+  accountEmail: string,
+  tokens: Credentials
+): Promise<void> {
+  const id = accountIdFromEmail(accountEmail);
   const db = await getDb();
   const update: Partial<StoredGoogleAccount> = {};
   if (tokens.access_token) update.accessToken = tokens.access_token;
@@ -251,7 +318,7 @@ async function persistRefreshedTokens(tokens: Credentials): Promise<void> {
   if (Object.keys(update).length === 0) return;
   await db
     .collection<StoredGoogleAccount>(collections.googleAccounts)
-    .updateOne({ _id: GMAIL_MONITOR_ID }, { $set: update });
+    .updateOne({ _id: id }, { $set: update });
 }
 
 /** Backfill obtained-at for accounts connected before this field existed. */
@@ -260,17 +327,21 @@ export async function ensureRefreshTokenObtainedAt(
 ): Promise<StoredGoogleAccount> {
   if (account.refreshTokenObtainedAt) return account;
   const obtainedAt = account.updatedAt ?? new Date();
+  const id = accountIdFromEmail(account.email || account._id);
   const db = await getDb();
   await db
     .collection<StoredGoogleAccount>(collections.googleAccounts)
-    .updateOne({ _id: GMAIL_MONITOR_ID }, { $set: { refreshTokenObtainedAt: obtainedAt } });
+    .updateOne({ _id: id }, { $set: { refreshTokenObtainedAt: obtainedAt } });
   return { ...account, refreshTokenObtainedAt: obtainedAt };
 }
 
-/** Authorized client for the stored account; auto-refreshes and persists tokens. */
-export async function getAuthorizedClient(): Promise<OAuth2Client | null> {
-  const account = await loadStoredAccount();
+/** Authorized client for a mailbox; auto-refreshes and persists tokens. */
+export async function getAuthorizedClient(
+  accountEmail?: string | null
+): Promise<OAuth2Client | null> {
+  const account = await loadStoredAccount(accountEmail);
   if (!account) return null;
+  const email = accountIdFromEmail(account.email || account._id);
 
   const client = createOAuthClient();
   client.setCredentials({
@@ -279,13 +350,13 @@ export async function getAuthorizedClient(): Promise<OAuth2Client | null> {
     expiry_date: account.expiryDate,
   });
   client.on("tokens", (tokens) => {
-    void persistRefreshedTokens(tokens);
+    void persistRefreshedTokens(email, tokens);
   });
   return client;
 }
 
-async function getGmail(): Promise<GmailClient | null> {
-  const client = await getAuthorizedClient();
+async function getGmail(accountEmail?: string | null): Promise<GmailClient | null> {
+  const client = await getAuthorizedClient(accountEmail);
   if (!client) return null;
   return google.gmail({ version: "v1", auth: client });
 }
@@ -411,8 +482,11 @@ function extractBodies(msg: GmailMessageDetail): {
 }
 
 /** Latest N inbox messages with full Gmail API detail (format=full). */
-export async function listRecentMessages(max = 3): Promise<GmailMessageDetail[]> {
-  const gmail = await getGmail();
+export async function listRecentMessages(
+  max = 3,
+  accountEmail?: string | null
+): Promise<GmailMessageDetail[]> {
+  const gmail = await getGmail(accountEmail);
   if (!gmail) return [];
 
   const list = await gmail.users.messages.list({
@@ -451,13 +525,19 @@ export function getWatchStatus(account: StoredGoogleAccount | null): GmailWatchS
  * Pass classifyFilters when starting/renewing from the Admin modal.
  */
 export async function startOrRenewWatch(options?: {
+  accountEmail?: string | null;
   classifyFilters?: ClassifyFilters | unknown;
 }): Promise<{
   historyId: string;
   expiration: number;
   classifyFilters: ClassifyFilters;
+  email: string;
 }> {
-  const gmail = await getGmail();
+  const account = await loadStoredAccount(options?.accountEmail);
+  if (!account) throw new Error("Gmail not connected");
+  const email = accountIdFromEmail(account.email || account._id);
+
+  const gmail = await getGmail(email);
   if (!gmail) throw new Error("Gmail not connected");
 
   const topicName = requireEnv("GMAIL_PUBSUB_TOPIC");
@@ -474,52 +554,60 @@ export async function startOrRenewWatch(options?: {
   const expiration = res.data.expiration ? Number(res.data.expiration) : 0;
   if (!historyId) throw new Error("users.watch did not return historyId");
 
-  const account = await loadStoredAccount();
   // Keep an older start cursor if we already have one; only seed when missing.
-  const nextHistoryId = account?.historyId ?? historyId;
+  const nextHistoryId = account.historyId ?? historyId;
   const classifyFilters =
     options?.classifyFilters !== undefined
       ? normalizeClassifyFilters(options.classifyFilters)
-      : normalizeClassifyFilters(account?.classifyFilters);
+      : normalizeClassifyFilters(account.classifyFilters);
 
-  await persistMonitorFields({
+  await persistMonitorFields(email, {
     historyId: nextHistoryId,
     watchExpiration: expiration || undefined,
     classifyFilters,
   });
 
-  return { historyId: nextHistoryId, expiration, classifyFilters };
+  return { historyId: nextHistoryId, expiration, classifyFilters, email };
 }
 
 /** Persist classify filters without renewing Gmail watch. */
-export async function saveClassifyFilters(raw: unknown): Promise<ClassifyFilters> {
-  const account = await loadStoredAccount();
+export async function saveClassifyFilters(
+  raw: unknown,
+  accountEmail?: string | null
+): Promise<ClassifyFilters> {
+  const account = await loadStoredAccount(accountEmail);
   if (!account) throw new Error("Gmail not connected");
+  const email = accountIdFromEmail(account.email || account._id);
   const classifyFilters = normalizeClassifyFilters(raw);
-  await persistMonitorFields({ classifyFilters });
+  await persistMonitorFields(email, { classifyFilters });
   return classifyFilters;
 }
 
 /** Renew watch when within `withinMs` of expiry (default 2 days). No-op if watch is stopped. */
 export async function renewWatchIfExpiringSoon(
+  accountEmail: string,
   withinMs = 2 * 24 * 60 * 60 * 1000
 ): Promise<boolean> {
-  const account = await loadStoredAccount();
+  const account = await loadStoredAccount(accountEmail);
   // Missing watchExpiration means watch was never started or was stopped.
   if (!account?.watchExpiration) return false;
   if (account.watchExpiration - Date.now() > withinMs) return false;
 
-  await startOrRenewWatch();
+  await startOrRenewWatch({ accountEmail });
   return true;
 }
 
 /** Stop Gmail push notifications (`users.stop`). Keeps historyId for a later restart. */
-export async function stopWatch(): Promise<void> {
-  const gmail = await getGmail();
+export async function stopWatch(accountEmail?: string | null): Promise<void> {
+  const account = await loadStoredAccount(accountEmail);
+  if (!account) throw new Error("Gmail not connected");
+  const email = accountIdFromEmail(account.email || account._id);
+
+  const gmail = await getGmail(email);
   if (!gmail) throw new Error("Gmail not connected");
 
   await gmail.users.stop({ userId: "me" });
-  await persistMonitorFields({}, ["watchExpiration"]);
+  await persistMonitorFields(email, {}, ["watchExpiration"]);
 }
 
 /** Extract all bare email addresses from a From/To header (supports lists). */
@@ -665,7 +753,11 @@ async function ensureGmailLabel(
  */
 export async function findOrCreateLabel(
   leafName: string,
-  options?: { to?: string; profileEmails?: ReadonlySet<string> }
+  options?: {
+    to?: string;
+    profileEmails?: ReadonlySet<string>;
+    accountEmail?: string | null;
+  }
 ): Promise<{
   labelId: string;
   /** Full Gmail label path (may include `<to email>/`). */
@@ -675,7 +767,7 @@ export async function findOrCreateLabel(
   /** Bare To address used as the parent label (empty when not nested). */
   toAddress: string;
 }> {
-  const gmail = await getGmail();
+  const gmail = await getGmail(options?.accountEmail);
   if (!gmail) throw new Error("Gmail not connected");
 
   const leaf = sanitizeLabelName(leafName);
@@ -704,8 +796,12 @@ export async function findOrCreateLabel(
   return { ...created, leaf, toAddress };
 }
 
-export async function applyLabel(messageId: string, labelId: string): Promise<void> {
-  const gmail = await getGmail();
+export async function applyLabel(
+  messageId: string,
+  labelId: string,
+  accountEmail?: string | null
+): Promise<void> {
+  const gmail = await getGmail(accountEmail);
   if (!gmail) throw new Error("Gmail not connected");
   await gmail.users.messages.modify({
     userId: "me",
@@ -716,9 +812,10 @@ export async function applyLabel(messageId: string, labelId: string): Promise<vo
 
 export async function getMessageForClassify(
   messageId: string,
-  maxTextChars = 6000
+  maxTextChars = 6000,
+  accountEmail?: string | null
 ): Promise<GmailClassifyPayload | null> {
-  const gmail = await getGmail();
+  const gmail = await getGmail(accountEmail);
   if (!gmail) return null;
 
   const res = await gmail.users.messages.get({
@@ -757,11 +854,14 @@ export async function getMessageForClassify(
 }
 
 /** True when the message already has a legacy AI/* user label. */
-export async function messageHasAiLabel(messageId: string): Promise<boolean> {
-  const msg = await getMessageForClassify(messageId, 0);
+export async function messageHasAiLabel(
+  messageId: string,
+  accountEmail?: string | null
+): Promise<boolean> {
+  const msg = await getMessageForClassify(messageId, 0, accountEmail);
   if (!msg || msg.labelIds.length === 0) return false;
 
-  const gmail = await getGmail();
+  const gmail = await getGmail(accountEmail);
   if (!gmail) return false;
 
   const listed = await gmail.users.labels.list({ userId: "me" });
@@ -778,11 +878,15 @@ export async function messageHasAiLabel(messageId: string): Promise<boolean> {
  * List message ids added since startHistoryId.
  * Returns the latest historyId from the response (or start if empty).
  */
-export async function listHistoryMessageIds(startHistoryId: string): Promise<{
+export async function listHistoryMessageIds(
+  startHistoryId: string,
+  accountEmail: string
+): Promise<{
   messageIds: string[];
   historyId: string;
 }> {
-  const gmail = await getGmail();
+  const email = accountIdFromEmail(accountEmail);
+  const gmail = await getGmail(email);
   if (!gmail) throw new Error("Gmail not connected");
 
   const messageIds = new Set<string>();
@@ -819,7 +923,7 @@ export async function listHistoryMessageIds(startHistoryId: string): Promise<{
     if (status === 404) {
       const profile = await gmail.users.getProfile({ userId: "me" });
       const fresh = profile.data.historyId != null ? String(profile.data.historyId) : startHistoryId;
-      await persistMonitorFields({ historyId: fresh });
+      await persistMonitorFields(email, { historyId: fresh });
       return { messageIds: [], historyId: fresh };
     }
     throw e;
@@ -828,12 +932,17 @@ export async function listHistoryMessageIds(startHistoryId: string): Promise<{
   return { messageIds: [...messageIds], historyId: latestHistoryId };
 }
 
-export async function advanceHistoryId(historyId: string): Promise<void> {
-  await persistMonitorFields({ historyId });
+export async function advanceHistoryId(
+  historyId: string,
+  accountEmail: string
+): Promise<void> {
+  await persistMonitorFields(accountEmail, { historyId });
 }
 
 export interface ProcessedGmailMessage {
   _id: string;
+  /** Connected mailbox that received / labeled this message. */
+  monitorEmail?: string;
   /** Gmail thread id; falls back to message id for legacy rows. */
   threadId?: string;
   labelName: string;
@@ -864,20 +973,78 @@ export interface InboxEmailItem {
   reason?: string;
   processedAt: string;
   read: boolean;
+  monitorEmail: string;
 }
 
-export async function wasMessageProcessed(messageId: string): Promise<boolean> {
+export async function wasMessageProcessed(
+  messageId: string,
+  monitorEmail?: string | null
+): Promise<boolean> {
   const db = await getDb();
+  const filter: Record<string, unknown> = { _id: messageId };
+  if (monitorEmail?.trim()) {
+    filter.monitorEmail = accountIdFromEmail(monitorEmail);
+  }
   const found = await db
     .collection<ProcessedGmailMessage>(collections.gmailProcessedMessages)
-    .findOne({ _id: messageId }, { projection: { _id: 1 } });
+    .findOne(filter, { projection: { _id: 1 } });
   return Boolean(found);
+}
+
+export type ThreadLabelResolution =
+  | { action: "inherit"; leaf: string }
+  /** Same thread + To already has processed mail, but no label to copy. */
+  | { action: "skip" }
+  /** No prior processed mail in this thread + To — classify as new. */
+  | { action: "classify" };
+
+/**
+ * Resolve labeling for a message in a Gmail thread (same To address).
+ * Replies inherit a prior label; if none exists, skip (no OpenAI).
+ * First message in the thread still goes to classify.
+ */
+export async function resolveThreadLabel(
+  threadId: string,
+  toAddress: string,
+  excludeMessageId?: string,
+  monitorEmail?: string | null
+): Promise<ThreadLabelResolution> {
+  const tid = threadId.trim();
+  const to = toAddress.trim().toLowerCase();
+  if (!tid || !to) return { action: "classify" };
+
+  const db = await getDb();
+  const filter: Record<string, unknown> = {
+    threadId: tid,
+    to,
+  };
+  if (monitorEmail?.trim()) {
+    filter.monitorEmail = accountIdFromEmail(monitorEmail);
+  }
+  if (excludeMessageId?.trim()) {
+    filter._id = { $ne: excludeMessageId.trim() };
+  }
+
+  const row = await db
+    .collection<ProcessedGmailMessage>(collections.gmailProcessedMessages)
+    .find(filter)
+    .sort({ processedAt: 1 })
+    .project({ labelName: 1 })
+    .limit(1)
+    .next();
+
+  if (!row) return { action: "classify" };
+
+  const leaf = row.labelName?.trim() ?? "";
+  if (!leaf) return { action: "skip" };
+  return { action: "inherit", leaf };
 }
 
 export async function markMessageProcessed(
   messageId: string,
   fields: {
     labelName: string;
+    monitorEmail?: string;
     threadId?: string;
     subject?: string;
     from?: string;
@@ -890,11 +1057,15 @@ export async function markMessageProcessed(
   }
 ): Promise<void> {
   const db = await getDb();
+  const monitor = fields.monitorEmail?.trim()
+    ? accountIdFromEmail(fields.monitorEmail)
+    : undefined;
   await db.collection<ProcessedGmailMessage>(collections.gmailProcessedMessages).updateOne(
     { _id: messageId },
     {
       $set: {
         labelName: fields.labelName,
+        ...(monitor ? { monitorEmail: monitor } : {}),
         threadId: fields.threadId?.trim() || messageId,
         subject: fields.subject ?? "",
         from: fields.from ?? "",
@@ -958,6 +1129,7 @@ function mapInboxRow(row: ProcessedGmailMessage): InboxEmailItem {
         ? row.processedAt.toISOString()
         : new Date(row.processedAt).toISOString(),
     read: row.read === true,
+    monitorEmail: row.monitorEmail?.trim() || "",
   };
 }
 
@@ -969,16 +1141,17 @@ const INBOX_VISIBLE = {
 /** Inbox rows written by the Pub/Sub webhook (newest first), including full threads. */
 export async function listInboxEmails(
   limit = 40,
-  sinceIso?: string
+  sinceIso?: string,
+  monitorEmail?: string | null
 ): Promise<InboxEmailItem[]> {
   const db = await getDb();
   const collection = db.collection<ProcessedGmailMessage>(
     collections.gmailProcessedMessages
   );
-  const baseFilter: {
-    processedAt?: { $gt: Date };
-    labelName: { $nin: string[] };
-  } = { ...INBOX_VISIBLE };
+  const baseFilter: Record<string, unknown> = { ...INBOX_VISIBLE };
+  if (monitorEmail?.trim()) {
+    baseFilter.monitorEmail = accountIdFromEmail(monitorEmail);
+  }
 
   if (sinceIso) {
     const since = new Date(sinceIso);
@@ -1000,15 +1173,20 @@ export async function listInboxEmails(
   ];
 
   // Pull every stored message in those threads so the UI can show conversations.
+  const threadFilter: Record<string, unknown> = {
+    ...INBOX_VISIBLE,
+    $or: [
+      { threadId: { $in: threadIds } },
+      // Legacy rows without threadId used message id as identity.
+      { _id: { $in: threadIds }, threadId: { $exists: false } },
+    ],
+  };
+  if (monitorEmail?.trim()) {
+    threadFilter.monitorEmail = accountIdFromEmail(monitorEmail);
+  }
+
   const threadRows = await collection
-    .find({
-      ...INBOX_VISIBLE,
-      $or: [
-        { threadId: { $in: threadIds } },
-        // Legacy rows without threadId used message id as identity.
-        { _id: { $in: threadIds }, threadId: { $exists: false } },
-      ],
-    })
+    .find(threadFilter)
     .sort({ processedAt: -1 })
     .limit(300)
     .toArray();

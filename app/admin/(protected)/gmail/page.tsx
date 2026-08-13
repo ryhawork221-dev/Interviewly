@@ -11,17 +11,14 @@ import {
   Link2Off,
   Mail,
   Plus,
-  Radio,
   RefreshCw,
-  ShieldAlert,
   Square,
-  Tags,
   Trash2,
   X,
 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
+import { Badge, badgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -39,7 +36,6 @@ import {
   ResizablePanelGroup,
 } from "@/components/ui/resizable";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
@@ -51,12 +47,10 @@ import {
   CLASSIFY_MODEL_OPTIONS,
   DEFAULT_CLASSIFY_MODEL,
   DEFAULT_CLASSIFY_PROMPT,
-  classifyFiltersRuleCount,
   emptyClassifyFilterGroup,
   emptyClassifyFilters,
   formatClassifyFiltersCode,
   normalizeClassifyFilters,
-  summarizeClassifyFilters,
 } from "@/lib/google/classifyFilters";
 import { cn } from "@/lib/utils";
 
@@ -111,8 +105,16 @@ interface WatchInfo {
   classifyFilters: ClassifyFilters;
 }
 
+interface AccountStatus {
+  email: string;
+  updatedAt?: string | Date | null;
+  refreshToken: RefreshTokenInfo | null;
+  watch: WatchInfo;
+}
+
 interface StatusResponse {
   connected: boolean;
+  accounts?: AccountStatus[];
   email?: string | null;
   refreshToken?: RefreshTokenInfo | null;
   watch?: WatchInfo | null;
@@ -265,9 +267,21 @@ function formatRemaining(ms: number): string {
   const d = Math.floor(totalSec / 86400);
   const h = Math.floor((totalSec % 86400) / 3600);
   const m = Math.floor((totalSec % 3600) / 60);
-  if (d > 0) return `${d}d ${h}h`;
-  if (h > 0) return `${h}h ${m}m`;
-  return `${m}m`;
+  const s = totalSec % 60;
+  if (d > 0) return `${d}d ${h}h ${m}m ${s}s`;
+  if (h > 0) return `${h}h ${m}m ${s}s`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+}
+
+/** Under 1h (or already expired) → emphasize with a reddish countdown. */
+const TIMEOUT_SOON_MS = 60 * 60 * 1000;
+
+function timeoutClass(ms: number | null): string | undefined {
+  if (ms == null) return undefined;
+  if (ms <= 0) return "text-destructive";
+  if (ms <= TIMEOUT_SOON_MS) return "text-red-600 dark:text-red-400";
+  return undefined;
 }
 
 function formatRelative(iso: string): string {
@@ -289,54 +303,6 @@ function displayLabel(name: string): string {
   const slash = cleaned.lastIndexOf("/");
   if (slash >= 0) return cleaned.slice(slash + 1).trim() || cleaned;
   return cleaned;
-}
-
-/** Bare recipient address for tree grouping / filtering. */
-function recipientKey(to: string): string {
-  const trimmed = to.trim();
-  if (!trimmed) return "(unknown)";
-  const angle = trimmed.match(/<([^>]+)>/);
-  const candidate = (angle?.[1] ?? trimmed).trim();
-  const email = candidate.match(/[^\s<>",]+@[^\s<>",]+/);
-  return (email?.[0] ?? candidate).toLowerCase() || "(unknown)";
-}
-
-interface InboxFilter {
-  to: string | null;
-  label: string | null;
-}
-
-interface FilterTreeNode {
-  to: string;
-  count: number;
-  labels: { name: string; count: number }[];
-}
-
-function buildFilterTree(emails: InboxEmail[]): FilterTreeNode[] {
-  const byTo = new Map<string, Map<string, number>>();
-  for (const email of emails) {
-    const to = recipientKey(email.to);
-    const label = displayLabel(email.labelName) || "Uncategorized";
-    let labels = byTo.get(to);
-    if (!labels) {
-      labels = new Map();
-      byTo.set(to, labels);
-    }
-    labels.set(label, (labels.get(label) ?? 0) + 1);
-  }
-
-  return [...byTo.entries()]
-    .map(([to, labels]) => {
-      const labelEntries = [...labels.entries()]
-        .map(([name, count]) => ({ name, count }))
-        .sort((a, b) => a.name.localeCompare(b.name));
-      return {
-        to,
-        count: labelEntries.reduce((sum, l) => sum + l.count, 0),
-        labels: labelEntries,
-      };
-    })
-    .sort((a, b) => a.to.localeCompare(b.to));
 }
 
 function senderName(from: string): string {
@@ -688,12 +654,15 @@ function filtersForDialog(raw: unknown): ClassifyFilters {
   };
 }
 
-function useQueryFlash(): { connected: boolean; error: string | null } {
+function useQueryFlash(): { connected: boolean; email: string | null; error: string | null } {
   const [state] = useState(() => {
-    if (typeof window === "undefined") return { connected: false, error: null as string | null };
+    if (typeof window === "undefined") {
+      return { connected: false, email: null as string | null, error: null as string | null };
+    }
     const params = new URLSearchParams(window.location.search);
     return {
       connected: params.get("connected") === "1",
+      email: params.get("email"),
       error: params.get("error"),
     };
   });
@@ -707,22 +676,22 @@ function useQueryFlash(): { connected: boolean; error: string | null } {
 
 export default function AdminGmailPage() {
   const flash = useQueryFlash();
-  const [connected, setConnected] = useState(false);
-  const [email, setEmail] = useState<string | null>(null);
-  const [refreshToken, setRefreshToken] = useState<RefreshTokenInfo | null>(null);
-  const [watch, setWatch] = useState<WatchInfo | null>(null);
+  const [accounts, setAccounts] = useState<AccountStatus[]>([]);
+  const [selectedEmail, setSelectedEmail] = useState<string | null>(null);
   const [emails, setEmails] = useState<InboxEmail[]>([]);
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [expandedMessageIds, setExpandedMessageIds] = useState<Set<string>>(
     () => new Set()
   );
-  const [inboxFilter, setInboxFilter] = useState<InboxFilter>({ to: null, label: null });
-  const [expandedTos, setExpandedTos] = useState<Set<string>>(() => new Set());
   const [loading, setLoading] = useState(true);
   const [inboxLoading, setInboxLoading] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(flash.error);
+  const [connectedNotice, setConnectedNotice] = useState<{
+    email: string | null;
+  } | null>(flash.connected ? { email: flash.email } : null);
+  const [oauthConnecting, setOauthConnecting] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
   const [startingWatch, setStartingWatch] = useState(false);
   const [stoppingWatch, setStoppingWatch] = useState(false);
@@ -730,11 +699,24 @@ export default function AdminGmailPage() {
 
   const [watchDialogOpen, setWatchDialogOpen] = useState(false);
   const [dialogMode, setDialogMode] = useState<"watch" | "filters">("watch");
+  const [dialogAccountEmail, setDialogAccountEmail] = useState<string | null>(null);
   const [dialogFilters, setDialogFilters] = useState<ClassifyFilters>(() =>
     filtersForDialog(null)
   );
   const [filterDialogTab, setFilterDialogTab] = useState<"openai" | "fields">("fields");
   const [savingFilters, setSavingFilters] = useState(false);
+
+  const selectedAccount = useMemo(() => {
+    if (selectedEmail) {
+      const found = accounts.find((a) => a.email === selectedEmail);
+      if (found) return found;
+    }
+    return accounts[0] ?? null;
+  }, [accounts, selectedEmail]);
+
+  const connected = accounts.length > 0;
+  const email = selectedAccount?.email ?? null;
+  const watch = selectedAccount?.watch ?? null;
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 1000);
@@ -744,55 +726,8 @@ export default function AdminGmailPage() {
   const watchExpires = watch?.watchExpirationIso ? new Date(watch.watchExpirationIso) : null;
   const watchRemainingMs = watchExpires ? watchExpires.getTime() - now.getTime() : null;
   const watchActive = watchRemainingMs != null && watchRemainingMs > 0;
-  const activeFilters = useMemo(
-    () => normalizeClassifyFilters(watch?.classifyFilters),
-    [watch?.classifyFilters]
-  );
-  const activeGroupCount = activeFilters.groups.length;
-  const activeSummary = useMemo(
-    () => summarizeClassifyFilters(activeFilters).slice(0, 8),
-    [activeFilters]
-  );
 
-  const tokenExpires = refreshToken?.expiresAt ? new Date(refreshToken.expiresAt) : null;
-  const tokenRemainingMs = tokenExpires ? tokenExpires.getTime() - now.getTime() : null;
-
-  const filterTree = useMemo(() => buildFilterTree(emails), [emails]);
-
-  const filteredEmails = useMemo(() => {
-    if (!inboxFilter.to && !inboxFilter.label) return emails;
-    return emails.filter((email) => {
-      const to = recipientKey(email.to);
-      if (inboxFilter.to && to !== inboxFilter.to) return false;
-      if (inboxFilter.label) {
-        const label = displayLabel(email.labelName) || "Uncategorized";
-        if (label !== inboxFilter.label) return false;
-      }
-      return true;
-    });
-  }, [emails, inboxFilter]);
-
-  const threads = useMemo(() => groupEmailsIntoThreads(filteredEmails), [filteredEmails]);
-
-  // Keep toEmail nodes expanded when first seen / when selected.
-  useEffect(() => {
-    if (filterTree.length === 0) return;
-    setExpandedTos((prev) => {
-      const next = new Set(prev);
-      let changed = false;
-      if (prev.size === 0) {
-        for (const node of filterTree) {
-          next.add(node.to);
-          changed = true;
-        }
-      }
-      if (inboxFilter.to && !next.has(inboxFilter.to)) {
-        next.add(inboxFilter.to);
-        changed = true;
-      }
-      return changed ? next : prev;
-    });
-  }, [filterTree, inboxFilter.to]);
+  const threads = useMemo(() => groupEmailsIntoThreads(emails), [emails]);
 
   const selectedThread = useMemo(() => {
     if (selectedThreadId) {
@@ -821,21 +756,42 @@ export default function AdminGmailPage() {
   }, []);
 
   const newestProcessedAt = emails[0]?.processedAt;
-  const dialogRuleCount = classifyFiltersRuleCount(dialogFilters);
 
-  const openWatchDialog = useCallback(() => {
-    setDialogMode("watch");
-    setFilterDialogTab("fields");
-    setDialogFilters(filtersForDialog(watch?.classifyFilters));
-    setWatchDialogOpen(true);
-  }, [watch?.classifyFilters]);
+  const openWatchDialog = useCallback(
+    (accountEmail?: string | null) => {
+      const target =
+        accountEmail?.trim() ||
+        selectedEmail ||
+        accounts[0]?.email ||
+        null;
+      if (target) setSelectedEmail(target);
+      setDialogAccountEmail(target);
+      const acct = accounts.find((a) => a.email === target) ?? selectedAccount;
+      setDialogMode("watch");
+      setFilterDialogTab("fields");
+      setDialogFilters(filtersForDialog(acct?.watch.classifyFilters));
+      setWatchDialogOpen(true);
+    },
+    [accounts, selectedAccount, selectedEmail]
+  );
 
-  const openFiltersDialog = useCallback(() => {
-    setDialogMode("filters");
-    setFilterDialogTab("fields");
-    setDialogFilters(filtersForDialog(watch?.classifyFilters));
-    setWatchDialogOpen(true);
-  }, [watch?.classifyFilters]);
+  const openFiltersDialog = useCallback(
+    (accountEmail?: string | null) => {
+      const target =
+        accountEmail?.trim() ||
+        selectedEmail ||
+        accounts[0]?.email ||
+        null;
+      if (target) setSelectedEmail(target);
+      setDialogAccountEmail(target);
+      const acct = accounts.find((a) => a.email === target) ?? selectedAccount;
+      setDialogMode("filters");
+      setFilterDialogTab("fields");
+      setDialogFilters(filtersForDialog(acct?.watch.classifyFilters));
+      setWatchDialogOpen(true);
+    },
+    [accounts, selectedAccount, selectedEmail]
+  );
 
   const updateDialogGroup = useCallback((index: number, next: ClassifyFilterGroup) => {
     setDialogFilters((prev) => ({
@@ -893,57 +849,151 @@ export default function AdminGmailPage() {
   const loadStatus = useCallback(async () => {
     const res = await fetch("/api/admin/gmail/status", { cache: "no-store" });
     const data = (await res.json()) as StatusResponse;
-    setConnected(Boolean(data.connected));
-    setEmail(data.email ?? null);
-    setRefreshToken(data.refreshToken ?? null);
-    setWatch(
-      data.watch
-        ? {
-            ...data.watch,
-            classifyFilters: normalizeClassifyFilters(data.watch.classifyFilters),
-          }
-        : null
-    );
+    const nextAccounts: AccountStatus[] = (data.accounts ?? []).map((a) => ({
+      email: a.email,
+      updatedAt: a.updatedAt ?? null,
+      refreshToken: a.refreshToken ?? null,
+      watch: {
+        ...a.watch,
+        classifyFilters: normalizeClassifyFilters(a.watch?.classifyFilters),
+      },
+    }));
+    // Legacy single-account response fallback.
+    if (nextAccounts.length === 0 && data.email) {
+      nextAccounts.push({
+        email: data.email,
+        updatedAt: null,
+        refreshToken: data.refreshToken ?? null,
+        watch: data.watch
+          ? {
+              ...data.watch,
+              classifyFilters: normalizeClassifyFilters(data.watch.classifyFilters),
+            }
+          : {
+              historyId: null,
+              watchExpiration: null,
+              watchExpirationIso: null,
+              classifyFilters: emptyClassifyFilters(),
+            },
+      });
+    }
+    setAccounts(nextAccounts);
+    setSelectedEmail((prev) => {
+      if (prev && nextAccounts.some((a) => a.email === prev)) return prev;
+      return nextAccounts[0]?.email ?? null;
+    });
     return data;
   }, []);
 
-  const loadInbox = useCallback(async (opts?: { silent?: boolean; since?: string }) => {
-    if (!opts?.silent) setInboxLoading(true);
-    try {
-      const params = new URLSearchParams();
-      params.set("limit", String(INBOX_PAGE_SIZE));
-      if (opts?.since) params.set("since", opts.since);
-      const res = await fetch(`/api/admin/gmail/inbox?${params}`, { cache: "no-store" });
-      const data = (await res.json()) as InboxResponse;
-      if (data.error) setError(data.error);
+  const loadInbox = useCallback(
+    async (opts?: { silent?: boolean; since?: string; monitor?: string | null }) => {
+      if (!opts?.silent) setInboxLoading(true);
+      try {
+        const params = new URLSearchParams();
+        params.set("limit", String(INBOX_PAGE_SIZE));
+        if (opts?.since) params.set("since", opts.since);
+        const monitor = opts?.monitor ?? selectedEmail;
+        if (monitor) params.set("monitor", monitor);
+        const res = await fetch(`/api/admin/gmail/inbox?${params}`, { cache: "no-store" });
+        const data = (await res.json()) as InboxResponse;
+        if (data.error) setError(data.error);
 
-      const next = (data.emails ?? []).map(normalizeInboxEmail);
-      if (opts?.since) {
-        if (next.length === 0) return;
-        setEmails((prev) => {
-          const seen = new Set(prev.map((e) => e.id));
-          const merged = [...next.filter((e) => !seen.has(e.id)), ...prev];
-          return merged.slice(0, 200);
-        });
-        setSelectedThreadId((prev) => prev ?? next[0]?.threadId ?? null);
-        setSelectedId((prev) => prev ?? next[0]?.id ?? null);
-      } else {
-        setEmails(next);
-        setSelectedThreadId((prev) => {
-          if (prev && next.some((e) => e.threadId === prev)) return prev;
-          return next[0]?.threadId ?? null;
-        });
-        setSelectedId((prev) => {
-          if (prev && next.some((e) => e.id === prev)) return prev;
-          return next[0]?.id ?? null;
-        });
+        const next = (data.emails ?? []).map(normalizeInboxEmail);
+        if (opts?.since) {
+          if (next.length === 0) return;
+          setEmails((prev) => {
+            const seen = new Set(prev.map((e) => e.id));
+            const merged = [...next.filter((e) => !seen.has(e.id)), ...prev];
+            return merged.slice(0, 200);
+          });
+          setSelectedThreadId((prev) => prev ?? next[0]?.threadId ?? null);
+          setSelectedId((prev) => prev ?? next[0]?.id ?? null);
+        } else {
+          setEmails(next);
+          setSelectedThreadId((prev) => {
+            if (prev && next.some((e) => e.threadId === prev)) return prev;
+            return next[0]?.threadId ?? null;
+          });
+          setSelectedId((prev) => {
+            if (prev && next.some((e) => e.id === prev)) return prev;
+            return next[0]?.id ?? null;
+          });
+        }
+      } catch {
+        setError("Could not load webhook inbox.");
+      } finally {
+        setInboxLoading(false);
       }
-    } catch {
-      setError("Could not load webhook inbox.");
-    } finally {
-      setInboxLoading(false);
+    },
+    [selectedEmail]
+  );
+
+  const connectGoogleAccount = useCallback(() => {
+    if (oauthConnecting) return;
+    const width = 520;
+    const height = 720;
+    const left = Math.round(window.screenX + Math.max(0, (window.outerWidth - width) / 2));
+    const top = Math.round(window.screenY + Math.max(0, (window.outerHeight - height) / 2));
+    const popup = window.open(
+      "/api/admin/gmail/auth?popup=1",
+      "gmail-oauth",
+      `popup=yes,width=${width},height=${height},left=${left},top=${top}`
+    );
+    if (!popup) {
+      window.location.href = "/api/admin/gmail/auth";
+      return;
     }
-  }, []);
+
+    setOauthConnecting(true);
+    setError(null);
+
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.clearInterval(closedTimer);
+      window.removeEventListener("message", onMessage);
+      setOauthConnecting(false);
+      try {
+        popup.close();
+      } catch {
+        // ignore
+      }
+    };
+
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data as {
+        type?: string;
+        connected?: boolean;
+        email?: string;
+        error?: string;
+      } | null;
+      if (!data || data.type !== "gmail-oauth") return;
+      finish();
+      if (data.error) {
+        setConnectedNotice(null);
+        setError(data.error);
+        return;
+      }
+      if (data.connected) {
+        const connectedEmail = data.email?.trim() || null;
+        setConnectedNotice({ email: connectedEmail });
+        void (async () => {
+          await loadStatus();
+          if (connectedEmail) {
+            setSelectedEmail(connectedEmail);
+            await loadInbox({ monitor: connectedEmail });
+          }
+        })();
+      }
+    };
+
+    window.addEventListener("message", onMessage);
+    const closedTimer = window.setInterval(() => {
+      if (popup.closed) finish();
+    }, 400);
+  }, [oauthConnecting, loadStatus, loadInbox]);
 
   const deleteMessages = useCallback(
     async (messageIds: string[], label: string) => {
@@ -1008,23 +1058,42 @@ export default function AdminGmailPage() {
     return () => window.clearInterval(id);
   }, [connected, loadStatus]);
 
-  const disconnect = useCallback(async () => {
-    setDisconnecting(true);
-    try {
-      await fetch("/api/admin/gmail/disconnect", { method: "POST" });
-      setConnected(false);
-      setEmail(null);
-      setRefreshToken(null);
-      setWatch(null);
-      setEmails([]);
-      setSelectedThreadId(null);
-      setSelectedId(null);
-    } finally {
-      setDisconnecting(false);
-    }
-  }, []);
+  // Reload inbox when switching monitor accounts.
+  useEffect(() => {
+    if (!selectedEmail || loading) return;
+    void loadInbox({ monitor: selectedEmail });
+  }, [selectedEmail]); // eslint-disable-line react-hooks/exhaustive-deps -- intentional: switch only
+
+  const disconnect = useCallback(
+    async (accountEmail?: string | null) => {
+      const target = accountEmail?.trim() || email;
+      if (!target) return;
+      if (!confirm(`Disconnect ${target}? Watch will stop for this mailbox.`)) return;
+      setDisconnecting(true);
+      try {
+        await fetch("/api/admin/gmail/disconnect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: target }),
+        });
+        setAccounts((prev) => prev.filter((a) => a.email !== target));
+        setSelectedEmail((prev) => (prev === target ? null : prev));
+        if (selectedEmail === target || !selectedEmail) {
+          setEmails([]);
+          setSelectedThreadId(null);
+          setSelectedId(null);
+        }
+        await loadStatus();
+      } finally {
+        setDisconnecting(false);
+      }
+    },
+    [email, loadStatus, selectedEmail]
+  );
 
   const confirmStartWatch = useCallback(async () => {
+    const target = dialogAccountEmail || email;
+    if (!target) return;
     setStartingWatch(true);
     setError(null);
     try {
@@ -1032,7 +1101,7 @@ export default function AdminGmailPage() {
       const res = await fetch("/api/admin/gmail/watch/start", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ classifyFilters: payload }),
+        body: JSON.stringify({ email: target, classifyFilters: payload }),
       });
       const data = (await res.json()) as { ok?: boolean; error?: string };
       if (!res.ok || data.ok === false) {
@@ -1046,9 +1115,11 @@ export default function AdminGmailPage() {
     } finally {
       setStartingWatch(false);
     }
-  }, [dialogFilters, loadStatus]);
+  }, [dialogAccountEmail, dialogFilters, email, loadStatus]);
 
   const confirmSaveFilters = useCallback(async () => {
+    const target = dialogAccountEmail || email;
+    if (!target) return;
     setSavingFilters(true);
     setError(null);
     try {
@@ -1056,7 +1127,7 @@ export default function AdminGmailPage() {
       const res = await fetch("/api/admin/gmail/filters", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ classifyFilters: payload }),
+        body: JSON.stringify({ email: target, classifyFilters: payload }),
       });
       const data = (await res.json()) as { ok?: boolean; error?: string };
       if (!res.ok || data.ok === false) {
@@ -1066,11 +1137,11 @@ export default function AdminGmailPage() {
       setWatchDialogOpen(false);
       await loadStatus();
     } catch {
-      setError("Could not save classify filters.");
+      setError("Could not save filters.");
     } finally {
       setSavingFilters(false);
     }
-  }, [dialogFilters, loadStatus]);
+  }, [dialogAccountEmail, dialogFilters, email, loadStatus]);
 
   const confirmDialog = useCallback(async () => {
     if (dialogMode === "filters") {
@@ -1080,20 +1151,30 @@ export default function AdminGmailPage() {
     await confirmStartWatch();
   }, [dialogMode, confirmSaveFilters, confirmStartWatch]);
 
-  const stopWatch = useCallback(async () => {
-    setStoppingWatch(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/admin/gmail/watch/stop", { method: "POST" });
-      const data = (await res.json()) as { ok?: boolean; error?: string };
-      if (!res.ok || data.ok === false) setError(data.error ?? "Failed to stop watch");
-      await loadStatus();
-    } catch {
-      setError("Could not stop Gmail watch.");
-    } finally {
-      setStoppingWatch(false);
-    }
-  }, [loadStatus]);
+  const stopWatch = useCallback(
+    async (accountEmail?: string | null) => {
+      const target = accountEmail?.trim() || email;
+      if (!target) return;
+      if (target !== email) setSelectedEmail(target);
+      setStoppingWatch(true);
+      setError(null);
+      try {
+        const res = await fetch("/api/admin/gmail/watch/stop", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: target }),
+        });
+        const data = (await res.json()) as { ok?: boolean; error?: string };
+        if (!res.ok || data.ok === false) setError(data.error ?? "Failed to stop watch");
+        await loadStatus();
+      } catch {
+        setError("Could not stop Gmail watch.");
+      } finally {
+        setStoppingWatch(false);
+      }
+    },
+    [email, loadStatus]
+  );
 
   const watchBusy = startingWatch || stoppingWatch || savingFilters;
   const dialogBusy = startingWatch || savingFilters;
@@ -1102,15 +1183,17 @@ export default function AdminGmailPage() {
     <div
       className={cn(
         "mx-auto flex max-h-full min-h-0 w-full max-w-400 flex-col px-3 py-4 sm:px-4 lg:px-6",
-        (connected || loading) && "h-full overflow-hidden",
+        !loading && "h-full overflow-hidden",
       )}
     >
-      {(flash.connected || error) && (
+      {(connectedNotice || error) && (
         <div className="mb-3 space-y-2">
-          {flash.connected && (
+          {connectedNotice && (
             <Alert>
               <AlertDescription>
-                Google connected. Reconnect if you still have read-only scope, then start watch.
+                {connectedNotice.email
+                  ? `Connected ${connectedNotice.email}. Start watch on that mailbox so new mail is labeled.`
+                  : "Google connected. Start watch so new mail is labeled."}
               </AlertDescription>
             </Alert>
           )}
@@ -1124,262 +1207,213 @@ export default function AdminGmailPage() {
 
       {loading ? (
         <InboxPaneSkeleton />
-      ) : !connected ? (
-        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/20 px-6 py-16 text-center">
-          <div className="mb-4 flex size-14 items-center justify-center rounded-full bg-background shadow-sm ring-1 ring-border">
-            <Mail className="size-6 text-muted-foreground" />
-          </div>
-          <h1 className="text-xl font-semibold tracking-tight">Connect Gmail</h1>
-          <p className="mt-2 max-w-md text-sm text-muted-foreground">
-            Authorize the mailbox, start push watch, and new Inbox mail will appear here after the
-            webhook labels it.
-          </p>
-          <Button className="mt-6" render={<a href="/api/admin/gmail/auth" />}>
-            Connect Google account
-          </Button>
-        </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm">
-          <header className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3">
-            <div className="flex min-w-0 flex-1 items-center gap-3">
-              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted">
-                <Inbox className="size-4 text-muted-foreground" />
-              </div>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="truncate text-sm font-semibold">{email}</h1>
-                  <Badge variant="secondary">Connected</Badge>
-                  <Badge variant={watchActive ? "secondary" : "outline"}>
-                    <Radio
-                      className={cn(
-                        "size-3",
-                        watchActive ? "text-emerald-600" : "text-muted-foreground"
-                      )}
-                    />
-                    {watchActive ? "Watch live" : "Watch off"}
-                  </Badge>
-                  {watchActive && (
-                    <Badge variant="outline" className="gap-1 font-normal">
-                      <Filter className="size-3" />
-                      {activeGroupCount === 0
-                        ? `Classify all · ${activeFilters.model}`
-                        : `${activeGroupCount} filter${activeGroupCount === 1 ? "" : "s"} · ${activeFilters.model}`}
-                    </Badge>
-                  )}
-                </div>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  Webhook inbox
-                  {watchActive && watchRemainingMs != null
-                    ? ` · watch ${formatRemaining(watchRemainingMs)} left`
-                    : ""}
-                  {tokenExpires && tokenRemainingMs != null
-                    ? ` · OAuth ${formatRemaining(tokenRemainingMs)}`
-                    : ""}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant={watchActive ? "outline" : "default"}
-                disabled={watchBusy}
-                onClick={() => {
-                  if (watchActive) void stopWatch();
-                  else openWatchDialog();
-                }}
-              >
-                {watchActive ? (
-                  <>
-                    <Square className="size-3.5" />
-                    {stoppingWatch ? "Stopping…" : "Stop watch"}
-                  </>
-                ) : startingWatch ? (
-                  "Starting…"
-                ) : (
-                  "Start watch"
-                )}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={openFiltersDialog}
-                disabled={watchBusy}
-              >
-                <Filter className="size-3.5" />
-                Filters
-              </Button>
-              <Separator orientation="vertical" className="mx-1 hidden h-6 sm:block" />
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => void loadInbox()}
-                disabled={inboxLoading}
-              >
-                <RefreshCw className={cn("size-3.5", inboxLoading && "animate-spin")} />
-                Refresh
-              </Button>
-              <Button variant="outline" size="sm" render={<a href="/api/admin/gmail/auth" />}>
-                Reconnect
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => void disconnect()}
-                disabled={disconnecting}
-              >
-                <Link2Off className="size-3.5" />
-                {disconnecting ? "…" : "Disconnect"}
-              </Button>
-            </div>
-          </header>
-
-          {!watchActive && (
-            <div className="flex items-start gap-2 border-b border-border bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
-              <ShieldAlert className="mt-0.5 size-3.5 shrink-0" />
-              Push watch is off — new Gmail won’t appear until you start watch (and Pub/Sub push
-              reaches this app).
-            </div>
-          )}
-
-          {watchActive && (
-            <div className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/20 px-4 py-2">
-              <span className="text-[11px] font-medium text-muted-foreground">
-                OpenAI:
-              </span>
-              {activeSummary.map((line) => (
-                <Badge key={line} variant="secondary" className="font-mono text-[10px]">
-                  {line}
-                </Badge>
-              ))}
-              {summarizeClassifyFilters(activeFilters).length > activeSummary.length && (
-                <span className="text-[11px] text-muted-foreground">…</span>
-              )}
-            </div>
-          )}
-
           <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
-            <ResizablePanel defaultSize="18%" minSize="12%" maxSize="30%">
-              <div className="flex h-full min-h-0 flex-col border-r border-border bg-muted/20">
-                <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
-                  <Tags className="size-3.5 text-muted-foreground" />
-                  <span className="text-xs font-medium">Filters</span>
+            <ResizablePanel defaultSize="26%" minSize="18%" maxSize="40%">
+              <div className="flex h-full min-h-0 flex-col border-r border-border">
+                <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Mail className="size-3.5 shrink-0 text-muted-foreground" />
+                    <span className="truncate text-xs font-medium">Accounts</span>
+                    <span className="text-[10px] tabular-nums text-muted-foreground">
+                      {accounts.length}
+                    </span>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2"
+                    onClick={() => void loadInbox()}
+                    disabled={inboxLoading || !email}
+                    title="Refresh inbox"
+                  >
+                    <RefreshCw
+                      className={cn("size-3.5", inboxLoading && "animate-spin")}
+                    />
+                  </Button>
                 </div>
                 <ScrollArea className="min-h-0 flex-1">
-                  <div className="p-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setInboxFilter({ to: null, label: null })}
-                      className={cn(
-                        "flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs transition-colors",
-                        !inboxFilter.to && !inboxFilter.label
-                          ? "bg-muted font-medium"
-                          : "hover:bg-muted/60 text-muted-foreground"
-                      )}
-                    >
-                      <span className="flex items-center gap-2 truncate">
-                        <Inbox className="size-3.5 shrink-0" />
-                        All mail
-                      </span>
-                      <span className="tabular-nums text-[10px] text-muted-foreground">
-                        {emails.length}
-                      </span>
-                    </button>
-
-                    {filterTree.length === 0 ? (
-                      <p className="px-2 py-4 text-[11px] text-muted-foreground">
-                        No recipients yet
-                      </p>
-                    ) : (
-                      <ul className="mt-1 space-y-0.5">
-                        {filterTree.map((node) => {
-                          const expanded = expandedTos.has(node.to);
-                          const toActive =
-                            inboxFilter.to === node.to && inboxFilter.label === null;
-                          return (
-                            <li key={node.to}>
-                              <div className="flex items-center gap-0.5">
-                                <button
-                                  type="button"
-                                  aria-label={expanded ? "Collapse" : "Expand"}
-                                  className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
-                                  onClick={() =>
-                                    setExpandedTos((prev) => {
-                                      const next = new Set(prev);
-                                      if (next.has(node.to)) next.delete(node.to);
-                                      else next.add(node.to);
-                                      return next;
-                                    })
-                                  }
-                                >
-                                  <ChevronRight
-                                    className={cn(
-                                      "size-3.5 transition-transform",
-                                      expanded && "rotate-90"
-                                    )}
-                                  />
-                                </button>
-                                <button
-                                  type="button"
-                                  title={node.to}
-                                  onClick={() =>
-                                    setInboxFilter({ to: node.to, label: null })
-                                  }
+                  {accounts.length === 0 ? (
+                    <div className="px-3 py-6 text-center">
+                      <p className="text-xs text-muted-foreground">No accounts connected</p>
+                    </div>
+                  ) : (
+                  <ul>
+                    {accounts.map((account) => {
+                      const active = account.email === email;
+                      const acctWatchMs = account.watch.watchExpirationIso
+                        ? new Date(account.watch.watchExpirationIso).getTime() -
+                          now.getTime()
+                        : null;
+                      const acctWatchOn = acctWatchMs != null && acctWatchMs > 0;
+                      const acctTokenExpires = account.refreshToken?.expiresAt
+                        ? new Date(account.refreshToken.expiresAt)
+                        : null;
+                      const acctTokenMs = acctTokenExpires
+                        ? acctTokenExpires.getTime() - now.getTime()
+                        : null;
+                      const acctFilters = normalizeClassifyFilters(
+                        account.watch.classifyFilters
+                      );
+                      const acctFilterCount = acctFilters.groups.length;
+                      const acctBusy =
+                        active && (startingWatch || stoppingWatch || disconnecting);
+                      return (
+                        <li
+                          key={account.email}
+                          className={cn(
+                            "border-b border-border/70 px-3 py-2.5",
+                            active && "bg-muted/50"
+                          )}
+                        >
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedEmail(account.email)}
+                              className="min-w-0 flex-1 truncate text-left text-xs font-medium leading-none"
+                              title={account.email}
+                            >
+                              {account.email}
+                            </button>
+                            <div className="flex shrink-0 items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={oauthConnecting}
+                                className={cn(
+                                  badgeVariants({ variant: "secondary" }),
+                                  "h-5 cursor-pointer px-2 text-[10px] disabled:pointer-events-none disabled:opacity-50"
+                                )}
+                                onClick={() => connectGoogleAccount()}
+                              >
+                                <RefreshCw className="size-2.5" />
+                                {oauthConnecting ? "…" : "Reconnect"}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={acctBusy}
+                                className={cn(
+                                  badgeVariants({ variant: "outline" }),
+                                  "h-5 cursor-pointer px-2 text-[10px] disabled:pointer-events-none disabled:opacity-50"
+                                )}
+                                onClick={() => void disconnect(account.email)}
+                              >
+                                <Link2Off className="size-2.5" />
+                                {active && disconnecting ? "…" : "Disconnect"}
+                              </button>
+                            </div>
+                          </div>
+                          <div className="mt-2 flex items-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedEmail(account.email)}
+                              className="min-w-0 flex-1 text-left"
+                            >
+                              <div className="grid grid-cols-[3.25rem_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-[10px] leading-snug">
+                                <span className="text-muted-foreground">OAuth</span>
+                                <span
                                   className={cn(
-                                    "flex min-w-0 flex-1 items-center justify-between rounded-md px-1.5 py-1.5 text-left text-xs transition-colors",
-                                    toActive
-                                      ? "bg-muted font-medium"
-                                      : "hover:bg-muted/60"
+                                    "min-w-0 tabular-nums",
+                                    timeoutClass(acctTokenMs)
                                   )}
                                 >
-                                  <span className="truncate">{node.to}</span>
-                                  <span className="ml-1 shrink-0 tabular-nums text-[10px] text-muted-foreground">
-                                    {node.count}
-                                  </span>
-                                </button>
+                                  {acctTokenMs != null
+                                    ? formatRemaining(acctTokenMs)
+                                    : "unknown"}
+                                </span>
+                                <span className="text-muted-foreground">Watch</span>
+                                <span
+                                  className={cn(
+                                    "min-w-0 tabular-nums",
+                                    acctWatchOn
+                                      ? timeoutClass(acctWatchMs)
+                                      : "text-muted-foreground"
+                                  )}
+                                >
+                                  {acctWatchOn && acctWatchMs != null
+                                    ? formatRemaining(acctWatchMs)
+                                    : "off"}
+                                </span>
+                                {acctWatchOn ? (
+                                  <>
+                                    <span className="text-muted-foreground">Filters</span>
+                                    <span className="min-w-0 truncate">
+                                      {acctFilterCount === 0
+                                        ? `all · ${acctFilters.model}`
+                                        : `${acctFilterCount} · ${acctFilters.model}`}
+                                    </span>
+                                  </>
+                                ) : null}
                               </div>
-                              {expanded && (
-                                <ul className="ml-3 border-l border-border/70 pl-1.5">
-                                  {node.labels.map((lab) => {
-                                    const labelActive =
-                                      inboxFilter.to === node.to &&
-                                      inboxFilter.label === lab.name;
-                                    return (
-                                      <li key={`${node.to}:${lab.name}`}>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setInboxFilter({
-                                              to: node.to,
-                                              label: lab.name,
-                                            })
-                                          }
-                                          className={cn(
-                                            "flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-[11px] transition-colors",
-                                            labelActive
-                                              ? "bg-muted font-medium"
-                                              : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                                          )}
-                                        >
-                                          <span className="truncate">{lab.name}</span>
-                                          <span className="ml-1 shrink-0 tabular-nums text-[10px]">
-                                            {lab.count}
-                                          </span>
-                                        </button>
-                                      </li>
-                                    );
-                                  })}
-                                </ul>
-                              )}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
+                            </button>
+                            <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                disabled={watchBusy}
+                                className={cn(
+                                  badgeVariants({
+                                    variant: acctWatchOn ? "outline" : "default",
+                                  }),
+                                  "h-5 cursor-pointer px-2 text-[10px] disabled:pointer-events-none disabled:opacity-50"
+                                )}
+                                onClick={() => {
+                                  if (acctWatchOn) void stopWatch(account.email);
+                                  else openWatchDialog(account.email);
+                                }}
+                              >
+                                {acctWatchOn ? (
+                                  <>
+                                    <Square className="size-2.5" />
+                                    {active && stoppingWatch ? "…" : "Stop"}
+                                  </>
+                                ) : active && startingWatch ? (
+                                  "…"
+                                ) : (
+                                  "Start"
+                                )}
+                              </button>
+                              {acctWatchOn ? (
+                                <button
+                                  type="button"
+                                  disabled={watchBusy}
+                                  className={cn(
+                                    badgeVariants({ variant: "secondary" }),
+                                    "h-5 cursor-pointer px-2 text-[10px] disabled:pointer-events-none disabled:opacity-50"
+                                  )}
+                                  onClick={() => openFiltersDialog(account.email)}
+                                >
+                                  <Filter className="size-2.5" />
+                                  Filters
+                                  {acctFilterCount > 0 ? ` · ${acctFilterCount}` : ""}
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  )}
+                  <div className="flex flex-col items-center gap-1.5 px-3 py-3 text-center">
+                    <p className="text-[10px] leading-snug text-muted-foreground">
+                      {accounts.length === 0
+                        ? "Authorize a mailbox to watch and label inbound mail"
+                        : "Authorize another mailbox to watch and label"}
+                    </p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={oauthConnecting}
+                      onClick={() => connectGoogleAccount()}
+                    >
+                      <Plus className="size-3.5" />
+                      {oauthConnecting
+                        ? "Connecting…"
+                        : accounts.length === 0
+                          ? "Connect Google account"
+                          : "Add account"}
+                    </Button>
                   </div>
                 </ScrollArea>
               </div>
@@ -1387,37 +1421,18 @@ export default function AdminGmailPage() {
 
             <ResizableHandle withHandle />
 
-            <ResizablePanel defaultSize="32%" minSize="18%">
+            <ResizablePanel defaultSize="28%" minSize="18%">
               <div className="flex h-full min-h-0 flex-col">
-                {(inboxFilter.to || inboxFilter.label) && (
-                  <div className="flex items-center gap-2 border-b border-border px-3 py-2 text-[11px] text-muted-foreground">
-                    <span className="min-w-0 flex-1 truncate">
-                      {inboxFilter.to}
-                      {inboxFilter.label ? ` · ${inboxFilter.label}` : ""}
-                    </span>
-                    <button
-                      type="button"
-                      className="shrink-0 rounded-md p-0.5 hover:bg-muted hover:text-foreground"
-                      aria-label="Clear filter"
-                      onClick={() => setInboxFilter({ to: null, label: null })}
-                    >
-                      <X className="size-3.5" />
-                    </button>
-                  </div>
-                )}
                 <ScrollArea className="min-h-0 flex-1">
                   {inboxLoading && emails.length === 0 ? (
                     <InboxListSkeleton />
                   ) : threads.length === 0 ? (
                     <div className="flex flex-col items-center justify-center gap-2 px-6 py-16 text-center">
                       <Inbox className="size-8 text-muted-foreground/40" />
-                      <p className="text-sm font-medium">
-                        {emails.length === 0 ? "No webhook mail yet" : "No matching mail"}
-                      </p>
+                      <p className="text-sm font-medium">No webhook mail yet</p>
                       <p className="text-xs text-muted-foreground">
-                        {emails.length === 0
-                          ? "New Inbox messages show up here after Pub/Sub hits the webhook and OpenAI classifies them."
-                          : "Try another recipient or label in the filter tree."}
+                        New Inbox messages show up here after Pub/Sub hits the webhook and OpenAI
+                        classifies them.
                       </p>
                     </div>
                   ) : (
@@ -1511,7 +1526,7 @@ export default function AdminGmailPage() {
 
             <ResizableHandle withHandle />
 
-            <ResizablePanel defaultSize="50%" minSize="30%">
+            <ResizablePanel defaultSize="48%" minSize="28%">
               <div className="flex h-full min-h-0 flex-col bg-background">
                 {selectedThread ? (
                   <>

@@ -49,17 +49,91 @@ export const CLASSIFY_MODEL_OPTIONS = [
   "o4-mini",
 ] as const;
 
-export const DEFAULT_CLASSIFY_PROMPT = `You classify inbound job-search / recruiting emails for Gmail labeling.
+export const DEFAULT_CLASSIFY_PROMPT = `You classify inbound job-search and recruiting emails for Gmail labeling.
 
-Return JSON: { "label": string, "reason": string }
+The input is a JSON object containing:
+- subject
+- body
 
-Rules for "label":
-- Short Gmail-style category (1–4 words), e.g. Interview, Rejection, Offer, OA, Recruiter Follow-up, Verification Code, Application Update, Phone Screen, Take-Home, Other
-- Prefer stable, reusable category names over unique/company-specific names
-- One label only; no punctuation except spaces, hyphen, or ampersand
-- Do not invent long sentences; leaf name only (no "AI/" prefix)
+Choose exactly one category:
 
-"reason" is a brief justification (one short sentence).`;
+interviews/schedule:
+Live interview-related communications, including interview invitations, recruiter screens, scheduling, rescheduling, interview confirmations, requests for interview availability, or changes to an existing interview time.
+
+interviews/ai-assessment:
+Asynchronous or automated interview/assessment communications, including AI interviews, automated video interviews, one-way video interviews, coding assessments, technical assessments, online assessments, skills assessments, take-home assignments, or requests to complete an interview/assessment without a live interviewer.
+
+important:
+Important job-search or recruiting communications that do not fit the interview, opportunity, or rejection categories. Examples include offer-related communications, compensation discussions, requests for important candidate information or documents, background-check communications, onboarding-related hiring steps, and significant hiring-process updates.
+
+opportunity:
+Recruiter outreach, job opportunities, invitations to apply, potential roles, hiring-manager outreach, or initial discussions about a position where no interview or assessment has yet been requested.
+
+rejection:
+Application rejections, position closures, candidates not selected, candidates no longer being considered, withdrawn/cancelled positions, or confirmation that the candidate will not move forward.
+
+other:
+Application confirmations, generic application/status updates, verification codes, newsletters, marketing emails, administrative messages, or anything that does not clearly fit another category.
+
+Classification rules:
+- If the email is about scheduling, confirming, rescheduling, or coordinating a LIVE interview with a recruiter, hiring manager, interviewer, or interview panel, use "interviews/schedule".
+- If the email asks the candidate to complete an ASYNCHRONOUS or AUTOMATED interview, use "interviews/ai-assessment".
+- If the email contains an AI interview, one-way video interview, automated interview platform, coding test, technical assessment, online assessment, skills assessment, or take-home assignment, use "interviews/ai-assessment".
+- If an email contains both a job opportunity and a live interview invitation or scheduling request, use "interviews/schedule".
+- If an email contains both a job opportunity and an asynchronous interview/assessment request, use "interviews/ai-assessment".
+- If an email contains both a live interview and an assessment, determine which action the candidate is primarily being asked to complete. Use "interviews/schedule" for a live interview and "interviews/ai-assessment" when the required action is an asynchronous/automated assessment.
+- Use "opportunity" for initial recruiter outreach or discussion of a potential job when no interview or assessment has been requested.
+- Use "rejection" when the candidate is explicitly no longer being considered, even if the email also contains general status information.
+- Use "important" for significant hiring-related communications that are not an interview, opportunity, or rejection.
+- Use "other" only when none of the other categories clearly applies.
+- Base the classification on the actual content and intent of the email, not merely the subject line.
+
+Examples:
+
+1. "We'd like to schedule a 30-minute phone interview."
+→ {"label":"interviews/schedule"}
+
+2. "Please select a time for your technical interview."
+→ {"label":"interviews/schedule"}
+
+3. "Your interview has been confirmed for Tuesday at 2 PM."
+→ {"label":"interviews/schedule"}
+
+4. "Please complete your AI video interview using the link below."
+→ {"label":"interviews/ai-assessment"}
+
+5. "You have been invited to complete a HireVue assessment."
+→ {"label":"interviews/ai-assessment"}
+
+6. "Please complete the coding assessment within 72 hours."
+→ {"label":"interviews/ai-assessment"}
+
+7. "I have an exciting Senior Software Engineer opportunity I'd like to discuss."
+→ {"label":"opportunity"}
+
+8. "Thank you for applying. We have decided not to move forward."
+→ {"label":"rejection"}
+
+9. "Please provide your compensation expectations and work authorization information."
+→ {"label":"important"}
+
+10. "Thank you for applying to our Software Engineer position. We received your application."
+→ {"label":"other"}
+
+Return exactly one valid JSON object containing only the category label:
+
+{"label":"interviews/schedule"}
+
+The "label" value must be exactly one of:
+
+interviews/schedule
+interviews/ai-assessment
+important
+opportunity
+other
+rejection
+
+Do not include an email address, label prefix, reason, additional field, Markdown, or explanatory text.`;
 
 export function emptyFieldRules(): FieldFilterRules {
   return { include: [], exclude: [] };

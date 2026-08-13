@@ -16,14 +16,16 @@ export async function POST(request: Request): Promise<Response> {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const account = await loadStoredAccount();
-  if (!account) {
-    return NextResponse.json({ error: "Gmail not connected" }, { status: 400 });
-  }
-
+  let accountEmail: string | undefined;
   let classifyFilters: ReturnType<typeof normalizeClassifyFilters> | undefined;
   try {
-    const body = (await request.json()) as { classifyFilters?: unknown };
+    const body = (await request.json()) as {
+      email?: unknown;
+      classifyFilters?: unknown;
+    };
+    if (typeof body.email === "string" && body.email.trim()) {
+      accountEmail = body.email.trim();
+    }
     if (body.classifyFilters !== undefined) {
       classifyFilters = normalizeClassifyFilters(body.classifyFilters);
     }
@@ -32,12 +34,19 @@ export async function POST(request: Request): Promise<Response> {
     classifyFilters = undefined;
   }
 
+  const account = await loadStoredAccount(accountEmail);
+  if (!account) {
+    return NextResponse.json({ error: "Gmail not connected" }, { status: 400 });
+  }
+
   try {
-    const watch = await startOrRenewWatch(
-      classifyFilters !== undefined ? { classifyFilters } : undefined
-    );
+    const watch = await startOrRenewWatch({
+      accountEmail: account.email,
+      ...(classifyFilters !== undefined ? { classifyFilters } : {}),
+    });
     return NextResponse.json({
       ok: true,
+      email: watch.email,
       historyId: watch.historyId,
       expiration: watch.expiration,
       expirationIso: watch.expiration

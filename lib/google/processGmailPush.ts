@@ -1,5 +1,6 @@
 import { classifyEmailForLabel } from "@/lib/google/classifyEmail";
 import {
+  accountIdFromEmail,
   advanceHistoryId,
   AI_LABEL_PARENT,
   applyLabel,
@@ -14,6 +15,7 @@ import {
   messageMatchesClassifyFilters,
   pickLabelToAddress,
   renewWatchIfExpiringSoon,
+  resolveThreadLabel,
   wasMessageProcessed,
 } from "@/lib/google/gmail";
 import { google } from "googleapis";
@@ -23,11 +25,12 @@ export interface ProcessPushResult {
   skipped: number;
   errors: string[];
   historyId: string | null;
+  email: string | null;
 }
 
 /** Legacy AI/* label ids from older builds that nested classifier labels. */
-async function listLegacyAiLabelIds(): Promise<Set<string>> {
-  const client = await getAuthorizedClient();
+async function listLegacyAiLabelIds(accountEmail: string): Promise<Set<string>> {
+  const client = await getAuthorizedClient(accountEmail);
   if (!client) return new Set();
   const gmail = google.gmail({ version: "v1", auth: client });
   const listed = await gmail.users.labels.list({ userId: "me" });
@@ -40,33 +43,48 @@ async function listLegacyAiLabelIds(): Promise<Set<string>> {
   );
 }
 
-/** Sync history since the stored cursor, classify new inbox mail, apply labels. */
-export async function processGmailPushNotification(): Promise<ProcessPushResult> {
-  const account = await loadStoredAccount();
+/**
+ * Sync history for one connected mailbox, classify new inbox mail, apply labels.
+ * `accountEmail` must match a stored Google account (Pub/Sub `emailAddress`).
+ */
+export async function processGmailPushNotification(
+  accountEmail: string
+): Promise<ProcessPushResult> {
+  const email = accountIdFromEmail(accountEmail);
+  const empty = {
+    processed: 0,
+    skipped: 0,
+    errors: [] as string[],
+    historyId: null as string | null,
+    email: email || null,
+  };
+  if (!email) {
+    return { ...empty, errors: ["Missing account email"] };
+  }
+
+  const account = await loadStoredAccount(email);
   if (!account) {
-    return { processed: 0, skipped: 0, errors: ["Gmail not connected"], historyId: null };
+    return { ...empty, errors: [`Gmail not connected: ${email}`] };
   }
 
   try {
-    await renewWatchIfExpiringSoon();
+    await renewWatchIfExpiringSoon(email);
   } catch (e) {
-    console.warn("[gmail-ai] opportunistic watch renew failed", e);
+    console.warn("[gmail-ai] opportunistic watch renew failed", email, e);
   }
 
-  const startHistoryId = (await loadStoredAccount())?.historyId ?? account.historyId;
+  const startHistoryId = (await loadStoredAccount(email))?.historyId ?? account.historyId;
   if (!startHistoryId) {
     return {
-      processed: 0,
-      skipped: 0,
+      ...empty,
       errors: ["No historyId stored — start watch first"],
-      historyId: null,
     };
   }
 
   const classifyFilters = getWatchStatus(account).classifyFilters;
-  const { messageIds, historyId } = await listHistoryMessageIds(startHistoryId);
+  const { messageIds, historyId } = await listHistoryMessageIds(startHistoryId, email);
   const legacyAiLabelIds =
-    messageIds.length > 0 ? await listLegacyAiLabelIds() : new Set<string>();
+    messageIds.length > 0 ? await listLegacyAiLabelIds(email) : new Set<string>();
   const profileEmails =
     messageIds.length > 0 ? await loadProfileEmails() : new Set<string>();
   let processed = 0;
@@ -75,18 +93,19 @@ export async function processGmailPushNotification(): Promise<ProcessPushResult>
 
   for (const messageId of messageIds) {
     try {
-      if (await wasMessageProcessed(messageId)) {
+      if (await wasMessageProcessed(messageId, email)) {
         skipped += 1;
         continue;
       }
 
-      const msg = await getMessageForClassify(messageId);
+      const msg = await getMessageForClassify(messageId, 6000, email);
       if (!msg) {
         skipped += 1;
         continue;
       }
 
       const baseMeta = {
+        monitorEmail: email,
         threadId: msg.threadId,
         subject: msg.subject,
         from: msg.from,
@@ -120,33 +139,56 @@ export async function processGmailPushNotification(): Promise<ProcessPushResult>
           continue;
         }
 
-        const classification = await classifyEmailForLabel(
-          {
-            subject: msg.subject,
-            body: msg.textBody,
-          },
-          {
-            model: classifyFilters.model,
-            prompt: classifyFilters.prompt,
-          }
+        // Same thread + same To: inherit parent label, or skip if none (no OpenAI).
+        // First message in the thread still classifies.
+        const threadLabel = await resolveThreadLabel(
+          msg.threadId,
+          toAddress,
+          messageId,
+          email
         );
+        if (threadLabel.action === "skip") {
+          skipped += 1;
+          continue;
+        }
 
-        const { labelId, leaf } = await findOrCreateLabel(classification.label, {
+        let leaf: string;
+        let reason: string | undefined;
+        if (threadLabel.action === "inherit") {
+          leaf = threadLabel.leaf;
+          reason = "Inherited from thread";
+        } else {
+          const classification = await classifyEmailForLabel(
+            {
+              subject: msg.subject,
+              body: msg.textBody,
+            },
+            {
+              model: classifyFilters.model,
+              prompt: classifyFilters.prompt,
+            }
+          );
+          leaf = classification.label;
+          reason = classification.reason;
+        }
+
+        const { labelId } = await findOrCreateLabel(leaf, {
           to: toAddress,
           profileEmails,
+          accountEmail: email,
         });
-        await applyLabel(messageId, labelId);
+        await applyLabel(messageId, labelId, email);
         await markMessageProcessed(messageId, {
           ...baseMeta,
           to: toAddress,
           labelName: leaf,
-          reason: classification.reason,
+          reason,
         });
         processed += 1;
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);
         errors.push(`${messageId}: ${message}`);
-        console.warn("[gmail-ai] failed to label message", messageId, e);
+        console.warn("[gmail-ai] failed to label message", email, messageId, e);
         try {
           await markMessageProcessed(messageId, {
             ...baseMeta,
@@ -160,13 +202,13 @@ export async function processGmailPushNotification(): Promise<ProcessPushResult>
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       errors.push(`${messageId}: ${message}`);
-      console.warn("[gmail-ai] failed before classify", messageId, e);
+      console.warn("[gmail-ai] failed before classify", email, messageId, e);
     }
   }
 
   if (historyId && historyId !== startHistoryId) {
-    await advanceHistoryId(historyId);
+    await advanceHistoryId(historyId, email);
   }
 
-  return { processed, skipped, errors, historyId };
+  return { processed, skipped, errors, historyId, email };
 }

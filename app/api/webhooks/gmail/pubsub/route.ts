@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { accountIdFromEmail } from "@/lib/google/gmail";
 import { processGmailPushNotification } from "@/lib/google/processGmailPush";
 
 export const runtime = "nodejs";
@@ -25,6 +26,19 @@ interface PubSubPushBody {
   subscription?: string;
 }
 
+function emailFromNotificationData(data: string | undefined): string | null {
+  if (!data) return null;
+  try {
+    const decoded = Buffer.from(data, "base64").toString("utf8");
+    const parsed = JSON.parse(decoded) as { emailAddress?: unknown };
+    if (typeof parsed.emailAddress !== "string") return null;
+    const email = accountIdFromEmail(parsed.emailAddress);
+    return email || null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Google Pub/Sub push endpoint for Gmail users.watch notifications.
  * Configure the subscription URL as:
@@ -43,8 +57,7 @@ export async function POST(request: Request): Promise<Response> {
     return NextResponse.json({ ok: true, ignored: true });
   }
 
-  // Decode for logging; history sync uses our stored historyId, not the
-  // notification's (notification historyId is the mailbox tip).
+  const emailAddress = emailFromNotificationData(body.message?.data);
   if (body.message?.data) {
     try {
       const decoded = Buffer.from(body.message.data, "base64").toString("utf8");
@@ -54,14 +67,19 @@ export async function POST(request: Request): Promise<Response> {
     }
   }
 
+  if (!emailAddress) {
+    console.warn("[gmail-ai] pubsub missing emailAddress — ack without sync");
+    return NextResponse.json({ ok: true, ignored: true, reason: "missing emailAddress" });
+  }
+
   try {
-    const result = await processGmailPushNotification();
+    const result = await processGmailPushNotification(emailAddress);
     return NextResponse.json({ ok: true, ...result });
   } catch (e) {
     const message = e instanceof Error ? e.message : "Push processing failed";
-    console.error("[gmail-ai] push processing error", e);
+    console.error("[gmail-ai] push processing error", emailAddress, e);
     // Return 200 for transient Gmail/OpenAI failures to avoid hot Pub/Sub retries;
     // the next notification will catch up via historyId.
-    return NextResponse.json({ ok: false, error: message }, { status: 200 });
+    return NextResponse.json({ ok: false, error: message, email: emailAddress }, { status: 200 });
   }
 }

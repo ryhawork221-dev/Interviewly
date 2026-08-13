@@ -12,6 +12,14 @@ function getOpenAI(): OpenAI {
   return new OpenAI({ apiKey: key });
 }
 
+const ALLOWED_LABELS = new Set([
+  "interview",
+  "important",
+  "opportunity",
+  "other",
+  "rejection",
+]);
+
 export interface EmailClassifyInput {
   subject: string;
   body: string;
@@ -27,7 +35,7 @@ export interface EmailClassifyResult {
   reason?: string;
 }
 
-/** Ask OpenAI for a dynamic short label for a Gmail message. */
+/** Ask OpenAI for a fixed category label for a Gmail message. */
 export async function classifyEmailForLabel(
   input: EmailClassifyInput,
   options?: EmailClassifyOptions
@@ -55,8 +63,13 @@ export async function classifyEmailForLabel(
   if (!raw) throw new Error("No content from OpenAI email classifier");
 
   const parsed = JSON.parse(raw) as { label?: unknown; reason?: unknown };
-  const label = typeof parsed.label === "string" ? parsed.label.trim() : "";
-  if (!label) throw new Error("OpenAI response missing label");
+  const labelRaw = typeof parsed.label === "string" ? parsed.label.trim() : "";
+  if (!labelRaw) throw new Error("OpenAI response missing label");
+
+  const label = labelRaw.toLowerCase();
+  if (!ALLOWED_LABELS.has(label)) {
+    throw new Error(`OpenAI returned unsupported label: ${labelRaw}`);
+  }
 
   return {
     label,
