@@ -61,7 +61,7 @@ function isVisible(el: HTMLElement): boolean {
 function getFirstElement<T extends Element>(selectors: string[]): T | null {
   for (const selector of selectors) {
     const el = document.querySelector(selector);
-    if (el instanceof HTMLElement && isVisible(el)) return el as T;
+    if (el instanceof HTMLElement && isVisible(el)) return el as unknown as T;
   }
   return null;
 }
@@ -737,6 +737,7 @@ export async function submitPromptAndGetResult(
   if (!finished) throw new Error("Timed out waiting for response to finish.");
 
   const result = await waitForAnswerSettle(beforeText, Math.min(timeoutMs, 45000));
+  await sleep(delayMsAfterDone);
   logChatGpt("submit:done", {
     ms: Date.now() - started,
     codeChars: result.code.length,
