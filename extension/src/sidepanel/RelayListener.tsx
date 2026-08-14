@@ -151,6 +151,7 @@ export default function RelayListener() {
     await chrome.storage.local.set({
       [LISTENING_KEY]: listening,
     });
+    return list;
   }, []);
 
   const loadMasterForFrame = useCallback(async (frame: ChatGptFrameRecord): Promise<string> => {
@@ -164,7 +165,10 @@ export default function RelayListener() {
   }, []);
 
   useEffect(() => {
-    void refreshFrames();
+    void refreshFrames().then((list) => {
+      // Nothing to restore on a fresh panel — don't treat a later Listen as restore.
+      if (list.length === 0) restoreDoneRef.current = true;
+    });
     const onChanged = (
       changes: { [key: string]: chrome.storage.StorageChange },
       area: string
@@ -343,6 +347,7 @@ export default function RelayListener() {
     .join(",");
 
   useEffect(() => {
+    if (adding) return;
     if (restoreDoneRef.current || restoringRef.current) return;
     if (!frameIdsKey) return;
 
@@ -380,7 +385,7 @@ export default function RelayListener() {
         restoringRef.current = false;
       }
     })();
-  }, [frameIdsKey, ensureFrameConnected, subscribeFrame, refreshFrames]);
+  }, [adding, frameIdsKey, ensureFrameConnected, subscribeFrame, refreshFrames]);
 
   // Re-bind subscriptions when frames list changes (e.g. panel remount).
   useEffect(() => {

@@ -11,13 +11,17 @@ export function chatgptPageUrl(): string {
   return chrome.runtime.getURL(CHATGPT_PAGE_PATH);
 }
 
-export async function findChatGptPageTabId(): Promise<number | null> {
+function isChatGptPageTabUrl(tabUrl: string | undefined): boolean {
+  if (!tabUrl) return false;
   const url = chatgptPageUrl();
+  return tabUrl === url || tabUrl.startsWith(`${url}?`) || tabUrl.startsWith(`${url}#`);
+}
+
+export async function findChatGptPageTabId(): Promise<number | null> {
   const tabs = await chrome.tabs.query({});
-  const match = tabs.find((tab) => {
-    const tabUrl = tab.url ?? "";
-    return tabUrl === url || tabUrl.startsWith(`${url}?`) || tabUrl.startsWith(`${url}#`);
-  });
+  const match = tabs.find(
+    (tab) => isChatGptPageTabUrl(tab.url) || isChatGptPageTabUrl(tab.pendingUrl)
+  );
   return match?.id ?? null;
 }
 
@@ -28,16 +32,19 @@ export type EnsureChatGptPageOptions = {
   create?: boolean;
 };
 
-/**
- * Ensure the extension ChatGPT page exists.
- * Asks should use { activate: false, create: false } so they never focus or open a tab.
- */
-export async function ensureChatGptPageTab(
-  options: EnsureChatGptPageOptions = {}
-): Promise<number> {
-  const activate = options.activate === true;
-  const create = options.create !== false;
+/** Serialize create/lookup so Listen + restore cannot open two chatgpt.html tabs. */
+let ensureTabMutex: Promise<void> = Promise.resolve();
 
+function withTabMutex<T>(fn: () => Promise<T>): Promise<T> {
+  const next = ensureTabMutex.then(fn, fn);
+  ensureTabMutex = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
+
+async function openOrFindChatGptPageTab(activate: boolean, create: boolean): Promise<number> {
   const existing = await findChatGptPageTabId();
   if (existing != null) {
     if (activate) {
@@ -56,6 +63,16 @@ export async function ensureChatGptPageTab(
   if (tab.id == null) throw new Error("Could not open ChatGPT page");
   await sleep(1500);
   return tab.id;
+}
+
+/**
+ * Ensure the extension ChatGPT page exists.
+ * Asks should use { activate: false, create: false } so they never focus or open a tab.
+ */
+export function ensureChatGptPageTab(options: EnsureChatGptPageOptions = {}): Promise<number> {
+  const activate = options.activate === true;
+  const create = options.create !== false;
+  return withTabMutex(() => openOrFindChatGptPageTab(activate, create));
 }
 
 export type ChatGptPageResult = {

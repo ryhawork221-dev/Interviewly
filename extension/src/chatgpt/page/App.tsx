@@ -327,9 +327,12 @@ export default function App() {
       <div
         style={{
           flex: "1 1 auto",
-          overflow: "auto",
+          minHeight: 0,
+          overflowX: "auto",
+          overflowY: "hidden",
           display: "flex",
-          flexDirection: "column",
+          flexDirection: "row",
+          alignItems: "stretch",
           gap: 8,
           padding: 8,
         }}
@@ -343,10 +346,11 @@ export default function App() {
             <section
               key={frame.id}
               style={{
-                flex: "0 0 auto",
+                flex: "0 0 calc(50% - 4px)",
+                minWidth: 680,
                 display: "flex",
                 flexDirection: "column",
-                minHeight: 420,
+                minHeight: 0,
                 border: "1px solid #e4e4e7",
                 borderRadius: 6,
                 overflow: "hidden",
@@ -355,6 +359,7 @@ export default function App() {
             >
               <div
                 style={{
+                  flex: "0 0 auto",
                   padding: "6px 10px",
                   fontSize: 11,
                   borderBottom: "1px solid #e4e4e7",
@@ -379,7 +384,7 @@ export default function App() {
                   if (el) iframeRefs.current.set(frame.id, el);
                   else iframeRefs.current.delete(frame.id);
                 }}
-                style={{ flex: "1 1 auto", width: "100%", minHeight: 380, border: 0 }}
+                style={{ flex: "1 1 auto", width: "100%", minHeight: 0, border: 0 }}
                 allow="clipboard-read; clipboard-write"
               />
             </section>
