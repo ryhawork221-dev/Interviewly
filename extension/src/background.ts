@@ -1,5 +1,6 @@
 import { dispatchRealMouseClick } from "./bot/dispatchRealMouseClick";
 import {
+  cdpPasteChatGpt,
   keepChatGptTabAlive,
   releaseAllChatGptTabKeepAlives,
   releaseChatGptTabKeepAlive,
@@ -241,6 +242,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     void releaseAllChatGptTabKeepAlives()
       .then(() => sendResponse({ ok: true }))
       .catch(() => sendResponse({ ok: true }));
+    return true;
+  }
+
+  if (msg?.action === "chatgptCdpPaste") {
+    const tabId = typeof msg.tabId === "number" ? msg.tabId : sender.tab?.id;
+    const logicalFrameId = typeof msg.logicalFrameId === "string" ? msg.logicalFrameId : undefined;
+    if (tabId == null) {
+      sendResponse({ ok: false, error: "Invalid ChatGPT CDP paste" });
+      return true;
+    }
+    void cdpPasteChatGpt(tabId, logicalFrameId)
+      .then(() => sendResponse({ ok: true }))
+      .catch((error) =>
+        sendResponse({
+          ok: false,
+          error: error instanceof Error ? error.message : "CDP paste failed",
+        })
+      );
     return true;
   }
 

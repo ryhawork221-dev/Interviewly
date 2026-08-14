@@ -53,8 +53,8 @@ async function submitMasterPrompt(frameId: string, master: string): Promise<void
   const res = await chatgptPageSubmitPrompt({
     frameId,
     prompt: master,
-    delayMsBeforePoll: 2000,
-    delayMsAfterDone: 1200,
+    delayMsBeforePoll: 400,
+    delayMsAfterDone: 400,
     timeoutMs: 240000,
   });
   if (!res.ok) throw new Error(res.error ?? "Failed to seed master prompt");
@@ -81,13 +81,27 @@ async function submitOnFrame(
   frameId: string,
   prompt: string
 ): Promise<{ ok?: boolean; code?: string; text?: string; error?: string }> {
-  return chatgptPageSubmitPrompt({
-    frameId,
-    prompt,
-    delayMsBeforePoll: 2000,
-    delayMsAfterDone: 1200,
-    timeoutMs: 240000,
-  });
+  const started = Date.now();
+  console.log("[relay] submit:start", { frameId, chars: prompt.length });
+  try {
+    const result = await chatgptPageSubmitPrompt({
+      frameId,
+      prompt,
+      delayMsBeforePoll: 400,
+      delayMsAfterDone: 400,
+      timeoutMs: 240000,
+    });
+    console.log("[relay] submit:done", {
+      frameId,
+      ok: result.ok,
+      error: result.error,
+      ms: Date.now() - started,
+    });
+    return result;
+  } catch (error) {
+    console.warn("[relay] submit:fail", { frameId, error, ms: Date.now() - started });
+    throw error;
+  }
 }
 
 async function refreshChatWithMaster(frameId: string, master: string): Promise<void> {
@@ -217,7 +231,9 @@ export default function RelayListener() {
   const runPromptOnFrame = useCallback(
     async (frame: ChatGptFrameRecord, prompt: string) => {
       const tryOnce = async () => {
+        const connectedStarted = Date.now();
         await ensureFrameConnected(frame);
+        console.log("[relay] connected", { frameId: frame.id, ms: Date.now() - connectedStarted });
         let result = await submitOnFrame(frame.id, prompt);
         if (!result.ok) throw new Error(result.error ?? "ChatGPT submit failed");
         let extracted = extractChatGptAnswer(result);
@@ -261,12 +277,25 @@ export default function RelayListener() {
 
   const handleJob = useCallback(
     async (frame: ChatGptFrameRecord, job: RelayJobPrompt) => {
+      const started = Date.now();
+      console.log("[relay] job:start", {
+        path: frame.path,
+        frameId: frame.id,
+        company: job.company,
+        chars: job.prompt.length,
+      });
       setStatus(`Answering ${job.company || "job"} on ${frame.path}…`);
       await upsertLocalFrame({ ...frame, status: "busy", error: undefined });
       try {
         const { valid, answer } = await runPromptOnFrame(frame, job.prompt);
         await gqlSubmitApplicationAnswer(job.trackId, valid ? answer : "");
         await upsertLocalFrame({ ...frame, status: "ready", error: undefined });
+        console.log("[relay] job:done", {
+          path: frame.path,
+          valid,
+          answerChars: answer.length,
+          ms: Date.now() - started,
+        });
         setStatus(
           valid
             ? `Answered ${job.company || "job"} on ${frame.path} — listening…`
@@ -274,6 +303,7 @@ export default function RelayListener() {
         );
       } catch (e) {
         const error = e instanceof Error ? e.message : "Answer failed";
+        console.warn("[relay] job:fail", { path: frame.path, error, ms: Date.now() - started });
         await upsertLocalFrame({ ...frame, status: "error", error });
         setStatus(`${error} — listening…`);
       }

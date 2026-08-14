@@ -7,17 +7,26 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const CHATGPT_HOST_RE = /^https:\/\/(chatgpt\.com|chat\.openai\.com)/i;
 const attached = new Set<number>();
+const warmed = new Set<number>();
 
-async function attachDebugger(tabId: number): Promise<void> {
-  const debugTarget: chrome.debugger.Debuggee = { tabId };
+function logCdp(stage: string, extra?: Record<string, unknown>): void {
+  console.log(`[chatgpt-cdp] ${stage}`, { t: Date.now(), ...extra });
+}
+
+async function attachDebuggee(debuggee: chrome.debugger.Debuggee): Promise<void> {
   try {
-    await chrome.debugger.attach(debugTarget, "1.3");
+    await chrome.debugger.attach(debuggee, "1.3");
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (!/already attached/i.test(message)) throw error;
   }
-  attached.add(tabId);
+  if (typeof debuggee.tabId === "number") attached.add(debuggee.tabId);
+}
+
+async function attachDebugger(tabId: number): Promise<void> {
+  await attachDebuggee({ tabId });
 }
 
 async function sendCommand(
@@ -28,9 +37,27 @@ async function sendCommand(
   await chrome.debugger.sendCommand({ tabId }, method, params);
 }
 
+async function sendCommandOn(
+  debuggee: chrome.debugger.Debuggee,
+  method: string,
+  params?: Record<string, unknown>
+): Promise<unknown> {
+  return chrome.debugger.sendCommand(debuggee, method, params);
+}
+
 /** Attach debugger and mark the tab as active so timers/DOM keep running in background. */
 export async function keepChatGptTabAlive(tabId: number): Promise<void> {
+  const alreadyWarm = attached.has(tabId) && warmed.has(tabId);
   await attachDebugger(tabId);
+
+  try {
+    await sendCommand(tabId, "Page.setWebLifecycleState", { state: "active" });
+  } catch {
+    /* optional on some Chrome builds */
+  }
+
+  if (alreadyWarm) return;
+
   try {
     await sendCommand(tabId, "Page.enable");
   } catch {
@@ -38,9 +65,13 @@ export async function keepChatGptTabAlive(tabId: number): Promise<void> {
   }
 
   try {
-    await sendCommand(tabId, "Page.setWebLifecycleState", { state: "active" });
+    await sendCommand(tabId, "Target.setAutoAttach", {
+      autoAttach: true,
+      flatten: true,
+      waitForDebuggerOnStart: false,
+    });
   } catch {
-    /* optional on some Chrome builds */
+    /* optional — needed to see chatgpt.com OOP iframes */
   }
 
   try {
@@ -49,7 +80,6 @@ export async function keepChatGptTabAlive(tabId: number): Promise<void> {
     /* optional */
   }
 
-  // Nudge visibility-related APIs without bringing the tab to front.
   try {
     await sendCommand(tabId, "Emulation.setIdleOverride", {
       isUserActive: true,
@@ -58,11 +88,97 @@ export async function keepChatGptTabAlive(tabId: number): Promise<void> {
   } catch {
     /* optional */
   }
+
+  warmed.add(tabId);
+}
+
+async function findChatGptFrameDebuggee(
+  tabId: number,
+  logicalFrameId?: string
+): Promise<chrome.debugger.Debuggee> {
+  const targets = await chrome.debugger.getTargets();
+  const candidates = targets.filter(
+    (t) => t.tabId === tabId && CHATGPT_HOST_RE.test(t.url ?? "") && t.type !== "worker"
+  );
+  logCdp("targets", {
+    tabId,
+    logicalFrameId,
+    candidates: candidates.map((t) => ({ id: t.id, url: t.url, type: t.type })),
+  });
+
+  if (logicalFrameId) {
+    for (const target of candidates) {
+      const debuggee = { targetId: target.id };
+      try {
+        await attachDebuggee(debuggee);
+        const evaluated = (await sendCommandOn(debuggee, "Runtime.evaluate", {
+          expression: `String(window.__interviewlyFrameId || window.name || "")`,
+          returnByValue: true,
+        })) as { result?: { value?: unknown } };
+        const marker = String(evaluated?.result?.value ?? "");
+        if (marker === logicalFrameId) {
+          logCdp("frame-target", { logicalFrameId, targetId: target.id, url: target.url });
+          return debuggee;
+        }
+      } catch (error) {
+        logCdp("frame-probe-fail", { targetId: target.id, error: String(error) });
+      }
+    }
+  }
+
+  if (candidates.length === 1) {
+    const debuggee = { targetId: candidates[0]!.id };
+    await attachDebuggee(debuggee);
+    return debuggee;
+  }
+
+  logCdp("frame-target-fallback-tab", { tabId, candidateCount: candidates.length });
+  return { tabId };
+}
+
+function pasteModifiers(): number {
+  const platform = `${navigator.platform ?? ""} ${navigator.userAgent ?? ""}`;
+  return /Mac|iPhone|iPad/i.test(platform) ? 4 : 2;
+}
+
+async function dispatchKeyChord(
+  debuggee: chrome.debugger.Debuggee,
+  key: string,
+  code: string,
+  vk: number
+): Promise<void> {
+  const modifiers = pasteModifiers();
+  await sendCommandOn(debuggee, "Input.dispatchKeyEvent", {
+    type: "keyDown",
+    modifiers,
+    key,
+    code,
+    windowsVirtualKeyCode: vk,
+  });
+  await sendCommandOn(debuggee, "Input.dispatchKeyEvent", {
+    type: "keyUp",
+    modifiers,
+    key,
+    code,
+    windowsVirtualKeyCode: vk,
+  });
+}
+
+/** Select-all + paste into the focused ChatGPT composer (clipboard must already hold the prompt). */
+export async function cdpPasteChatGpt(tabId: number, logicalFrameId?: string): Promise<void> {
+  const started = Date.now();
+  await keepChatGptTabAlive(tabId);
+  const debuggee = await findChatGptFrameDebuggee(tabId, logicalFrameId);
+  await dispatchKeyChord(debuggee, "a", "KeyA", 65);
+  await sleep(40);
+  await dispatchKeyChord(debuggee, "v", "KeyV", 86);
+  logCdp("paste", { tabId, logicalFrameId, ms: Date.now() - started, debuggee });
 }
 
 export async function releaseChatGptTabKeepAlive(tabId: number): Promise<void> {
   if (!attached.has(tabId)) return;
   attached.delete(tabId);
+  warmed.delete(tabId);
   await chrome.debugger.detach({ tabId }).catch(() => {});
   await sleep(50);
 }
@@ -70,5 +186,6 @@ export async function releaseChatGptTabKeepAlive(tabId: number): Promise<void> {
 export async function releaseAllChatGptTabKeepAlives(): Promise<void> {
   const ids = [...attached];
   attached.clear();
+  warmed.clear();
   await Promise.all(ids.map((tabId) => chrome.debugger.detach({ tabId }).catch(() => {})));
 }

@@ -173,11 +173,61 @@ export async function sendToChatGptIframeElement<T = Record<string, unknown>>(
   const logicalFrameId = iframe.dataset.frameId || iframe.name;
   if (!logicalFrameId) throw new Error("Iframe is missing data-frame-id / name");
 
+  iframe.focus();
+
   const tabId = await getOwnTabId();
+  const findStarted = Date.now();
   const frameId = await waitForChromeFrameId(
     tabId,
     logicalFrameId,
     options?.resolveTimeoutMs ?? 45000
   );
-  return sendToChatGptScript<T>(tabId, message, { frameId });
+  const action =
+    message && typeof message === "object" && "action" in message
+      ? String((message as { action?: unknown }).action ?? "")
+      : "";
+  console.log("[chatgpt-iframe] send", {
+    logicalFrameId,
+    chromeFrameId: frameId,
+    action,
+    findMs: Date.now() - findStarted,
+  });
+
+  if (action === "chatgptSubmitPrompt" || action === "chatgptNewChat") {
+    const prompt =
+      message && typeof message === "object" && "prompt" in message
+        ? String((message as { prompt?: unknown }).prompt ?? "")
+        : message && typeof message === "object" && "initialPrompt" in message
+          ? String((message as { initialPrompt?: unknown }).initialPrompt ?? "")
+          : "";
+    if (prompt) {
+      const copyStarted = Date.now();
+      try {
+        await navigator.clipboard.writeText(prompt);
+        console.log("[chatgpt-iframe] clipboard-write", {
+          chars: prompt.length,
+          ms: Date.now() - copyStarted,
+        });
+      } catch (error) {
+        console.warn("[chatgpt-iframe] clipboard-write failed", {
+          error,
+          ms: Date.now() - copyStarted,
+        });
+      }
+    }
+  }
+
+  const sendStarted = Date.now();
+  try {
+    const result = await sendToChatGptScript<T>(tabId, message, { frameId });
+    console.log("[chatgpt-iframe] reply", { action, ms: Date.now() - sendStarted });
+    return result;
+  } catch (error) {
+    console.warn("[chatgpt-iframe] send failed", {
+      action,
+      error,
+      ms: Date.now() - sendStarted,
+    });
+    throw error;
+  }
 }

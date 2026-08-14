@@ -92,6 +92,11 @@ async function sendToChatGptPage(
   attempts = 12,
   options?: { createPage?: boolean }
 ): Promise<ChatGptPageResult> {
+  const action =
+    message && typeof message === "object" && "action" in message
+      ? String((message as { action?: unknown }).action ?? "")
+      : "";
+  const started = Date.now();
   await ensureChatGptPageTab({
     activate: false,
     create: options?.createPage === true,
@@ -110,10 +115,19 @@ async function sendToChatGptPage(
         action: "chatgptPageRpc",
         message,
       })) as ChatGptPageResult | undefined;
-      if (res && typeof res === "object") return res;
+      if (res && typeof res === "object") {
+        console.log("[chatgpt-client] rpc", { action, attempt: i, ms: Date.now() - started, ok: res.ok });
+        return res;
+      }
       lastError = new Error("Empty response from ChatGPT page");
     } catch (err) {
       lastError = err;
+      console.warn("[chatgpt-client] rpc-retry", {
+        action,
+        attempt: i,
+        ms: Date.now() - started,
+        error: err,
+      });
     }
     await sleep(500);
   }
@@ -189,16 +203,41 @@ export function extractChatGptAnswer(result: {
   code?: string;
   text?: string;
 }): { valid: boolean; answer: string } {
-  const code = (result.code ?? "").trim();
-  if (code) {
+  const isStub = (value: string) =>
+    !value ||
+    /^(json|javascript|typescript|ts|js|text|txt|code)$/i.test(value) ||
+    value === "{}" ||
+    value === "{ }";
+
+  const sliceJson = (raw: string): string => {
+    const start = raw.indexOf("{");
+    const end = raw.lastIndexOf("}");
+    if (start < 0 || end <= start) return "";
+    return raw.slice(start, end + 1).trim();
+  };
+
+  const populatedJson = (raw: string): string | null => {
     try {
-      JSON.parse(code);
-      return { valid: true, answer: code };
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+      if (parsed.answers && typeof parsed.answers === "object" && !Array.isArray(parsed.answers)) {
+        if (Object.keys(parsed.answers as object).length === 0) return null;
+      } else if (Object.keys(parsed).length === 0) {
+        return null;
+      }
+      return raw;
     } catch {
-      // not JSON — fall back to plain text
+      return null;
     }
-  }
+  };
+
+  const code = (result.code ?? "").trim();
   const text = (result.text ?? "").trim();
-  if (text) return { valid: true, answer: text };
+  for (const candidate of [code, sliceJson(code), text, sliceJson(text)]) {
+    if (!candidate || isStub(candidate)) continue;
+    const json = populatedJson(candidate);
+    if (json) return { valid: true, answer: json };
+  }
+  if (text && !isStub(text) && !text.includes("{")) return { valid: true, answer: text };
   return { valid: false, answer: "" };
 }

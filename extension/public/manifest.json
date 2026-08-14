@@ -12,6 +12,7 @@
     "sidePanel",
     "contextMenus",
     "debugger",
+    "clipboardWrite",
     "webNavigation",
     "declarativeNetRequest",
     "declarativeNetRequestWithHostAccess"

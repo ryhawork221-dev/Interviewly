@@ -54,6 +54,8 @@ async function handleFrameMessage(
 
   if (msg.action === "chatgptPageSubmitPrompt") {
     if (!msg.prompt?.trim()) return { ok: false, error: "Prompt is empty." };
+    const started = Date.now();
+    console.log("[chatgpt-page] submit:start", { frameId: msg.frameId, chars: msg.prompt.length });
     const res = await sendToChatGptIframeElement<{
       ok?: boolean;
       code?: string;
@@ -65,6 +67,12 @@ async function handleFrameMessage(
       delayMsBeforePoll: msg.delayMsBeforePoll,
       delayMsAfterDone: msg.delayMsAfterDone,
       timeoutMs: msg.timeoutMs,
+    });
+    console.log("[chatgpt-page] submit:done", {
+      frameId: msg.frameId,
+      ok: res?.ok,
+      error: res?.error,
+      ms: Date.now() - started,
     });
     if (!res?.ok) throw new Error(res?.error ?? "Failed to submit prompt");
     return { ok: true, code: res.code, text: res.text };
