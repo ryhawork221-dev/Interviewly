@@ -1,4 +1,5 @@
 // ChatGPT page automation. Runs only inside chatgpt.com / chat.openai.com tabs.
+import { parseJsonFromChatGpt } from "../../parseResumeJson";
 
 const SELECTORS = {
   input: [
@@ -485,16 +486,63 @@ function getLastAssistantRoot(): HTMLElement | null {
   return messages[messages.length - 1] ?? null;
 }
 
+type CmViewHost = {
+  cmView?: { view?: { state?: { doc?: { toString(): string } } } };
+};
+
+function stripZwsp(value: string): string {
+  return value.replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
+}
+
+/** Full CodeMirror 6 document, including lines not currently mounted in the DOM. */
+function codeMirrorDocText(el: HTMLElement): string {
+  let node: HTMLElement | null = el;
+  for (let i = 0; i < 8 && node; i++) {
+    try {
+      const text = (node as HTMLElement & CmViewHost).cmView?.view?.state?.doc?.toString();
+      if (text) return stripZwsp(text);
+    } catch {
+      /* ignore */
+    }
+    node = node.parentElement;
+  }
+  return "";
+}
+
+function lastAssistantHasCmGap(): boolean {
+  return Boolean(getLastAssistantRoot()?.querySelector(".cm-gap"));
+}
+
+function requestAssistantCodeFromPageWorld(): Promise<string> {
+  return new Promise((resolve) => {
+    try {
+      chrome.runtime.sendMessage({ action: "chatgptReadAssistantCodeMain" }, (res) => {
+        if (chrome.runtime.lastError) {
+          resolve("");
+          return;
+        }
+        resolve(typeof res?.text === "string" ? res.text : "");
+      });
+    } catch {
+      resolve("");
+    }
+  });
+}
+
 function getCodeMirrorText(root: ParentNode): string {
-  const editors = [...root.querySelectorAll<HTMLElement>(".cm-content")];
+  if (root.querySelector(".cm-gap")) return "";
+  const editors = [
+    ...root.querySelectorAll<HTMLElement>(".cm-content"),
+    ...root.querySelectorAll<HTMLElement>(".cm-editor"),
+  ];
   for (let i = editors.length - 1; i >= 0; i--) {
     const editor = editors[i]!;
-    const lines = [...editor.querySelectorAll(".cm-line")];
-    const text = (
-      lines.length > 0
-        ? lines.map((line) => line.textContent ?? "").join("\n")
-        : (editor.innerText ?? editor.textContent ?? "")
-    ).trim();
+    const fromView = codeMirrorDocText(editor);
+    const fromDom = stripZwsp(editor.innerText ?? editor.textContent ?? "");
+    const fromLines = stripZwsp(
+      [...editor.querySelectorAll(".cm-line")].map((line) => line.textContent ?? "").join("\n")
+    );
+    const text = [fromView, fromDom, fromLines].sort((a, b) => b.length - a.length)[0] ?? "";
     if (text && !isLanguageTag(text)) return text;
   }
   return "";
@@ -509,11 +557,11 @@ function getLastArticleCode(): string {
 
   const codeBlocks = root.querySelectorAll("code");
   for (let i = codeBlocks.length - 1; i >= 0; i--) {
-    const text = (codeBlocks[i]?.textContent ?? "").trim();
+    const text = stripZwsp(codeBlocks[i]?.textContent ?? "");
     if (text && !isLanguageTag(text)) return text;
   }
   const viewer = root.querySelector("#code-block-viewer");
-  const viewerText = (viewer?.textContent ?? "").trim();
+  const viewerText = stripZwsp(viewer?.textContent ?? "");
   if (viewerText && !isLanguageTag(viewerText)) return viewerText;
   return "";
 }
@@ -534,17 +582,20 @@ function getLastAssistantText(): string {
   return (lastArticle?.innerText ?? "").trim();
 }
 
-function jsonHasAnswers(raw: string): boolean {
-  try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
-    if (parsed.answers && typeof parsed.answers === "object" && !Array.isArray(parsed.answers)) {
-      return Object.keys(parsed.answers as object).length > 0;
-    }
-    return Object.keys(parsed).length > 0;
-  } catch {
-    return false;
+function jsonLooksComplete(raw: string): boolean {
+  const parsed = parseJsonFromChatGpt(raw);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+  const o = parsed as Record<string, unknown>;
+  if (o.answers && typeof o.answers === "object" && !Array.isArray(o.answers)) {
+    return Object.keys(o.answers as object).length > 0;
   }
+  if (o.info && typeof o.info === "object" && !Array.isArray(o.info)) return true;
+  const resume = o.resume;
+  if (resume && typeof resume === "object" && !Array.isArray(resume)) {
+    const info = (resume as Record<string, unknown>).info;
+    return Boolean(info && typeof info === "object" && !Array.isArray(info));
+  }
+  return Object.keys(o).length > 0;
 }
 
 function isStubAnswer(code: string, text: string): boolean {
@@ -556,23 +607,11 @@ function isStubAnswer(code: string, text: string): boolean {
   return false;
 }
 
-function isParseableJson(value: string): boolean {
-  const raw = value.trim();
-  if (!raw.startsWith("{") && !raw.startsWith("[")) return false;
-  try {
-    JSON.parse(raw);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function looksLikeIncompleteJson(code: string, text: string): boolean {
   const raw = (code || text).trim();
   if (!raw) return false;
-  if (!(raw.startsWith("{") || raw.startsWith("["))) return false;
-  if (!isParseableJson(raw)) return true;
-  return !jsonHasAnswers(raw);
+  if (parseJsonFromChatGpt(raw) !== undefined) return !jsonLooksComplete(raw);
+  return raw.includes("{") || raw.includes("[");
 }
 
 async function waitForAnswerSettle(
@@ -582,10 +621,34 @@ async function waitForAnswerSettle(
   let lastSig = "";
   let stableSince = Date.now();
   const start = Date.now();
+  let pageWorldCode = "";
+  let lastPageWorldAt = 0;
+
+  const capture = async (): Promise<{ code: string; text: string; cmGap: boolean }> => {
+    const cmGap = lastAssistantHasCmGap();
+    const domCode = getLastArticleCode();
+    const text = getLastAssistantText();
+    const needsPageWorld = cmGap || looksLikeIncompleteJson(domCode, text) || !domCode;
+    if (needsPageWorld && Date.now() - lastPageWorldAt >= 700) {
+      lastPageWorldAt = Date.now();
+      const fromPage = await requestAssistantCodeFromPageWorld();
+      if (fromPage.length > pageWorldCode.length) {
+        pageWorldCode = fromPage;
+        logChatGpt("page-world-code", {
+          ms: Date.now() - start,
+          chars: fromPage.length,
+          cmGap,
+        });
+      }
+    }
+    const code =
+      pageWorldCode.length > domCode.length ? pageWorldCode : domCode;
+    const mergedText = pageWorldCode.length > text.length ? pageWorldCode : text;
+    return { code, text: mergedText, cmGap };
+  };
 
   while (Date.now() - start < timeoutMs) {
-    const code = getLastArticleCode();
-    const text = getLastAssistantText();
+    const { code, text, cmGap } = await capture();
     const sig = `${code.length}:${text.length}:${code.slice(-48)}:${text.slice(-48)}`;
 
     if (sig !== lastSig) {
@@ -595,12 +658,13 @@ async function waitForAnswerSettle(
         ms: Date.now() - start,
         codeChars: code.length,
         textChars: text.length,
+        cmGap,
         stub: isStubAnswer(code, text),
       });
     } else if (Date.now() - stableSince >= 1200) {
       const stub = isStubAnswer(code, text);
-      const incomplete = looksLikeIncompleteJson(code, text);
-      const moved = text !== beforeText;
+      const incomplete = looksLikeIncompleteJson(code, text) || (cmGap && !pageWorldCode);
+      const moved = text !== beforeText || code.length > 0;
       if (moved && !stub && !incomplete) {
         logChatGpt("answer-settled", {
           ms: Date.now() - start,
@@ -610,6 +674,7 @@ async function waitForAnswerSettle(
         return { code, text };
       }
       if (moved && !stub && Date.now() - stableSince >= 5000) {
+        if (incomplete) continue;
         logChatGpt("answer-settle-timeout-stable", {
           ms: Date.now() - start,
           codeChars: code.length,
@@ -622,14 +687,14 @@ async function waitForAnswerSettle(
     await sleep(200);
   }
 
-  const code = getLastArticleCode();
-  const text = getLastAssistantText();
+  const last = await capture();
   logChatGpt("answer-settle-timeout", {
     ms: Date.now() - start,
-    codeChars: code.length,
-    textChars: text.length,
+    codeChars: last.code.length,
+    textChars: last.text.length,
+    cmGap: last.cmGap,
   });
-  return { code, text };
+  return { code: last.code, text: last.text };
 }
 
 async function sendFilledPrompt(timeoutMs: number): Promise<void> {

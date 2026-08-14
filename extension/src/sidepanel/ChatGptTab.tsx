@@ -260,7 +260,7 @@ export default function ChatGptTab() {
 
         if (!submitRes.ok) throw new Error(submitRes.error || "Failed to submit prompt.");
 
-        const codeText = (submitRes.code || "").trim();
+        const codeText = (submitRes.code || submitRes.text || "").trim();
         setAutoLastCodePreview(codeText.slice(0, 300));
         if (!codeText) {
           setAutoStatus("No resume returned, skipping import...");

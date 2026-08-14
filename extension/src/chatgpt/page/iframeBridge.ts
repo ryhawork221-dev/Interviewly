@@ -1,4 +1,5 @@
 import { sendToChatGptScript } from "../../tabsMessage";
+import { execReadAssistantCode } from "../readAssistantCodeMain";
 
 const CHATGPT_HOST_RE = /^https:\/\/(chatgpt\.com|chat\.openai\.com)(\/|$)/i;
 const MARKER_KEY = "__interviewlyFrameId";
@@ -221,6 +222,24 @@ export async function sendToChatGptIframeElement<T = Record<string, unknown>>(
   try {
     const result = await sendToChatGptScript<T>(tabId, message, { frameId });
     console.log("[chatgpt-iframe] reply", { action, ms: Date.now() - sendStarted });
+    if (action === "chatgptSubmitPrompt" && result && typeof result === "object") {
+      const row = result as { ok?: boolean; code?: string; text?: string };
+      if (row.ok) {
+        try {
+          const fromPage = await execReadAssistantCode(tabId, frameId);
+          if (fromPage && fromPage.length > (row.code ?? "").length) {
+            console.log("[chatgpt-iframe] main-world-code", {
+              isolatedChars: (row.code ?? "").length,
+              pageChars: fromPage.length,
+            });
+            row.code = fromPage;
+            if (fromPage.length > (row.text ?? "").length) row.text = fromPage;
+          }
+        } catch (error) {
+          console.warn("[chatgpt-iframe] main-world-code failed", { error });
+        }
+      }
+    }
     return result;
   } catch (error) {
     console.warn("[chatgpt-iframe] send failed", {

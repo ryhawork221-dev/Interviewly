@@ -27,10 +27,110 @@ function experienceStartSortKey(startDate: string | undefined): number {
   return 0;
 }
 
+const LANGUAGE_LINE = /^(json|javascript|typescript|ts|js|text|txt|code)\s*\r?\n/i;
+
 export function stripMarkdownCodeFences(raw: string): string {
   const text = (raw || "").trim();
-  const fenced = text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-  return fenced ? fenced[1].trim() : text;
+  const whole = text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  if (whole) return whole[1].trim();
+  const inner = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  return inner ? inner[1].trim() : text;
+}
+
+function sanitizeChatGptJsonText(raw: string): string {
+  return stripMarkdownCodeFences(raw || "")
+    .replace(/^\uFEFF/, "")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/\r\n/g, "\n")
+    .replace(LANGUAGE_LINE, "")
+    .trim();
+}
+
+function repairTrailingCommas(text: string): string {
+  return text.replace(/,\s*(?=[}\]])/g, "");
+}
+
+function parseJsonText(text: string): unknown | undefined {
+  for (const candidate of [text, repairTrailingCommas(text)]) {
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      /* try next */
+    }
+  }
+  return undefined;
+}
+
+function sliceBalancedObject(text: string): string | null {
+  const start = text.indexOf("{");
+  if (start < 0) return null;
+  let depth = 0;
+  let inString = false;
+  let escape = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i]!;
+    if (inString) {
+      if (escape) {
+        escape = false;
+        continue;
+      }
+      if (ch === "\\") {
+        escape = true;
+        continue;
+      }
+      if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === "{") depth += 1;
+    else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
+function firstParseableJsonText(text: string): string | null {
+  try {
+    JSON.parse(text);
+    return text;
+  } catch {
+    const repaired = repairTrailingCommas(text);
+    try {
+      JSON.parse(repaired);
+      return repaired;
+    } catch {
+      return null;
+    }
+  }
+}
+
+/** Pull the first parseable `{ ... }` object out of ChatGPT output (headers, fences, CodeMirror chrome). */
+export function extractJsonObject(raw: string): string | null {
+  const cleaned = sanitizeChatGptJsonText(raw);
+  if (!cleaned) return null;
+  const slice = sliceBalancedObject(cleaned);
+  return firstParseableJsonText(cleaned) ?? (slice ? firstParseableJsonText(slice) : null);
+}
+
+/** Parse ChatGPT JSON even when wrapped in markdown, language tags, or extra chrome. */
+export function parseJsonFromChatGpt(raw: string): unknown | undefined {
+  const jsonText = extractJsonObject(raw);
+  if (!jsonText) return undefined;
+  return parseJsonText(jsonText);
+}
+
+/** Default prompt asks for `{ "resume": ResumeData }`; Auto also accepts a bare resume object. */
+export function unwrapResumePayload(parsed: unknown): unknown {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return parsed;
+  const o = parsed as Record<string, unknown>;
+  if (o.info && typeof o.info === "object" && !Array.isArray(o.info)) return parsed;
+  if (o.resume && typeof o.resume === "object" && !Array.isArray(o.resume)) return o.resume;
+  return parsed;
 }
 
 /** Validates and normalizes a profile-shaped JSON object into ResumeData. */
@@ -72,13 +172,8 @@ export function parseAndValidateResumeFromCode(
   const trimmed = rawCode.trim();
   if (!trimmed) return { error: "Empty resume response" };
 
-  const cleaned = stripMarkdownCodeFences(trimmed);
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(cleaned);
-  } catch {
-    return { error: "Response is not valid JSON" };
-  }
+  const parsed = unwrapResumePayload(parseJsonFromChatGpt(trimmed));
+  if (parsed === undefined) return { error: "Response is not valid JSON" };
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     return { error: "Resume JSON must be an object" };
   }

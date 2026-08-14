@@ -5,6 +5,7 @@ import {
   releaseAllChatGptTabKeepAlives,
   releaseChatGptTabKeepAlive,
 } from "./chatgpt/keepAlive";
+import { execReadAssistantCode } from "./chatgpt/readAssistantCodeMain";
 import {
   CHATGPT_PAGE_PORT,
   type ChatGptPagePortRequest,
@@ -242,6 +243,25 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     void releaseAllChatGptTabKeepAlives()
       .then(() => sendResponse({ ok: true }))
       .catch(() => sendResponse({ ok: true }));
+    return true;
+  }
+
+  if (msg?.action === "chatgptReadAssistantCodeMain") {
+    const tabId = sender.tab?.id;
+    const frameId = sender.frameId;
+    if (tabId == null || typeof frameId !== "number") {
+      sendResponse({ ok: false, text: "" });
+      return true;
+    }
+    void execReadAssistantCode(tabId, frameId)
+      .then((text) => sendResponse({ ok: true, text }))
+      .catch((error) =>
+        sendResponse({
+          ok: false,
+          text: "",
+          error: error instanceof Error ? error.message : "MAIN-world code read failed",
+        })
+      );
     return true;
   }
 
