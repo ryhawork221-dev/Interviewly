@@ -748,8 +748,10 @@ async function ensureGmailLabel(
 
 /**
  * Find or create a Gmail label from the classifier name.
- * When `to` is set, Gmail gets `<to email>/<label>`; `leaf` is always the category only.
- * `to` must resolve to a profile email (lists ok); otherwise throws — do not label.
+ * When `to` matches a profile email, Gmail gets `<to email>/<label>` — except when the
+ * connected monitor mailbox itself is a profile email, in which case the leaf is used
+ * with no email parent (`other`, not `user@x.com/other`).
+ * `leaf` is always the category only. `to` must resolve to a profile email or we throw.
  */
 export async function findOrCreateLabel(
   leafName: string,
@@ -781,7 +783,12 @@ export async function findOrCreateLabel(
       throw new Error("No profile email in To — skip label");
     }
     toAddress = matched;
-    parent = sanitizeLabelParent(toAddress);
+    const monitor = accountIdFromEmail(options.accountEmail ?? "");
+    const monitorIsProfile = Boolean(monitor && profileEmails.has(monitor));
+    // Profile-owned mailbox: flat labels. Shared/ops mailbox: nest under To profile.
+    if (!monitorIsProfile) {
+      parent = sanitizeLabelParent(toAddress);
+    }
   }
   const name = parent ? `${parent}/${leaf}` : leaf;
 
