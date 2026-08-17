@@ -12,11 +12,6 @@ export async function GET(request: Request): Promise<Response> {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const account = await loadStoredAccount();
-  if (!account) {
-    return NextResponse.json({ ok: false, error: "Gmail not connected" }, { status: 503 });
-  }
-
   const { searchParams } = new URL(request.url);
   const email = searchParams.get("email")?.trim();
   const afterRaw = searchParams.get("after")?.trim();
@@ -24,6 +19,14 @@ export async function GET(request: Request): Promise<Response> {
 
   if (!email) {
     return NextResponse.json({ ok: false, error: "email is required" }, { status: 400 });
+  }
+
+  const account = await loadStoredAccount(email);
+  if (!account) {
+    return NextResponse.json(
+      { ok: false, error: `Gmail not connected for ${email}` },
+      { status: 503 }
+    );
   }
 
   try {

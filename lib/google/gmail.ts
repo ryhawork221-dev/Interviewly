@@ -252,7 +252,7 @@ export async function listStoredAccounts(): Promise<StoredGoogleAccount[]> {
 
 /**
  * Load one account by email. With no email, returns the first connected account
- * (legacy single-mailbox callers / ATS helpers).
+ * (legacy single-mailbox callers).
  */
 export async function loadStoredAccount(
   email?: string | null

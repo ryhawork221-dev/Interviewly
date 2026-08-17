@@ -1,9 +1,6 @@
 import { google } from "googleapis";
 import type { GmailMessageDetail } from "./gmail";
-import { loadStoredAccount } from "./gmail";
-import { createOAuthClient } from "./gmail";
-
-type OAuth2Client = InstanceType<typeof google.auth.OAuth2>;
+import { getAuthorizedClient } from "./gmail";
 
 const CODE_PATTERNS = [
   /security code field[^:]*:\s*([A-Za-z0-9]{8})/i,
@@ -65,28 +62,16 @@ function buildGreenhouseSecurityQuery(profileEmail: string, afterSeconds?: numbe
   return parts.join(" ");
 }
 
-async function getAuthorizedClient(): Promise<OAuth2Client | null> {
-  const account = await loadStoredAccount();
-  if (!account) return null;
-
-  const client = createOAuthClient();
-  client.setCredentials({
-    refresh_token: account.refreshToken,
-    access_token: account.accessToken,
-    expiry_date: account.expiryDate,
-  });
-  return client;
-}
-
 /**
  * Find an 8-character Greenhouse security code sent to profileEmail recently.
+ * Searches the connected Google account for that mailbox.
  * Returns null if not found in the latest matching inbox messages.
  */
 export async function findGreenhouseSecurityCode(
   profileEmail: string,
   afterSeconds?: number
 ): Promise<string | null> {
-  const client = await getAuthorizedClient();
+  const client = await getAuthorizedClient(profileEmail);
   if (!client) throw new Error("Gmail not connected — connect in Admin → Gmail");
 
   const gmail = google.gmail({ version: "v1", auth: client });

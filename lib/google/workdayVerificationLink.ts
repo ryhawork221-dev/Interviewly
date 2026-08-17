@@ -1,8 +1,6 @@
 import { google } from "googleapis";
 import type { GmailMessageDetail } from "./gmail";
-import { createOAuthClient, loadStoredAccount } from "./gmail";
-
-type OAuth2Client = InstanceType<typeof google.auth.OAuth2>;
+import { getAuthorizedClient } from "./gmail";
 
 const ACTIVATE_LINK_PATTERN =
   /https:\/\/[^\s<>"']+?myworkdayjobs\.com[^\s<>"']*?\/activate\/[^\s<>"']+/i;
@@ -56,27 +54,15 @@ function buildWorkdayVerificationQuery(profileEmail: string, afterSeconds?: numb
   return parts.join(" ");
 }
 
-async function getAuthorizedClient(): Promise<OAuth2Client | null> {
-  const account = await loadStoredAccount();
-  if (!account) return null;
-
-  const client = createOAuthClient();
-  client.setCredentials({
-    refresh_token: account.refreshToken,
-    access_token: account.accessToken,
-    expiry_date: account.expiryDate,
-  });
-  return client;
-}
-
 /**
  * Find a Workday candidate account activation link sent to profileEmail recently.
+ * Searches the connected Google account for that mailbox.
  */
 export async function findWorkdayVerificationLink(
   profileEmail: string,
   afterSeconds?: number
 ): Promise<string | null> {
-  const client = await getAuthorizedClient();
+  const client = await getAuthorizedClient(profileEmail);
   if (!client) throw new Error("Gmail not connected — connect in Admin → Gmail");
 
   const gmail = google.gmail({ version: "v1", auth: client });
