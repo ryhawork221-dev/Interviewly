@@ -1,5 +1,6 @@
 import { defineConfig, build, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 import { resolve, dirname } from "path";
 import { fileURLToPath } from "url";
 
@@ -53,7 +54,7 @@ function contentScriptPlugin(): Plugin {
 export default defineConfig({
   root: __dirname,
   publicDir: "public",
-  plugins: [react(), contentScriptPlugin()],
+  plugins: [tailwindcss(), react(), contentScriptPlugin()],
   build: {
     outDir: "dist",
     emptyOutDir: true,

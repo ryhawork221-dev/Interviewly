@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Badge } from "@/components/ui/badge";
+import { WithHelp } from "../../sidepanel/HelpTip";
+import { cn } from "@/lib/utils";
 import {
   CHATGPT_PAGE_PORT,
   isChatGptPageAction,
@@ -296,92 +299,41 @@ export default function App() {
   }, []);
 
   return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        height: "100vh",
-        margin: 0,
-        background: "#fafafa",
-      }}
-    >
-      <header
-        style={{
-          flex: "0 0 auto",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 12,
-          padding: "8px 12px",
-          borderBottom: "1px solid #e4e4e7",
-          background: "#fff",
-        }}
-      >
+    <div className="flex h-screen flex-col bg-background">
+      <header className="flex shrink-0 items-center justify-between gap-3 border-b bg-card px-3 py-2">
         <div>
-          <strong style={{ fontSize: 13 }}>Interviewly · ChatGPT frames</strong>
-          <p style={{ margin: "2px 0 0", fontSize: 11, color: "#52525b" }}>
-            Each Listen adds a frame. Keep this page open in the background.
-          </p>
+          <WithHelp help="Each Listen adds a frame. Keep this page open in the background.">
+            <strong className="text-sm">Interviewly · ChatGPT frames</strong>
+          </WithHelp>
         </div>
-        <div style={{ textAlign: "right", fontSize: 11, color: portConnected ? "#2563eb" : "#71717a" }}>
+        <div className={cn("text-right text-[11px]", portConnected ? "text-primary" : "text-muted-foreground")}>
           <div>
             {status} · {frames.length} frame{frames.length === 1 ? "" : "s"}
             {portConnected ? " · port on" : " · port off"}
           </div>
-          {lastError ? <div style={{ color: "#b91c1c", maxWidth: 360 }}>{lastError}</div> : null}
+          {lastError ? <div className="max-w-90 text-destructive">{lastError}</div> : null}
         </div>
       </header>
 
-      <div
-        style={{
-          flex: "1 1 auto",
-          minHeight: 0,
-          overflowX: "auto",
-          overflowY: "hidden",
-          display: "flex",
-          flexDirection: "row",
-          alignItems: "stretch",
-          gap: 8,
-          padding: 8,
-        }}
-      >
+      <div className="flex min-h-0 flex-1 flex-row items-stretch gap-2 overflow-x-auto overflow-y-hidden p-2">
         {frames.length === 0 ? (
-          <p style={{ margin: 12, fontSize: 12, color: "#71717a" }}>
+          <p className="m-3 text-xs text-muted-foreground">
             No frames yet. Start Listen from the side panel to add one.
           </p>
         ) : (
           frames.map((frame) => (
             <section
               key={frame.id}
-              style={{
-                flex: "0 0 calc(50% - 4px)",
-                minWidth: 680,
-                display: "flex",
-                flexDirection: "column",
-                minHeight: 0,
-                border: "1px solid #e4e4e7",
-                borderRadius: 6,
-                overflow: "hidden",
-                background: "#fff",
-              }}
+              className="flex min-h-0 min-w-170 flex-[0_0_calc(50%-4px)] flex-col overflow-hidden rounded-xl border bg-card"
             >
-              <div
-                style={{
-                  flex: "0 0 auto",
-                  padding: "6px 10px",
-                  fontSize: 11,
-                  borderBottom: "1px solid #e4e4e7",
-                  color: "#3f3f46",
-                  display: "flex",
-                  justifyContent: "space-between",
-                  gap: 8,
-                }}
-              >
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b px-2.5 py-1.5 text-[11px] text-muted-foreground">
                 <span>
-                  <strong>{frameLabel(frame.path)}</strong>
-                  <span style={{ color: "#a1a1aa" }}> · {frame.id}</span>
+                  <strong className="text-foreground">{frameLabel(frame.path)}</strong>
+                  <span className="text-muted-foreground"> · {frame.id}</span>
                 </span>
-                <span style={{ color: "#71717a" }}>{frame.status}</span>
+                <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
+                  {frame.status}
+                </Badge>
               </div>
               <iframe
                 title={`ChatGPT ${frame.path}`}
@@ -392,7 +344,7 @@ export default function App() {
                   if (el) iframeRefs.current.set(frame.id, el);
                   else iframeRefs.current.delete(frame.id);
                 }}
-                style={{ flex: "1 1 auto", width: "100%", minHeight: 0, border: 0 }}
+                className="min-h-0 w-full flex-1 border-0"
                 allow="clipboard-read; clipboard-write"
               />
             </section>

@@ -1,4 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { HelpTip, WithHelp } from "./HelpTip";
+import { Separator } from "@/components/ui/separator";
+import { cn } from "@/lib/utils";
 import {
   gqlExtensionCheckApplication,
   gqlExtensionStoreJob,
@@ -6,6 +16,9 @@ import {
   gqlTemplates,
 } from "../graphql";
 import { flattenJobLinksFromJson } from "../flattenJobLinks";
+import {
+  filterJobrightListItem,
+} from "../jobright/mapAndFilter";
 import { sendToPageScript } from "../tabsMessage";
 
 interface Profile {
@@ -28,8 +41,26 @@ type ExtractJobRes = {
   error?: string;
 };
 
+type JobrightListPageRes = {
+  ok?: boolean;
+  jobList?: unknown[];
+  position?: number;
+  count?: number;
+  error?: string;
+};
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isJobrightTabUrl(url: string | undefined): boolean {
+  if (!url) return false;
+  try {
+    const u = new URL(url);
+    return /(^|\.)jobright\.ai$/i.test(u.hostname);
+  } catch {
+    return false;
+  }
 }
 
 function tabGet(tabId: number): Promise<chrome.tabs.Tab> {
@@ -97,7 +128,6 @@ export default function AutoFillTab() {
   const [jd, setJd] = useState("");
   const [link, setLink] = useState("");
   const [originalLink, setOriginalLink] = useState("");
-  const [error, setError] = useState("");
   const [profileUsedForCompany, setProfileUsedForCompany] = useState(false);
   const [profileUsedForCompanyInStore, setProfileUsedForCompanyInStore] = useState(false);
   const [companyBanned, setCompanyBanned] = useState(false);
@@ -109,7 +139,6 @@ export default function AutoFillTab() {
   const [highlightStatus, setHighlightStatus] = useState("");
   const [pageNegativeCount, setPageNegativeCount] = useState<number | null>(null);
   const [pagePositiveCount, setPagePositiveCount] = useState<number | null>(null);
-  const [autoFillStatus, setAutoFillStatus] = useState("");
   const [linkQueueUrls, setLinkQueueUrls] = useState<string[]>([]);
   const [linkQueueRunning, setLinkQueueRunning] = useState(false);
   const [linkQueueStatus, setLinkQueueStatus] = useState("");
@@ -117,11 +146,23 @@ export default function AutoFillTab() {
   const [linkQueuePostLoadMs, setLinkQueuePostLoadMs] = useState("2500");
   const [linkQueueLoadTimeoutMs, setLinkQueueLoadTimeoutMs] = useState("90000");
 
+  const [jrRunning, setJrRunning] = useState(false);
+  const [jrPercent, setJrPercent] = useState(0);
+  const [jrError, setJrError] = useState("");
+  const [jrCounts, setJrCounts] = useState<{
+    stored: number;
+    invalid: number;
+    salary: number;
+    banned: number;
+    duplicated: number;
+  } | null>(null);
+
   const profileIdRef = useRef(profileId);
   const templateIdRef = useRef(templateId);
   const handleStoreRef = useRef<(() => Promise<void>) | undefined>(undefined);
   const linkQueueRunningRef = useRef(false);
   const jobLinksFileInputRef = useRef<HTMLInputElement>(null);
+  const jrRunningRef = useRef(false);
 
   useEffect(() => {
     profileIdRef.current = profileId;
@@ -197,19 +238,16 @@ export default function AutoFillTab() {
 
   const autoFillFromActiveTab = useCallback(async () => {
     clearForm();
-    setAutoFillStatus("Reading...");
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (!tab?.id) {
-        setAutoFillStatus("No active tab");
-        window.setTimeout(() => setAutoFillStatus(""), 3000);
+        toast.error("No active tab");
         return;
       }
 
       const res = await extractAutoFillFromTab(tab.id);
       if (!res?.ok) {
-        setAutoFillStatus(res?.error ?? "Could not read page");
-        window.setTimeout(() => setAutoFillStatus(""), 4000);
+        toast.error(res?.error ?? "Could not read page");
         return;
       }
 
@@ -221,12 +259,8 @@ export default function AutoFillTab() {
       if (linkVal) setLink(linkVal);
       const originalVal = res.originalLink?.trim() ? res.originalLink.trim() : linkVal;
       if (originalVal) setOriginalLink(originalVal);
-
-      setAutoFillStatus("Done");
-      window.setTimeout(() => setAutoFillStatus(""), 2000);
     } catch (e) {
-      setAutoFillStatus(e instanceof Error ? e.message : "Failed");
-      window.setTimeout(() => setAutoFillStatus(""), 4000);
+      toast.error(e instanceof Error ? e.message : "Failed");
     }
   }, [clearForm]);
 
@@ -333,9 +367,8 @@ export default function AutoFillTab() {
   }, []);
 
   const handleStore = async () => {
-    setError("");
-    if (!company.trim() || !title.trim() || !jd.trim() || !link.trim()) {
-      setError("Com, Title, JD, and Link are required.");
+    if (!profileId || !templateId || !company.trim() || !title.trim() || !jd.trim() || !link.trim()) {
+      toast.error("Profile, Resume theme, Com, Title, JD, and Link are required.");
       return;
     }
 
@@ -353,7 +386,7 @@ export default function AutoFillTab() {
       });
       clearForm();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Store failed");
+      toast.error(err instanceof Error ? err.message : "Store failed");
     } finally {
       setStoreLoading(false);
     }
@@ -424,6 +457,10 @@ export default function AutoFillTab() {
 
   const runLinkQueue = useCallback(async () => {
     if (linkQueueRunningRef.current) return;
+    if (!profileIdRef.current || !templateIdRef.current) {
+      setLinkQueueError("Profile and Resume theme are required.");
+      return;
+    }
     if (linkQueueUrls.length === 0) {
       setLinkQueueError("Load links first (choose a JSON file).");
       return;
@@ -443,7 +480,7 @@ export default function AutoFillTab() {
     for (let i = 0; i < linkQueueUrls.length; i++) {
       if (!linkQueueRunningRef.current) {
         stoppedByUser = true;
-        setLinkQueueStatus(`Stopped · stored ${success}, skipped ${skipped}`);
+        setLinkQueueStatus(`stored ${success}, skipped ${skipped}`);
         break;
       }
 
@@ -517,240 +554,437 @@ export default function AutoFillTab() {
 
     linkQueueRunningRef.current = false;
     setLinkQueueRunning(false);
-    if (!stoppedByUser) setLinkQueueStatus(`Finished · stored ${success}, skipped ${skipped}`);
+    if (!stoppedByUser) setLinkQueueStatus(`stored ${success}, skipped ${skipped}`);
   }, [linkQueueLoadTimeoutMs, linkQueuePostLoadMs, linkQueueUrls]);
 
+  const stopJobrightFullFetch = useCallback(() => {
+    jrRunningRef.current = false;
+  }, []);
+
+  const runJobrightFullFetch = useCallback(async () => {
+    if (jrRunningRef.current) return;
+    if (!profileIdRef.current || !templateIdRef.current) {
+      setJrError("Profile and Resume theme are required.");
+      return;
+    }
+
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab?.id || !isJobrightTabUrl(tab.url)) {
+      setJrError("Open https://jobright.ai/jobs/recommend in the active tab first.");
+      return;
+    }
+
+    const firstPosition = 0;
+    const totalCount = 1000;
+    const totalRequests = 100;
+    const requestDelayMs = 2000;
+
+    jrRunningRef.current = true;
+    setJrRunning(true);
+    setJrPercent(0);
+    setJrError("");
+    const counts = {
+      stored: 0,
+      invalid: 0,
+      salary: 0,
+      banned: 0,
+      duplicated: 0,
+    };
+    setJrCounts({ ...counts });
+
+    let fetched = 0;
+    let position = firstPosition;
+    let requestIndex = 0;
+
+    const publishCounts = () => setJrCounts({ ...counts });
+
+    const bumpInvalid = () => {
+      counts.invalid += 1;
+      publishCounts();
+    };
+
+    try {
+      while (fetched < totalCount && jrRunningRef.current) {
+        requestIndex += 1;
+        setJrPercent(Math.min(100, Math.round((requestIndex / totalRequests) * 100)));
+
+        const page = await sendToPageScript<JobrightListPageRes>(tab.id, {
+          action: "fetchJobrightJobListPage",
+          position,
+          rateLimitWaitMs: 60000,
+          maxRateLimitRetries: 20,
+        });
+
+        if (!page?.ok || !Array.isArray(page.jobList)) {
+          throw new Error(page?.error ?? "JobRight list fetch failed");
+        }
+
+        const list = page.jobList;
+        if (list.length === 0) break;
+
+        for (const item of list) {
+          if (!jrRunningRef.current) break;
+
+          const filtered = filterJobrightListItem(item);
+          if ("skip" in filtered) {
+            if (filtered.skip === "salary") {
+              counts.salary += 1;
+              publishCounts();
+            } else {
+              // invalid URL / securityClearance / missing → invalid
+              bumpInvalid();
+            }
+            continue;
+          }
+
+          const job = filtered.job;
+          setCompany(job.company);
+          setTitle(job.title);
+          setJd(job.jd);
+          setLink(job.link);
+          setOriginalLink(job.originalLink);
+          setAbout("");
+
+          try {
+            const check = await gqlExtensionCheckApplication({
+              company: job.company,
+              profileId: profileIdRef.current || undefined,
+            });
+            if (check.companyBanned) {
+              counts.banned += 1;
+              publishCounts();
+              continue;
+            }
+            if (check.profileUsedForCompany || check.profileUsedForCompanyInStore) {
+              counts.duplicated += 1;
+              publishCounts();
+              continue;
+            }
+
+            await gqlExtensionStoreJob({
+              company: job.company,
+              title: job.title,
+              jd: job.jd,
+              link: job.link,
+              originalLink: job.originalLink,
+              about: "",
+              profileId: profileIdRef.current || undefined,
+              templateId: templateIdRef.current || undefined,
+            });
+            counts.stored += 1;
+            publishCounts();
+            clearForm();
+          } catch (e) {
+            bumpInvalid();
+            setJrError(e instanceof Error ? e.message : "Store failed");
+          }
+        }
+
+        if (!jrRunningRef.current) break;
+
+        fetched += list.length;
+        position += list.length;
+        if (list.length < 10) break;
+        if (fetched >= totalCount) break;
+
+        if (requestDelayMs > 0) {
+          await sleep(requestDelayMs);
+        }
+      }
+    } catch (e) {
+      setJrError(e instanceof Error ? e.message : "JobRight full fetch failed");
+    } finally {
+      jrRunningRef.current = false;
+      setJrRunning(false);
+      publishCounts();
+    }
+  }, [clearForm]);
+
   return (
-    <div className="panel-section-content">
-      <form onSubmit={(e) => e.preventDefault()}>
-        <div className="compact-row">
-          <div>
-            <label>Profile</label>
-            <select
+    <div className="space-y-3">
+      <form onSubmit={(e) => e.preventDefault()} className="flex flex-col gap-2">
+        <div className="grid grid-cols-2 gap-2">
+          <Field className="gap-1">
+            <FieldLabel>Profile *</FieldLabel>
+            <NativeSelect
+              size="sm"
+              className="w-full"
               value={profileId}
               onChange={(e) => setProfileId(e.target.value)}
-              style={{
-                borderColor: profileUsedForCompany || profileUsedForCompanyInStore ? "#dc2626" : undefined,
-                borderWidth: profileUsedForCompany || profileUsedForCompanyInStore ? 2 : undefined,
-              }}
+              required
+              aria-invalid={profileUsedForCompany || profileUsedForCompanyInStore || undefined}
             >
-              <option value="">Select profile</option>
+              <NativeSelectOption value="">Select profile</NativeSelectOption>
               {profiles.map((p) => (
-                <option key={p._id} value={p._id}>
+                <NativeSelectOption key={p._id} value={p._id}>
                   {p.profile?.info?.name ?? p._id}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
-          </div>
-          <div>
-            <label>Resume theme</label>
-            <select value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
-              <option value="">Select theme</option>
+            </NativeSelect>
+          </Field>
+          <Field className="gap-1">
+            <FieldLabel>Resume theme *</FieldLabel>
+            <NativeSelect
+              size="sm"
+              className="w-full"
+              value={templateId}
+              onChange={(e) => setTemplateId(e.target.value)}
+              required
+            >
+              <NativeSelectOption value="">Select theme</NativeSelectOption>
               {templates.map((t) => (
-                <option key={t._id} value={t._id}>
+                <NativeSelectOption key={t._id} value={t._id}>
                   {t.name ?? t._id}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
-          </div>
+            </NativeSelect>
+          </Field>
         </div>
 
-        <div className="compact-row">
-          <div>
-            <label>Com *</label>
-            <input
+        <div className="grid grid-cols-2 gap-2">
+          <Field className="gap-1">
+            <FieldLabel>Com *</FieldLabel>
+            <Input
               type="text"
               value={company}
               onChange={(e) => setCompany(e.target.value)}
               required
               placeholder="Company"
-              style={{
-                borderColor: profileUsedForCompany || profileUsedForCompanyInStore ? "#dc2626" : undefined,
-                borderWidth: profileUsedForCompany || profileUsedForCompanyInStore ? 2 : undefined,
-              }}
+              className="h-7 text-xs"
+              aria-invalid={profileUsedForCompany || profileUsedForCompanyInStore || undefined}
             />
             {companyBanned && (
-              <p style={{ margin: "2px 0 0", fontSize: "10px", color: "#71717a" }}>
-                Banned - duplicate check skipped.
-              </p>
+              <FieldDescription className="text-[10px]">Banned — duplicate check skipped.</FieldDescription>
             )}
-          </div>
-          <div>
-            <label>Title *</label>
-            <input
+          </Field>
+          <Field className="gap-1">
+            <FieldLabel>Title *</FieldLabel>
+            <Input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               required
               placeholder="Job title"
+              className="h-7 text-xs"
             />
-          </div>
+          </Field>
         </div>
 
-        <div style={{ display: "none" }}>
-          <textarea value={about} onChange={(e) => setAbout(e.target.value)} rows={1} />
-        </div>
+        <textarea className="hidden" value={about} onChange={(e) => setAbout(e.target.value)} rows={1} />
 
-        <div className="compact-row">
-          <div>
-            <label>
+        <div className="grid grid-cols-2 gap-2">
+          <Field className="gap-1">
+            <FieldLabel className="items-center leading-none">
               Link *
-              <button type="button" className="link-style" onClick={useCurrentLink} style={{ marginLeft: "4px" }}>
+              <Badge
+                variant="secondary"
+                className="h-4 cursor-pointer px-1.5 text-[10px] hover:bg-secondary/80"
+                render={<button type="button" onClick={useCurrentLink} />}
+              >
                 use tab
-              </button>
-            </label>
-            <input
+              </Badge>
+            </FieldLabel>
+            <Input
               type="url"
               value={link}
               onChange={(e) => setLink(e.target.value)}
               required
               placeholder="Job link"
+              className="h-7 text-xs"
             />
-          </div>
-          <div>
-            <label>Original link</label>
-            <input
+          </Field>
+          <Field className="gap-1">
+            <FieldLabel>Original link</FieldLabel>
+            <Input
               type="url"
               value={originalLink}
               onChange={(e) => setOriginalLink(e.target.value)}
               placeholder="ATS / employer link"
+              className="h-7 text-xs"
             />
-          </div>
+          </Field>
         </div>
 
-        <div style={{ marginBottom: "6px" }}>
-          <label>
+        <Field className="gap-1">
+          <FieldLabel className="items-center leading-none flex-wrap">
             JD *
-            <button
-              type="button"
-              onClick={highlightKeywordsOnActiveTab}
-              style={{
-                marginLeft: "6px",
-                background: "none",
-                border: "none",
-                padding: 0,
-                cursor: "pointer",
-                fontSize: "11px",
-                color: "#2563eb",
-                textDecoration: "underline",
-              }}
-              title="Scan active tab and highlight keywords"
+            <Badge
+              variant="secondary"
+              className="h-4 cursor-pointer px-1.5 text-[10px] hover:bg-secondary/80"
+              render={
+                <button
+                  type="button"
+                  onClick={highlightKeywordsOnActiveTab}
+                  title="Scan active tab and highlight keywords"
+                />
+              }
             >
               check
-            </button>
+            </Badge>
             {(pageNegativeCount !== null || pagePositiveCount !== null) && (
-              <span style={{ marginLeft: "6px", fontSize: "11px", fontWeight: "normal", color: "#71717a" }}>
-                (neg: <span style={{ color: "#dc2626" }}>{pageNegativeCount ?? 0}</span>, pos:{" "}
-                <span style={{ color: "#16a34a" }}>{pagePositiveCount ?? 0}</span>)
+              <span className="font-normal text-muted-foreground">
+                (neg: <span className="text-destructive">{pageNegativeCount ?? 0}</span>, pos:{" "}
+                <span className="text-success-foreground">{pagePositiveCount ?? 0}</span>)
               </span>
             )}
             {highlightStatus && (
-              <span style={{ marginLeft: "6px", fontSize: "11px", color: "#71717a" }}>{highlightStatus}</span>
+              <span className="font-normal text-muted-foreground">{highlightStatus}</span>
             )}
-          </label>
-          <textarea
+          </FieldLabel>
+          <Textarea
             value={jd}
             onChange={(e) => setJd(e.target.value)}
             required
             placeholder="Job description"
             rows={3}
-            style={{
-              borderColor: jdNegativeCount > 0 ? "#dc2626" : jdPositiveCount > 0 ? "#16a34a" : undefined,
-              borderWidth: jdNegativeCount > 0 || jdPositiveCount > 0 ? 2 : undefined,
-            }}
+            className={cn(
+              "min-h-16 text-xs",
+              jdNegativeCount === 0 && jdPositiveCount > 0 && "border-success"
+            )}
+            aria-invalid={jdNegativeCount > 0 || undefined}
           />
-        </div>
+        </Field>
 
-        <div className="compact-actions">
-          <button
+        <div className="grid grid-cols-2 gap-2">
+          <Button
             type="button"
-            className="btn-secondary"
+            variant="secondary"
+            size="sm"
+            className="w-full"
             onClick={autoFillFromActiveTab}
             title="Clears the form, then fills from the active tab"
           >
             Auto-fill
-          </button>
-          <button type="button" className="btn-secondary" onClick={clearForm}>
+          </Button>
+          <Button type="button" variant="outline" size="sm" className="w-full" onClick={clearForm}>
             Clear form
-          </button>
-          {autoFillStatus && <span style={{ fontSize: "11px", color: "#71717a" }}>{autoFillStatus}</span>}
+          </Button>
         </div>
 
-        {error && <p className="error">{error}</p>}
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            className="min-w-0 flex-1"
+            disabled={
+              storeLoading ||
+              !profileId ||
+              !templateId ||
+              !company.trim() ||
+              !title.trim() ||
+              !jd.trim() ||
+              !link.trim()
+            }
+            onClick={handleStore}
+          >
+            {storeLoading ? "Storing..." : "Store to app"}
+          </Button>
+          <HelpTip>Ctrl+Delete Auto-fill · Ctrl+Insert Store · Ctrl+Q Check webpage</HelpTip>
+        </div>
 
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={storeLoading || !company.trim() || !title.trim() || !jd.trim() || !link.trim()}
-          onClick={handleStore}
-          style={{ marginBottom: "8px" }}
-        >
-          {storeLoading ? "Storing..." : "Store to app"}
-        </button>
+        <Separator />
 
-        <p style={{ margin: "6px 0 8px", fontSize: "10px", color: "#71717a" }}>
-          Ctrl+Delete Auto-fill · Ctrl+Insert Store · Ctrl+Q Check webpage
-        </p>
+        <div className="space-y-2">
+          <WithHelp help="Active tab must be jobright.ai (e.g. /jobs/recommend). Fetches the recommend list API in that tab, filters, fills the form, and stores each job.">
+            <p className="text-xs font-semibold">JobRight full fetch</p>
+          </WithHelp>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => void runJobrightFullFetch()}
+              disabled={jrRunning || linkQueueRunning || !profileId || !templateId}
+              title="Fetch JobRight list on the active tab, filter, fill, and store"
+            >
+              {jrRunning ? `Fetching… ${jrPercent}%` : "Full fetch"}
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={stopJobrightFullFetch} disabled={!jrRunning}>
+              Stop
+            </Button>
+          </div>
+          {jrCounts && (
+            <div className="grid grid-cols-2 gap-x-3 text-[11px] text-muted-foreground">
+              <div>stored · {jrCounts.stored}</div>
+              <div>invalid · {jrCounts.invalid}</div>
+              <div>salary · {jrCounts.salary}</div>
+              <div>banned · {jrCounts.banned}</div>
+              <div>duplicated · {jrCounts.duplicated}</div>
+            </div>
+          )}
+          {jrError && <FieldError>{jrError}</FieldError>}
+        </div>
 
-        <div style={{ borderTop: "1px solid #e4e4e7", paddingTop: "8px" }}>
-          <p style={{ margin: "0 0 6px", fontSize: "11px", color: "#71717a" }}>
-            Job links queue - load a JSON file, then run auto-fill + store for each link.
-          </p>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginBottom: "6px", alignItems: "center" }}>
-            <button type="button" className="btn-secondary" onClick={() => jobLinksFileInputRef.current?.click()}>
+        <Separator />
+
+        <div className="space-y-2">
+          <WithHelp help="Load a JSON file, then run auto-fill + store for each link.">
+            <p className="text-xs font-semibold">Job links queue</p>
+          </WithHelp>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => jobLinksFileInputRef.current?.click()}
+            >
               Choose JSON file
-            </button>
+            </Button>
             <input
               ref={jobLinksFileInputRef}
               type="file"
               accept=".json,application/json"
-              style={{ display: "none" }}
+              className="hidden"
               onChange={onJobLinksFileChange}
             />
             {linkQueueUrls.length > 0 && (
-              <span style={{ fontSize: "11px", color: "#3f3f46" }}>{linkQueueUrls.length} in queue</span>
+              <span className="text-[11px] text-muted-foreground">{linkQueueUrls.length} in queue</span>
             )}
           </div>
 
           {linkQueueUrls.length > 0 && (
             <>
-              <div style={{ marginBottom: "6px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px" }}>
-                <div>
-                  <label style={{ fontSize: "11px" }}>Wait after load (ms)</label>
-                  <input
+              <div className="grid grid-cols-2 gap-2">
+                <Field className="gap-1">
+                  <FieldLabel>Wait after load (ms)</FieldLabel>
+                  <Input
                     type="number"
                     min={0}
                     value={linkQueuePostLoadMs}
                     onChange={(e) => setLinkQueuePostLoadMs(e.target.value)}
+                    className="h-7 text-xs"
                   />
-                </div>
-                <div>
-                  <label style={{ fontSize: "11px" }}>Page load timeout (ms)</label>
-                  <input
+                </Field>
+                <Field className="gap-1">
+                  <FieldLabel>Page load timeout (ms)</FieldLabel>
+                  <Input
                     type="number"
                     min={5000}
                     value={linkQueueLoadTimeoutMs}
                     onChange={(e) => setLinkQueueLoadTimeoutMs(e.target.value)}
+                    className="h-7 text-xs"
                   />
-                </div>
+                </Field>
               </div>
-              <div className="compact-actions">
-                <button type="button" className="btn-primary" onClick={runLinkQueue} disabled={linkQueueRunning}>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={runLinkQueue}
+                  disabled={linkQueueRunning || !profileId || !templateId}
+                >
                   {linkQueueRunning ? "Running..." : "Start queue"}
-                </button>
-                <button type="button" className="btn-secondary" onClick={stopLinkQueue} disabled={!linkQueueRunning}>
+                </Button>
+                <Button type="button" variant="outline" size="sm" onClick={stopLinkQueue} disabled={!linkQueueRunning}>
                   Stop
-                </button>
+                </Button>
               </div>
             </>
           )}
 
           {linkQueueStatus && (
-            <p style={{ margin: "4px 0 0", fontSize: "11px", color: "#3f3f46", wordBreak: "break-word" }}>
-              {linkQueueStatus}
-            </p>
+            <p className="wrap-break-word text-[11px] text-muted-foreground">{linkQueueStatus}</p>
           )}
-          {linkQueueError && <p className="error">{linkQueueError}</p>}
+          {linkQueueError && <FieldError>{linkQueueError}</FieldError>}
         </div>
       </form>
     </div>

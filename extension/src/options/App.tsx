@@ -1,4 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { WithHelp } from "../sidepanel/HelpTip";
 
 export default function App() {
   const [negativeKeywordsText, setNegativeKeywordsText] = useState("");
@@ -52,33 +57,44 @@ export default function App() {
   };
 
   return (
-    <div style={{ maxWidth: "680px", margin: "12px auto" }}>
-      <h2 style={{ margin: "0 0 8px", fontSize: "18px" }}>Keyword Options</h2>
-      <p style={{ margin: "0 0 10px", fontSize: "12px", color: "#52525b" }}>
-        Define keywords for the side panel highlight action.
-      </p>
-      <label>Negative keywords (comma or new line)</label>
-      <textarea
-        value={negativeKeywordsText}
-        onChange={(e) => setNegativeKeywordsText(e.target.value)}
-        placeholder={"no sponsorship\non-site only, unpaid"}
-        rows={8}
-      />
-      <p style={{ margin: "6px 0 10px", fontSize: "12px", color: "#52525b" }}>Negative count: {negativeCount}</p>
-      <label>Positive keywords (comma or new line)</label>
-      <textarea
-        value={positiveKeywordsText}
-        onChange={(e) => setPositiveKeywordsText(e.target.value)}
-        placeholder={"remote\nvisa support, full-time"}
-        rows={8}
-      />
-      <p style={{ margin: "6px 0 10px", fontSize: "12px", color: "#52525b" }}>Positive count: {positiveCount}</p>
-      <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-        <button type="button" className="btn-primary" onClick={saveKeywords} disabled={saving}>
-          {saving ? "Saving..." : "Save keywords"}
-        </button>
-        <span style={{ fontSize: "12px", color: "#52525b" }}>Status: {status}</span>
-      </div>
+    <div className="mx-auto max-w-xl p-4">
+      <Card size="sm">
+        <CardHeader>
+          <WithHelp help="Define keywords for the side panel highlight action.">
+            <CardTitle>Keyword Options</CardTitle>
+          </WithHelp>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <Field className="gap-1.5">
+            <FieldLabel>Negative keywords (comma or new line)</FieldLabel>
+            <Textarea
+              value={negativeKeywordsText}
+              onChange={(e) => setNegativeKeywordsText(e.target.value)}
+              placeholder={"no sponsorship\non-site only, unpaid"}
+              rows={8}
+              className="min-h-32 text-sm"
+            />
+            <FieldDescription>Negative count: {negativeCount}</FieldDescription>
+          </Field>
+          <Field className="gap-1.5">
+            <FieldLabel>Positive keywords (comma or new line)</FieldLabel>
+            <Textarea
+              value={positiveKeywordsText}
+              onChange={(e) => setPositiveKeywordsText(e.target.value)}
+              placeholder={"remote\nvisa support, full-time"}
+              rows={8}
+              className="min-h-32 text-sm"
+            />
+            <FieldDescription>Positive count: {positiveCount}</FieldDescription>
+          </Field>
+          <div className="flex items-center gap-3">
+            <Button type="button" size="sm" onClick={saveKeywords} disabled={saving}>
+              {saving ? "Saving..." : "Save keywords"}
+            </Button>
+            <span className="text-xs text-muted-foreground">Status: {status}</span>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }

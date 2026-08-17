@@ -1,4 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ExternalLinkIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { WithHelp } from "./HelpTip";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
 import {
   gqlRelayPromptContent,
   gqlRelayPrompts,
@@ -139,6 +148,13 @@ async function reconnectFrame(
 
   await seedFrame(frame.id, frame.path, master);
   return "seeded";
+}
+
+function frameStatusClass(status: string): string {
+  if (status === "ready") return "border-transparent bg-emerald-500/15 text-emerald-800";
+  if (status === "error") return "border-transparent bg-destructive/10 text-destructive";
+  if (status === "starting" || status === "busy") return "border-transparent bg-blue-500/15 text-blue-800";
+  return "";
 }
 
 export default function RelayListener() {
@@ -491,106 +507,119 @@ export default function RelayListener() {
   }, [path, promptId, promptOptions, refreshFrames, subscribeFrame]);
 
   return (
-    <div className="relay-listener">
-      <div className="relay-listener-header">
-        <div>
-          <p className="relay-listener-title">Listen path</p>
-          <p className="relay-listener-desc">
-            Opens a ChatGPT frame on the extension page and answers Apply / Bot questions for that
-            path. Paths appear as <strong>(local)</strong> in Apply batch.
-          </p>
-        </div>
-        <button
+    <div className="space-y-3">
+      <div className="flex items-start justify-between gap-2">
+        <WithHelp help={<>Opens a ChatGPT frame on the extension page and answers Apply / Bot questions for that path. Paths appear as <strong>(local)</strong> in Apply batch.</>}>
+          <p className="text-xs font-semibold">Listen path</p>
+        </WithHelp>
+        <Button
           type="button"
-          className="btn-secondary relay-open-page"
+          variant="outline"
+          size="sm"
+          className="shrink-0"
           disabled={adding}
           title="Open the Interviewly ChatGPT frames page"
           onClick={() => void ensureChatGptPageTab({ activate: true, create: true })}
         >
+          <ExternalLinkIcon />
           Open page
-        </button>
+        </Button>
       </div>
 
-      <div className="relay-field">
-        <label htmlFor="relay-prompt">Master prompt</label>
-        <p className="relay-field-hint">Seeded into each new ChatGPT frame before listening.</p>
-        <select
+      <Field className="gap-1">
+        <WithHelp help="Seeded into each new ChatGPT frame before listening.">
+          <FieldLabel htmlFor="relay-prompt">Master prompt</FieldLabel>
+        </WithHelp>
+        <NativeSelect
           id="relay-prompt"
+          size="sm"
+          className="w-full"
           value={promptId}
           onChange={(e) => setPromptId(e.target.value)}
           disabled={adding || promptOptions.length === 0}
         >
           {promptOptions.length === 0 ? (
-            <option value="">No prompts</option>
+            <NativeSelectOption value="">No prompts</NativeSelectOption>
           ) : (
             promptOptions.map((option) => (
-              <option key={option.id} value={option.id}>
+              <NativeSelectOption key={option.id} value={option.id}>
                 {option.name}
-              </option>
+              </NativeSelectOption>
             ))
           )}
-        </select>
-      </div>
+        </NativeSelect>
+      </Field>
 
-      <div className="relay-field">
-        <label htmlFor="relay-path">Listening path</label>
-        <p className="relay-field-hint">Server path this browser frame will answer.</p>
-        <div className="inline-row" style={{ marginTop: 0 }}>
-          <input
+      <Field className="gap-1">
+        <WithHelp help="Server path this browser frame will answer.">
+          <FieldLabel htmlFor="relay-path">Listening path</FieldLabel>
+        </WithHelp>
+        <div className="flex items-center gap-2">
+          <Input
             id="relay-path"
             type="text"
             value={path}
             onChange={(e) => setPath(e.target.value)}
             placeholder="e.g. qa0"
             disabled={adding}
+            className="h-7 min-w-0 flex-1 text-xs"
           />
-          <button
+          <Button
             type="button"
-            className="btn-primary"
+            size="sm"
             onClick={() => void addListen()}
             disabled={adding || !promptId || !path.trim()}
             title="Add a ChatGPT frame and register this path"
           >
             {adding ? "Starting…" : "Listen"}
-          </button>
+          </Button>
         </div>
-      </div>
+      </Field>
 
-      <div className="relay-frames">
-        <div className="relay-frames-header">
-          <span className="relay-frames-title">Running frames</span>
-          <span className="relay-frames-count">{frames.length}</span>
-        </div>
-        {frames.length === 0 ? (
-          <p className="relay-frames-empty">No frames yet. Choose a prompt, enter a path, and click Listen.</p>
-        ) : (
-          <ul className="relay-frames-list">
-            {frames.map((frame) => (
-              <li key={frame.id} className="relay-frame-item">
-                <div className="relay-frame-main">
-                  <div className="relay-frame-top">
-                    <span className="relay-frame-path">{frame.path}</span>
-                    <span className={`relay-frame-status relay-frame-status--${frame.status}`}>
-                      {frame.status}
-                    </span>
+      <Card size="sm" className="gap-0 py-0">
+        <CardHeader className="flex flex-row items-center justify-between border-b py-2">
+          <CardTitle className="text-xs">Running frames</CardTitle>
+          <Badge variant="secondary">{frames.length}</Badge>
+        </CardHeader>
+        <CardContent className="px-0">
+          {frames.length === 0 ? (
+            <p className="px-3 py-2.5 text-[11px] text-muted-foreground">
+              No frames yet. Choose a prompt, enter a path, and click Listen.
+            </p>
+          ) : (
+            <ul className="divide-y">
+              {frames.map((frame) => (
+                <li key={frame.id} className="flex items-start gap-2 px-3 py-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-xs font-semibold">{frame.path}</span>
+                      <Badge variant="outline" className={cn("h-4 px-1.5 text-[10px]", frameStatusClass(frame.status))}>
+                        {frame.status}
+                      </Badge>
+                    </div>
+                    <div className="truncate text-[10px] text-muted-foreground">
+                      {frame.promptName || frame.promptId}
+                    </div>
+                    {frame.error ? <div className="text-[10px] text-destructive">{frame.error}</div> : null}
                   </div>
-                  <div className="relay-frame-meta">{frame.promptName || frame.promptId}</div>
-                  {frame.error ? <div className="relay-frame-error">{frame.error}</div> : null}
-                </div>
-                <button
-                  type="button"
-                  className="btn-secondary relay-frame-stop"
-                  onClick={() => void stopFrame(frame.id)}
-                >
-                  Stop
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={() => void stopFrame(frame.id)}
+                  >
+                    Stop
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
 
-      <p className={`relay-status${frames.length ? " relay-status--active" : ""}`}>{status}</p>
+      <p className={cn("text-[11px] leading-snug text-muted-foreground", frames.length && "text-primary")}>
+        {status}
+      </p>
     </div>
   );
 }

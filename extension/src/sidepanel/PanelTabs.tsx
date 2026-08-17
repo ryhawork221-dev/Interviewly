@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import { useMemo } from "react";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { usePanelActiveTab } from "./usePanelActiveTab";
 
 export type PanelTab = {
@@ -19,43 +21,36 @@ export default function PanelTabs({ tabs, defaultTabId }: PanelTabsProps) {
   const { activeTab, setActiveTab } = usePanelActiveTab(fallbackId, validTabIds);
 
   return (
-    <div className="panel-tabs">
-      <div className="panel-tab-bar" role="tablist" aria-label="Side panel sections">
-        {tabs.map((tab) => {
-          const selected = tab.id === activeTab;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              id={`panel-tab-${tab.id}`}
-              aria-selected={selected}
-              aria-controls={`panel-tabpanel-${tab.id}`}
-              tabIndex={selected ? 0 : -1}
-              className="panel-tab"
-              onClick={() => setActiveTab(tab.id)}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
-      {tabs.map((tab) => {
-        const selected = tab.id === activeTab;
-        return (
-          <div
+    <Tabs
+      value={activeTab}
+      onValueChange={(value) => {
+        if (typeof value === "string") setActiveTab(value);
+      }}
+      className="min-h-0 flex-1 overflow-hidden"
+    >
+      <TabsList className="grid h-auto w-full shrink-0 grid-cols-4 p-0.5">
+        {tabs.map((tab) => (
+          <TabsTrigger
             key={tab.id}
-            className={`panel-tab-panel${selected ? "" : " panel-tab-panel--inactive"}`}
-            role="tabpanel"
-            id={`panel-tabpanel-${tab.id}`}
-            aria-labelledby={`panel-tab-${tab.id}`}
-            aria-hidden={!selected}
-            hidden={!selected}
+            value={tab.id}
+            className="h-7 px-1 text-[10px] leading-tight"
           >
-            {tab.content}
-          </div>
-        );
-      })}
-    </div>
+            {tab.label}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+      {tabs.map((tab) => (
+        <TabsContent
+          key={tab.id}
+          value={tab.id}
+          keepMounted
+          className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden text-xs [[hidden]]:hidden"
+        >
+          <ScrollArea className="min-h-0 flex-1">
+            <div className="px-2 pb-2">{tab.content}</div>
+          </ScrollArea>
+        </TabsContent>
+      ))}
+    </Tabs>
   );
 }

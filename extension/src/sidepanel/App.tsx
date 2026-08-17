@@ -1,35 +1,51 @@
 import { useCallback, useEffect, useState } from "react";
+import { Loader2Icon } from "lucide-react";
 import { checkAuth, getBaseUrl, setBaseUrl } from "../api";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { HelpTip } from "./HelpTip";
 import SidePanelTabs from "./SidePanelTabs";
 
+type PanelView = "loading" | "login" | "app";
+
+function LoadingScreen() {
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 p-6">
+      <Loader2Icon className="size-5 animate-spin text-muted-foreground" />
+      <p className="text-xs text-muted-foreground">Loading…</p>
+    </div>
+  );
+}
+
 export default function App() {
+  const [view, setView] = useState<PanelView>("loading");
   const [baseUrl, setBaseUrlState] = useState("");
-  const [loggedIn, setLoggedIn] = useState<boolean | null>(null);
 
-  const loadBaseUrl = useCallback(() => {
-    getBaseUrl().then(setBaseUrlState);
-  }, []);
-
-  const verifyAuth = useCallback(async () => {
-    const ok = await checkAuth();
-    setLoggedIn(ok);
+  const resolveView = useCallback(async (url: string) => {
+    const ok = url ? await checkAuth() : false;
+    setView(ok ? "app" : "login");
   }, []);
 
   useEffect(() => {
-    loadBaseUrl();
-  }, [loadBaseUrl]);
-
-  useEffect(() => {
-    if (baseUrl) void verifyAuth();
-    else setLoggedIn(false);
-  }, [baseUrl, verifyAuth]);
+    let cancelled = false;
+    void (async () => {
+      const url = await getBaseUrl();
+      if (cancelled) return;
+      setBaseUrlState(url);
+      await resolveView(url);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [resolveView]);
 
   const handleSaveBaseUrl = async () => {
     const url = baseUrl.trim().replace(/\/$/, "") || "http://localhost:3000";
+    setView("loading");
     await setBaseUrl(url);
     setBaseUrlState(url);
-    setLoggedIn(null);
-    await verifyAuth();
+    await resolveView(url);
   };
 
   const handleOpenLogin = () => {
@@ -37,59 +53,50 @@ export default function App() {
     chrome.tabs.create({ url: `${url.replace(/\/$/, "")}/auth` });
   };
 
-  if (loggedIn === null && baseUrl) {
-    return (
-      <div style={{ padding: "8px 0" }}>
-        <p>Checking login...</p>
-      </div>
-    );
+  const handleLoggedIn = async () => {
+    setView("loading");
+    await resolveView(baseUrl);
+  };
+
+  if (view === "loading") {
+    return <LoadingScreen />;
   }
 
-  if (!baseUrl || !loggedIn) {
+  if (view === "login") {
     return (
-      <div>
-        <h2 style={{ margin: "0 0 12px", fontSize: "16px" }}>Interviewly</h2>
-        <label>App URL</label>
-        <input
-          type="url"
-          value={baseUrl}
-          onChange={(e) => setBaseUrlState(e.target.value)}
-          placeholder="http://localhost:3000"
-          style={{ marginBottom: "8px" }}
-        />
-        <button
-          type="button"
-          className="btn-primary"
-          onClick={handleSaveBaseUrl}
-          style={{ marginBottom: "8px" }}
-        >
+      <div className="h-full space-y-3 overflow-y-auto p-3">
+        <Field className="gap-1">
+          <FieldLabel>App URL</FieldLabel>
+          <Input
+            type="url"
+            value={baseUrl}
+            onChange={(e) => setBaseUrlState(e.target.value)}
+            placeholder="http://localhost:3000"
+            className="h-7 text-xs"
+          />
+        </Field>
+        <Button type="button" size="sm" className="w-full" onClick={() => void handleSaveBaseUrl()}>
           Save URL
-        </button>
-        {baseUrl && !loggedIn && (
-          <>
-            <p style={{ margin: "8px 0", fontSize: "13px", color: "#71717a" }}>
-              Log in to the app in a tab, then click below.
-            </p>
-            <button type="button" className="btn-secondary" onClick={handleOpenLogin}>
-              Open login page
-            </button>
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => void verifyAuth()}
-              style={{ marginLeft: "8px" }}
-            >
-              I've logged in
-            </button>
-          </>
+        </Button>
+        {baseUrl && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="secondary" size="sm" onClick={handleOpenLogin}>
+                Open login page
+              </Button>
+              <Button type="button" variant="outline" size="sm" onClick={() => void handleLoggedIn()}>
+                I&apos;ve logged in
+              </Button>
+              <HelpTip>Log in to the app in a tab, then click below.</HelpTip>
+            </div>
+          </div>
         )}
       </div>
     );
   }
 
   return (
-    <div>
-      <h2 style={{ margin: "0 0 6px", fontSize: "13px" }}>Interviewly</h2>
+    <div className="flex h-full flex-col overflow-hidden p-2">
       <SidePanelTabs />
     </div>
   );

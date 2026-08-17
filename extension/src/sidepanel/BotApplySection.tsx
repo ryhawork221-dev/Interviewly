@@ -1,4 +1,18 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  CheckIcon,
+  CirclePauseIcon,
+  CircleSlashIcon,
+  Loader2Icon,
+  RefreshCwIcon,
+  XIcon,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { WithHelp } from "./HelpTip";
+import { Marker, MarkerContent, MarkerIcon } from "@/components/ui/marker";
+import { cn } from "@/lib/utils";
 import { fetchWithAuth } from "../api";
 import {
   gqlEarliestBotApplication,
@@ -300,85 +314,44 @@ function formatScenarioHeadline(entry: BotApplyLogEntry, now: number): string {
   return `${id} - ${elapsedSeconds(entry, now)}s`;
 }
 
-function LogCheckIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-      <path d="M5 12l4 4L19 6" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function LogCrossIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-      <path d="M6 6l12 12M18 6 6 18" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function LogWithheldIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M10 9V5a2 2 0 1 1 4 0v4" strokeLinecap="round" />
-      <path
-        d="M8 11h8l1 10H7L8 11z"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function LogStoppedIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <circle cx="12" cy="12" r="9" />
-      <path d="M6 6l12 12" strokeLinecap="round" />
-    </svg>
-  );
-}
-
 function BotApplyLogRow({ entry, now }: { entry: BotApplyLogEntry; now: number }) {
   const headline = formatScenarioHeadline(entry, now);
   const label = formatLogLabel(entry);
-  let icon: ReactNode;
-  let textClass = "bot-apply-log-text";
+  let icon = <Loader2Icon className="animate-spin" />;
+  let colorClass = "text-muted-foreground";
 
   switch (entry.status) {
     case "success":
-      icon = <LogCheckIcon />;
-      textClass += " bot-apply-log-text--success";
+      icon = <CheckIcon />;
+      colorClass = "text-success";
       break;
     case "failure":
-      icon = <LogCrossIcon />;
-      textClass += " bot-apply-log-text--failure";
+      icon = <XIcon />;
+      colorClass = "text-destructive";
       break;
     case "withheld":
-      icon = <LogWithheldIcon />;
-      textClass += " bot-apply-log-text--withheld";
+      icon = <CirclePauseIcon />;
+      colorClass = "text-warning";
       break;
     case "stopped":
-      icon = <LogStoppedIcon />;
-      textClass += " bot-apply-log-text--stopped";
+      icon = <CircleSlashIcon />;
+      colorClass = "text-foreground";
       break;
-    default:
-      icon = <span className="btn-spinner" aria-hidden />;
-      textClass += " bot-apply-log-text--running";
   }
 
   return (
-    <div className="bot-apply-log-row">
-      <span
-        className={`bot-apply-log-icon${entry.status === "stopped" ? " bot-apply-log-icon--disabled" : ""}`}
-        aria-hidden
-      >
+    <Marker
+      className="items-start text-[11px] leading-snug text-muted-foreground"
+      role={entry.status === "running" ? "status" : undefined}
+    >
+      <MarkerIcon className={cn("mt-0.5 size-3.5 [&_svg:not([class*='size-'])]:size-3.5", colorClass)}>
         {icon}
-      </span>
-      <div className={`bot-apply-log-body ${textClass}`}>
-        <div className="bot-apply-log-headline">{headline}</div>
-        <div className="bot-apply-log-detail">{label}</div>
-      </div>
-    </div>
+      </MarkerIcon>
+      <MarkerContent className={colorClass}>
+        <span className="block font-semibold">{headline}</span>
+        <span className="block">{label}</span>
+      </MarkerContent>
+    </Marker>
   );
 }
 
@@ -386,16 +359,25 @@ function BotApplyActivityLog({
   current,
   recent,
   now,
+  status,
+  error,
 }: {
   current: BotApplyLogEntry | null;
   recent: BotApplyLogEntry[];
   now: number;
+  status: string;
+  error: string;
 }) {
-  if (!current && recent.length === 0) return null;
-
   return (
-    <div className="bot-apply-log">
-      <div className="bot-apply-log-title">Application log</div>
+    <div className="space-y-1.5">
+      <Marker role="status" className="items-start text-[11px] leading-snug">
+        <MarkerContent className="shimmer wrap-break-word">{status}</MarkerContent>
+      </Marker>
+      {error ? (
+        <Marker className="items-start text-[11px] leading-snug">
+          <MarkerContent className="shimmer wrap-break-word text-destructive">{error}</MarkerContent>
+        </Marker>
+      ) : null}
       {current && <BotApplyLogRow entry={current} now={now} />}
       {recent.map((entry) => (
         <BotApplyLogRow
@@ -982,40 +964,41 @@ export default function BotApplySection() {
   }, [finalizeCurrentLog, path, retryRunAfterDelay, runNextApplication]);
 
   return (
-    <div className="panel-section-content">
-      <p style={{ margin: "0 0 6px", fontSize: "11px", color: "#71717a" }}>
-        Opens the earliest bot job, sends profile + resume to the tab, then the content script
-        detects scenes and applies on its own. It messages this panel for ChatGPT answers and
-        application updates.
-      </p>
-
-      <label>Q&amp;A path (ChatGPT)</label>
-      <div className="inline-row" style={{ marginTop: 0 }}>
-        <select
-          value={path}
-          onChange={(e) => setPath(e.target.value)}
-          disabled={running || pathOptions.length === 0}
-        >
-          {pathOptions.length === 0 ? (
-            <option value="">No listening paths available</option>
-          ) : (
-            pathOptions.map((o) => (
-              <option key={o.path} value={o.path}>
-                {formatQaPathLabel(o)}
-              </option>
-            ))
-          )}
-        </select>
-        <button
-          type="button"
-          className="btn-secondary btn-icon"
-          title="Refresh listening paths"
-          onClick={() => void refreshPaths()}
-          disabled={running}
-        >
-          ↻
-        </button>
-      </div>
+    <div className="space-y-3">
+      <Field className="gap-1">
+        <WithHelp help="Opens the earliest bot job, sends profile + resume to the tab, then the content script detects scenes and applies on its own. It messages this panel for ChatGPT answers and application updates.">
+          <FieldLabel>Q&amp;A path (ChatGPT)</FieldLabel>
+        </WithHelp>
+        <div className="flex items-center gap-2">
+          <NativeSelect
+            size="sm"
+            className="min-w-0 flex-1"
+            value={path}
+            onChange={(e) => setPath(e.target.value)}
+            disabled={running || pathOptions.length === 0}
+          >
+            {pathOptions.length === 0 ? (
+              <NativeSelectOption value="">No listening paths available</NativeSelectOption>
+            ) : (
+              pathOptions.map((o) => (
+                <NativeSelectOption key={o.path} value={o.path}>
+                  {formatQaPathLabel(o)}
+                </NativeSelectOption>
+              ))
+            )}
+          </NativeSelect>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-sm"
+            title="Refresh listening paths"
+            onClick={() => void refreshPaths()}
+            disabled={running}
+          >
+            <RefreshCwIcon />
+          </Button>
+        </div>
+      </Field>
 
       {Object.keys(remainingCounts).length > 0 && (() => {
         const profilesWithRemaining = profiles.filter((p) => (remainingCounts[p._id] ?? 0) > 0);
@@ -1024,8 +1007,8 @@ export default function BotApplySection() {
           0
         );
         return (
-          <div style={{ margin: "0 0 8px", fontSize: "11px", color: "#3f3f46" }}>
-            <div style={{ fontWeight: 600, marginBottom: "2px" }}>
+          <div className="text-[11px] text-muted-foreground">
+            <div className="mb-0.5 font-semibold text-foreground">
               Remaining bot applications ({totalRemaining})
             </div>
             {profilesWithRemaining.map((p) => (
@@ -1037,26 +1020,34 @@ export default function BotApplySection() {
         );
       })()}
 
-      <div className="inline-row">
-        <button
+      <div className="flex flex-wrap gap-2">
+        <Button
           type="button"
-          className="btn-primary"
+          size="sm"
           onClick={() => void start()}
           disabled={running || !path}
         >
-          {running ? "Running…" : "Start bot apply"}
-        </button>
-        <button type="button" className="btn-secondary" onClick={() => void stop()} disabled={!running}>
+          {running ? (
+            <>
+              <Loader2Icon className="animate-spin" />
+              Running…
+            </>
+          ) : (
+            "Start bot apply"
+          )}
+        </Button>
+        <Button type="button" variant="outline" size="sm" onClick={() => void stop()} disabled={!running}>
           Stop
-        </button>
+        </Button>
       </div>
 
-      <BotApplyActivityLog current={currentLog} recent={recentLogs} now={logClock} />
-
-      <p style={{ margin: "6px 0 0", fontSize: "11px", color: "#3f3f46", wordBreak: "break-word" }}>
-        {status}
-      </p>
-      {error && <p className="error">{error}</p>}
+      <BotApplyActivityLog
+        current={currentLog}
+        recent={recentLogs}
+        now={logClock}
+        status={status}
+        error={error}
+      />
     </div>
   );
 }

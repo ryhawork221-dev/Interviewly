@@ -1,4 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Loader2Icon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { WithHelp } from "./HelpTip";
+import { Separator } from "@/components/ui/separator";
 import {
   AUTO_SCRIPT_PATH,
   findAutoScriptFrame,
@@ -318,76 +325,73 @@ export default function ChatGptTab() {
   ]);
 
   return (
-    <div className="panel-section-content">
-      <p style={{ margin: "0 0 8px", fontSize: "11px", fontWeight: 600, color: "#3f3f46" }}>
-        Auto script
-      </p>
-      <p style={{ margin: "0 0 8px", fontSize: "11px", color: "#71717a", lineHeight: 1.35 }}>
-        Runs on the extension ChatGPT page (<code>chatgpt.html</code>) iframe — not a top-level
-        chatgpt.com tab.
-      </p>
-      <div style={{ marginBottom: "6px" }}>
-        <label>New chat every N items</label>
-        <input
+    <div className="space-y-3">
+      <WithHelp help={<>Runs on the extension ChatGPT page (<code>chatgpt.html</code>) iframe — not a top-level chatgpt.com tab.</>}>
+        <p className="text-xs font-semibold">Auto script</p>
+      </WithHelp>
+      <Field className="gap-1">
+        <FieldLabel>New chat every N items</FieldLabel>
+        <Input
           type="number"
           min={1}
           value={autoBatchSize}
           onChange={(e) => setAutoBatchSize(e.target.value)}
           disabled={autoRunning}
+          className="h-7 text-xs"
         />
-      </div>
-      <div className="inline-row" style={{ marginTop: 0 }}>
-        <select
+      </Field>
+      <div className="flex items-center gap-2">
+        <NativeSelect
+          size="sm"
+          className="min-w-0 flex-1"
           value={autoPromptId}
           onChange={(e) => setAutoPromptId(e.target.value)}
           disabled={autoRunning || autoPromptOptions.length === 0}
           title="Initial prompt for each new chat"
         >
           {autoPromptOptions.length === 0 ? (
-            <option value="">No prompts</option>
+            <NativeSelectOption value="">No prompts</NativeSelectOption>
           ) : (
             autoPromptOptions.map((option) => (
-              <option key={option.id} value={option.id}>
+              <NativeSelectOption key={option.id} value={option.id}>
                 {option.name}
-              </option>
+              </NativeSelectOption>
             ))
           )}
-        </select>
-        <button
+        </NativeSelect>
+        <Button
           type="button"
-          className={`${autoRunning ? "btn-primary btn-listening" : "btn-secondary"}`}
+          size="sm"
+          variant={autoRunning ? "default" : "secondary"}
           onClick={() => void toggleAutoRun()}
           disabled={autoStarting || (!autoRunning && !autoPromptId)}
           title={autoRunning ? "Click to stop" : "Start auto"}
         >
           {autoRunning ? (
             <>
-              <span className="btn-spinner" aria-hidden />
+              <Loader2Icon className="animate-spin" />
               Running...
             </>
           ) : (
             "Start auto"
           )}
-        </button>
+        </Button>
       </div>
-      <p style={{ margin: "6px 0 0", fontSize: "11px", color: "#3f3f46" }}>
+      <p className="text-[11px] text-muted-foreground">
         Status: {autoStatus}
         {autoFrameId ? ` · frame ${autoFrameId}` : ""}
       </p>
-      <p style={{ margin: "2px 0 0", fontSize: "11px", color: "#3f3f46" }}>
+      <p className="text-[11px] text-muted-foreground">
         Processed: {autoProcessed} · Remaining: {autoRemaining ?? "-"}
       </p>
       {autoCurrentJsonPreview && (
-        <p style={{ margin: "2px 0 0", fontSize: "10px", color: "#71717a" }}>
-          Current JSON: {autoCurrentJsonPreview}
-        </p>
+        <p className="text-[10px] wrap-break-word text-muted-foreground">Current JSON: {autoCurrentJsonPreview}</p>
       )}
       {autoLastCodePreview && (
-        <p style={{ margin: "2px 0 0", fontSize: "10px", color: "#71717a" }}>
-          Last code: {autoLastCodePreview}
-        </p>
+        <p className="text-[10px] wrap-break-word text-muted-foreground">Last code: {autoLastCodePreview}</p>
       )}
-      {autoLastError && <p className="error">{autoLastError}</p>}
+      {autoLastError && <FieldError>{autoLastError}</FieldError>}
+      <Separator />
       <RelayListener />
     </div>
   );
