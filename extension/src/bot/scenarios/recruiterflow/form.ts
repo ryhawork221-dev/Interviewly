@@ -4,9 +4,10 @@ import {
   type BotFormField,
   type BotProfileDetail,
 } from "../../types";
-import { loadPageResume } from "../../pageSession";
+import { loadPageCoverLetter, loadPageResume } from "../../pageSession";
 import {
   type CustomQuestion,
+  attachFileToQuestion,
   attachResumeFile,
   countryHasValue,
   customQuestionHasValue,
@@ -33,6 +34,7 @@ import {
   isEducationRequired,
   isExperienceRequired,
   isResumeRequired,
+  questionFileUploadHasValue,
   requiredProfileFieldNames,
   resumeIsSatisfied,
   resumeUploadComplete,
@@ -49,6 +51,11 @@ const EXPERIENCE_FIELD_ID = "candidate_profile.experience";
 const EDUCATION_FIELD_ID = "candidate_profile.education";
 const COUNTRY_FIELD_ID = RECRUITERFLOW_PROFILE_FIELDS.country;
 
+const COVER_LETTER_FILE_DESCRIPTION =
+  "Provide the full cover letter body as plain text (paragraphs separated by blank lines). It will be converted to PDF and uploaded.";
+const DOCUMENT_FILE_DESCRIPTION =
+  "Provide the full document body as plain text (paragraphs separated by blank lines). It will be converted to PDF and uploaded.";
+
 function customQuestionFieldType(question: CustomQuestion): BotFormField["type"] {
   switch (question.control) {
     case "radio":
@@ -62,9 +69,15 @@ function customQuestionFieldType(question: CustomQuestion): BotFormField["type"]
     case "select":
     case "react-select":
       return "select";
+    case "file":
+      return "file";
     default:
       return "text";
   }
+}
+
+function fileQuestionDescription(label: string): string {
+  return /cover\s*letter/i.test(label) ? COVER_LETTER_FILE_DESCRIPTION : DOCUMENT_FILE_DESCRIPTION;
 }
 
 function findCustomQuestionById(id: string): CustomQuestion | null {
@@ -177,6 +190,7 @@ export async function extractForm(options: {
       type: customQuestionFieldType(question),
       required: true,
       source: "question",
+      description: question.control === "file" ? fileQuestionDescription(question.label) : undefined,
       options: fieldOptions?.length ? fieldOptions : undefined,
     });
   }
@@ -282,6 +296,29 @@ export async function fillForm(
           break;
         case "react-multiselect":
           ok = Boolean(value) && (await fillReactSelect(question.element, value, true));
+          break;
+        case "file":
+          if (questionFileUploadHasValue(question.element)) {
+            ok = true;
+          } else {
+            const blob = loadPageCoverLetter(field.id);
+            const resume = loadPageResume();
+            const coverLetterLike = /cover\s*letter/i.test(field.label);
+            if (blob?.dataBase64) {
+              attachFileToQuestion(
+                question.element,
+                blob.dataBase64,
+                blob.filename ?? (coverLetterLike ? "cover letter.pdf" : "document.pdf")
+              );
+            } else if (!coverLetterLike && resume?.dataBase64) {
+              attachFileToQuestion(
+                question.element,
+                resume.dataBase64,
+                resume.filename ?? "resume.pdf"
+              );
+            }
+            ok = questionFileUploadHasValue(question.element);
+          }
           break;
         default:
           ok = Boolean(value) && fillTextInContainer(question.element, String(value));

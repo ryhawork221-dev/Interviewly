@@ -697,7 +697,8 @@ export type CustomQuestionControl =
   | "text"
   | "select"
   | "react-select"
-  | "react-multiselect";
+  | "react-multiselect"
+  | "file";
 
 export interface CustomQuestion {
   id: string;
@@ -746,6 +747,14 @@ function detectControl(container: Element): CustomQuestionControl | null {
   if (container.querySelector("textarea")) return "textarea";
   if (container.querySelector(VISIBLE_TEXT_INPUT_SELECTOR)) return "text";
   if (container.querySelector("input[role='combobox']")) return "react-select";
+  if (
+    container.matches(".form-dnd-container") ||
+    container.querySelector(
+      'input[type="file"], .rf-careers-dnd-file-container-handler-wrapper, .dnd-file-input-container'
+    )
+  ) {
+    return "file";
+  }
   return null;
 }
 
@@ -770,7 +779,7 @@ function additionalInfoContainers(form: HTMLFormElement): HTMLElement[] {
   if (!root || !isVisibleElement(root)) return [];
 
   const questionWrapperSelector =
-    ".yes-no-input-wrapper, .multi-select-input-wrapper, .single-select-input-wrapper, .text-input-wrapper, .radio-input-wrapper, .checkbox-input-wrapper, .select-input-wrapper, .textarea-input-wrapper, .text-area-input-wrapper, .rich-text-input-wrapper, .common-input-wrapper";
+    ".yes-no-input-wrapper, .multi-select-input-wrapper, .single-select-input-wrapper, .text-input-wrapper, .radio-input-wrapper, .checkbox-input-wrapper, .select-input-wrapper, .textarea-input-wrapper, .text-area-input-wrapper, .rich-text-input-wrapper, .form-dnd-container, .common-input-wrapper";
 
   const direct = Array.from(root.children).filter(
     (el): el is HTMLElement =>
@@ -968,6 +977,41 @@ export async function fillYesNo(container: Element, value: string): Promise<bool
   return yesNoHasValue(container);
 }
 
+function questionFileInput(container: Element): HTMLInputElement | null {
+  return container.querySelector<HTMLInputElement>('input[type="file"]');
+}
+
+export function questionFileUploadHasValue(container: Element): boolean {
+  if (container.querySelector(".file-list-item")) return true;
+  const input = questionFileInput(container);
+  return input instanceof HTMLInputElement && (input.files?.length ?? 0) > 0;
+}
+
+/** Attach a PDF to a custom Additional Questions file/dnd field (not the resume input). */
+export function attachFileToQuestion(
+  container: Element,
+  dataBase64: string,
+  filename: string
+): boolean {
+  if (questionFileUploadHasValue(container)) return true;
+
+  const input = questionFileInput(container);
+  if (!(input instanceof HTMLInputElement)) return false;
+
+  try {
+    const bytes = Uint8Array.from(atob(dataBase64), (c) => c.charCodeAt(0));
+    const file = new File([bytes], filename || "document.pdf", { type: "application/pdf" });
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    input.files = dt.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function customQuestionHasValue(question: CustomQuestion): boolean {
   switch (question.control) {
     case "radio":
@@ -993,6 +1037,8 @@ export function customQuestionHasValue(question: CustomQuestion): boolean {
       return reactSelectHasValue(question.element, false);
     case "react-multiselect":
       return reactSelectHasValue(question.element, true);
+    case "file":
+      return questionFileUploadHasValue(question.element);
     default: {
       const el = question.element.querySelector<HTMLInputElement>(VISIBLE_TEXT_INPUT_SELECTOR);
       return (el?.value ?? "").trim().length > 0;
