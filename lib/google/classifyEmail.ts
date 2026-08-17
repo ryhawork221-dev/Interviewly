@@ -12,13 +12,37 @@ function getOpenAI(): OpenAI {
   return new OpenAI({ apiKey: key });
 }
 
-const ALLOWED_LABELS = new Set([
-  "interview",
+export const CLASSIFY_LABELS = [
+  "interview/schedule",
+  "interview/ai-assessment",
   "important",
   "opportunity",
-  "other",
   "rejection",
-]);
+  "other",
+] as const;
+
+export type ClassifyLabel = (typeof CLASSIFY_LABELS)[number];
+
+const ALLOWED_LABELS = new Set<string>(CLASSIFY_LABELS);
+
+const EMAIL_CLASSIFICATION_FORMAT = {
+  type: "json_schema" as const,
+  json_schema: {
+    name: "email_classification",
+    strict: true,
+    schema: {
+      type: "object",
+      properties: {
+        label: {
+          type: "string",
+          enum: [...CLASSIFY_LABELS],
+        },
+      },
+      required: ["label"],
+      additionalProperties: false,
+    },
+  },
+};
 
 export interface EmailClassifyInput {
   subject: string;
@@ -55,14 +79,19 @@ export async function classifyEmailForLabel(
         }),
       },
     ],
-    response_format: { type: "json_object" },
+    response_format: EMAIL_CLASSIFICATION_FORMAT,
     temperature: 0.2,
   });
 
-  const raw = response.choices[0]?.message?.content;
+  const message = response.choices[0]?.message;
+  if (message?.refusal) {
+    throw new Error(`OpenAI refused classification: ${message.refusal}`);
+  }
+
+  const raw = message?.content;
   if (!raw) throw new Error("No content from OpenAI email classifier");
 
-  const parsed = JSON.parse(raw) as { label?: unknown; reason?: unknown };
+  const parsed = JSON.parse(raw) as { label?: unknown };
   const labelRaw = typeof parsed.label === "string" ? parsed.label.trim() : "";
   if (!labelRaw) throw new Error("OpenAI response missing label");
 
@@ -71,8 +100,5 @@ export async function classifyEmailForLabel(
     throw new Error(`OpenAI returned unsupported label: ${labelRaw}`);
   }
 
-  return {
-    label,
-    reason: typeof parsed.reason === "string" ? parsed.reason.trim() : undefined,
-  };
+  return { label };
 }
