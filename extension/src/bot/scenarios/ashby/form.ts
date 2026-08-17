@@ -3,7 +3,7 @@ import {
   type BotFormField,
   type BotProfileDetail,
 } from "../../types";
-import { loadPageCoverLetter, loadPageResume } from "../../pageSession";
+import { loadPageApplicationResume, loadPageCoverLetter, loadPageResume } from "../../pageSession";
 import {
   attachResumeFile,
   controlType,
@@ -19,6 +19,7 @@ import {
   fillCheckbox,
   fillCheckboxGroup,
   fillCombobox,
+  fillEducationHistory,
   fillRadio,
   fillSelect,
   fillTextInput,
@@ -36,6 +37,7 @@ import {
 import {
   ASHBY_SYSTEM_FIELDS,
   isProfileFieldPath,
+  primaryEducation,
   profileValueFor,
 } from "./profileMap";
 
@@ -60,6 +62,8 @@ function fieldType(row: Element): BotFormField["type"] {
       return isMultiCheckboxRow(row) ? "multiselect" : "checkbox";
     case "date":
       return "date";
+    case "education":
+      return "text";
     default:
       return textInputFieldType(row);
   }
@@ -272,9 +276,10 @@ export async function fillForm(
   return { filled, missingRequired, valid: missingRequired.length === 0 };
 }
 
-/** Fill profile fields (name, email, phone, linkedin, location, resume) from stored profile. */
+/** Fill profile fields (name, email, phone, linkedin, location, resume, education). */
 export async function fillProfileFields(root: Element, profile: BotProfileDetail): Promise<void> {
   const resume = loadPageResume();
+  const applicationResume = loadPageApplicationResume();
 
   for (const row of fieldRows(root)) {
     const label = normalizedLabel(row);
@@ -305,6 +310,13 @@ export async function fillProfileFields(root: Element, profile: BotProfileDetail
       if (!rowIsFilled(row) && resume?.dataBase64) {
         attachResumeFile(row, resume.dataBase64, resume.filename ?? "resume.pdf");
         didFill = true;
+      }
+    } else if (type === "education" || path === ASHBY_SYSTEM_FIELDS.education) {
+      if (!rowIsFilled(row)) {
+        const edu = applicationResume ? primaryEducation(applicationResume) : null;
+        if (await fillEducationHistory(row, edu)) {
+          didFill = true;
+        }
       }
     } else if (type === "autocomplete") {
       if (!rowIsFilled(row)) {

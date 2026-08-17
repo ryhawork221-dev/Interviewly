@@ -1,6 +1,9 @@
 // Ashby ATS (jobs.ashbyhq.com) DOM helpers. Scoped to Ashby's application-form
 // markup so other scenarios stay independent.
 
+import type { BotEducationItem } from "../../types";
+import { isCurrentEducation, parseYearMonth } from "./profileMap";
+
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -145,11 +148,18 @@ type RowControl =
   | "radio"
   | "autocomplete"
   | "combobox"
-  | "date";
+  | "date"
+  | "education";
 
 function isLocationAutocomplete(row: Element): boolean {
   if (fieldPath(row) === "_systemfield_location") return true;
   return normalizedLabel(row).toLowerCase() === "location";
+}
+
+/** Ashby Education History repeatable block (nested school / degree / dates). */
+export function isEducationHistoryRow(row: Element): boolean {
+  if (fieldPath(row) === "_systemfield_education_history") return true;
+  return /^education history$/i.test(normalizedLabel(row));
 }
 
 /** Ashby react-datepicker (availability / start date questions). */
@@ -162,6 +172,8 @@ export function isDatePickerRow(row: Element): boolean {
 export function controlType(row: Element): RowControl | null {
   const primary = primaryFieldInput(row);
 
+  // Before select: education rows nest month/year <select>s.
+  if (isEducationHistoryRow(row)) return "education";
   if (row.querySelector("textarea")) return "textarea";
   if (row.querySelector('input[type="file"]')) return "file";
   if (row.querySelector("select")) return "select";
@@ -895,6 +907,188 @@ export function clickSubmit(): boolean {
   return true;
 }
 
+// --- education history -----------------------------------------------------
+
+function labelIsRequired(label: Element | null): boolean {
+  if (!label) return false;
+  if (label.classList.contains("_required_f7cvd_91")) return true;
+  return /(?:^|\s)_required_/.test(label.className);
+}
+
+function educationEntry(row: Element): Element {
+  return row.querySelector('[class*="repeatableEducationEntry"]') ?? row;
+}
+
+function educationLabelText(label: Element): string {
+  return normalizeFieldText(label.textContent ?? "").toLowerCase();
+}
+
+/** Labeled sub-block inside the first education entry (School, Degree, dates, …). */
+function findEducationSubfield(
+  entry: Element,
+  match: RegExp
+): { label: HTMLLabelElement; block: Element } | null {
+  for (const label of entry.querySelectorAll("label")) {
+    const text = educationLabelText(label);
+    // Skip the top-level "Education History" title if scoped to the whole row.
+    if (/^education history$/.test(text)) continue;
+    if (!match.test(text)) continue;
+    const block =
+      label.closest<HTMLElement>('[class*="stack"]') ??
+      label.parentElement ??
+      label;
+    return { label: label as HTMLLabelElement, block };
+  }
+  return null;
+}
+
+function fillSelectElement(select: HTMLSelectElement, value: string): boolean {
+  const raw = value.trim();
+  if (!raw) return false;
+  const wanted = raw.toLowerCase();
+  const option =
+    Array.from(select.options).find((o) => o.value === raw) ??
+    Array.from(select.options).find((o) => (o.textContent ?? "").trim().toLowerCase() === wanted) ??
+    Array.from(select.options).find((o) =>
+      (o.textContent ?? "").trim().toLowerCase().includes(wanted)
+    );
+  if (!option || option.disabled || !option.value) return false;
+  select.value = option.value;
+  select.dispatchEvent(new Event("input", { bubbles: true }));
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  return true;
+}
+
+function educationMonthYearFilled(block: Element): boolean {
+  const selects = Array.from(block.querySelectorAll("select"));
+  if (selects.length < 2) return false;
+  return selects.every((s) => s.value.trim().length > 0 && !s.options[s.selectedIndex]?.disabled);
+}
+
+function fillEducationMonthYear(
+  block: Element,
+  parsed: { month?: number; year?: number } | null
+): boolean {
+  if (!parsed) return false;
+  const selects = Array.from(block.querySelectorAll("select"));
+  if (selects.length < 2) return false;
+  let ok = true;
+  if (parsed.month != null) {
+    ok = fillSelectElement(selects[0], String(parsed.month)) && ok;
+  }
+  if (parsed.year != null) {
+    ok = fillSelectElement(selects[1], String(parsed.year)) && ok;
+  }
+  return ok;
+}
+
+function stillStudentChecked(block: Element): boolean {
+  return block.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked === true;
+}
+
+function setStillStudent(block: Element, checked: boolean): void {
+  const input = block.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  if (!input || input.checked === checked) return;
+  input.click();
+}
+
+/** True when every *required* education subfield has a value. */
+export function educationHistoryIsFilled(row: Element): boolean {
+  const entry = educationEntry(row);
+
+  const school = findEducationSubfield(entry, /^school$/);
+  const degree = findEducationSubfield(entry, /^degree$/);
+  const major = findEducationSubfield(entry, /^(field of study|major|discipline)$/);
+  const start = findEducationSubfield(entry, /^start date$/);
+  const end = findEducationSubfield(entry, /^end date$/);
+  const stillStudent = findEducationSubfield(entry, /still student/);
+
+  const requiredChecks: Array<() => boolean> = [];
+
+  if (school && labelIsRequired(school.label)) {
+    requiredChecks.push(() => comboboxHasValue(school.block));
+  }
+  if (degree && labelIsRequired(degree.label)) {
+    requiredChecks.push(() => nativeInputHasValue(degree.block));
+  }
+  if (major && labelIsRequired(major.label)) {
+    requiredChecks.push(() => nativeInputHasValue(major.block));
+  }
+  if (start && labelIsRequired(start.label)) {
+    requiredChecks.push(() => educationMonthYearFilled(start.block));
+  }
+  if (end && labelIsRequired(end.label)) {
+    requiredChecks.push(
+      () =>
+        educationMonthYearFilled(end.block) ||
+        (stillStudent != null && stillStudentChecked(stillStudent.block))
+    );
+  }
+
+  // Fallback: required Education History with unmarked School still needs a school.
+  if (requiredChecks.length === 0 && school) {
+    return comboboxHasValue(school.block);
+  }
+  if (requiredChecks.length === 0) return false;
+  return requiredChecks.every((check) => check());
+}
+
+/**
+ * Fill only required nested education fields from the tailored resume.
+ * Optional degree / major / dates are left alone.
+ */
+export async function fillEducationHistory(
+  row: Element,
+  edu: BotEducationItem | null | undefined
+): Promise<boolean> {
+  if (!isEducationHistoryRow(row)) return false;
+  if (educationHistoryIsFilled(row)) return true;
+  if (!edu) return false;
+
+  const entry = educationEntry(row);
+
+  const school = findEducationSubfield(entry, /^school$/);
+  const degree = findEducationSubfield(entry, /^degree$/);
+  const major = findEducationSubfield(entry, /^(field of study|major|discipline)$/);
+  const start = findEducationSubfield(entry, /^start date$/);
+  const end = findEducationSubfield(entry, /^end date$/);
+  const stillStudent = findEducationSubfield(entry, /still student/);
+
+  const anyRequired = [school, degree, major, start, end].some(
+    (f) => f && labelIsRequired(f.label)
+  );
+
+  const schoolRequired = (school && labelIsRequired(school.label)) || !anyRequired;
+  if (schoolRequired && school && !comboboxHasValue(school.block)) {
+    const name = edu.school?.trim();
+    if (name) await fillAutocomplete(school.block, name);
+  }
+
+  if (degree && labelIsRequired(degree.label) && !nativeInputHasValue(degree.block)) {
+    const value = edu.degree?.trim();
+    if (value) fillTextInput(degree.block, value);
+  }
+
+  if (major && labelIsRequired(major.label) && !nativeInputHasValue(major.block)) {
+    const value = edu.major?.trim();
+    if (value) fillTextInput(major.block, value);
+  }
+
+  if (start && labelIsRequired(start.label) && !educationMonthYearFilled(start.block)) {
+    fillEducationMonthYear(start.block, parseYearMonth(edu.startDate));
+  }
+
+  if (end && labelIsRequired(end.label)) {
+    if (isCurrentEducation(edu.endDate) && stillStudent) {
+      setStillStudent(stillStudent.block, true);
+    } else if (!educationMonthYearFilled(end.block)) {
+      fillEducationMonthYear(end.block, parseYearMonth(edu.endDate));
+    }
+  }
+
+  return educationHistoryIsFilled(row);
+}
+
 export function rowIsFilled(row: Element): boolean {
   const type = controlType(row);
   switch (type) {
@@ -915,6 +1109,8 @@ export function rowIsFilled(row: Element): boolean {
       return radioHasValue(row) && !hasFieldError(row);
     case "checkbox":
       return checkboxHasValue(row) && !hasFieldError(row);
+    case "education":
+      return educationHistoryIsFilled(row) && !hasFieldError(row);
     default:
       return false;
   }
