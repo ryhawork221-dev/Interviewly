@@ -7,6 +7,7 @@ export const LEVER_PROFILE_FIELDS = {
   email: "email",
   phone: "phone",
   location: "location",
+  opportunityLocation: "opportunityLocationId",
   org: "org",
   linkedin: "urls[LinkedIn]",
   portfolio: "urls[Portfolio]",

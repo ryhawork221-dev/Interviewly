@@ -32,7 +32,7 @@ export function hasApplyForm(): boolean {
   if (hasApplySuccess()) return false;
   const form = getForm();
   if (!form) return false;
-  return form.querySelector("#btn-submit, #resume-upload-input") != null;
+  return submitButton(form) != null || form.querySelector("#resume-upload-input") != null;
 }
 
 /** Post-submit confirmation — /[org]/[jobId]/thanks, /already-received, or external LeverAppId redirect. */
@@ -366,10 +366,14 @@ export interface CustomQuestion {
 function isSkippableQuestion(question: Element): boolean {
   if (question.classList.contains("awli-application-row")) return true;
   if (question.classList.contains("resume")) return true;
-  if (question.closest("#eeo-section")) return true;
+  if (question.closest("#eeo-section, [data-qa='eeo-section'], .eeo-section")) return true;
   if (question.closest('[id^="countrySurvey"]')) return true;
   if (question.querySelector(".candidate-location")) return true;
   if (question.getAttribute("data-qa") === "structured-contact-location-question") return true;
+  if (question.getAttribute("data-qa") === "opportunity-location-question") return true;
+  if (question.querySelector("select[name='opportunityLocationId'], select.opportunity-location")) {
+    return true;
+  }
   if (question.querySelector(".location-input")) return true;
   return false;
 }
@@ -595,9 +599,19 @@ function isRequiredProfileInput(name: string): boolean {
   return input.required || input.closest(".application-question")?.querySelector(".required") != null;
 }
 
+function isRequiredOpportunityLocation(): boolean {
+  const select = selectByName(LEVER_PROFILE_FIELDS.opportunityLocation);
+  if (!select) return false;
+  return (
+    select.required ||
+    select.closest(".application-question")?.querySelector(".required") != null
+  );
+}
+
 export function requiredProfileFieldNames(_form: HTMLFormElement): string[] {
   const names: string[] = [];
   if (isResumeRequired()) names.push(LEVER_PROFILE_FIELDS.resume);
+  if (isRequiredOpportunityLocation()) names.push(LEVER_PROFILE_FIELDS.opportunityLocation);
 
   for (const name of [
     LEVER_PROFILE_FIELDS.name,
@@ -618,27 +632,78 @@ export function requiredProfileFieldNames(_form: HTMLFormElement): string[] {
 export function fieldIsFilledByName(name: string): boolean {
   if (name === LEVER_PROFILE_FIELDS.resume) return resumeUploadComplete();
   if (name === LEVER_PROFILE_FIELDS.location) return nativeInputHasValue(name);
+  if (name === LEVER_PROFILE_FIELDS.opportunityLocation) return selectHasValue(name);
   if (isEeoInputName(name)) return selectHasValue(name);
 
   const input = inputByName(name);
   return (input?.value ?? "").trim().length > 0;
 }
 
+/** Visible Lever submit control. Avoid the hidden `#hcaptchaSubmitBtn`. */
+function submitButton(root: ParentNode = document): HTMLButtonElement | null {
+  const candidates = root.querySelectorAll<HTMLButtonElement>(
+    '[data-qa="btn-submit"], #btn-submit, button.template-btn-submit, button.postings-btn[type="submit"]'
+  );
+  for (const btn of candidates) {
+    if (btn.id === "hcaptchaSubmitBtn") continue;
+    if (btn.classList.contains("hidden")) continue;
+    if (!isVisible(btn)) continue;
+    return btn;
+  }
+  return null;
+}
+
 export function isSubmitButtonEnabled(): boolean {
-  const btn = document.querySelector<HTMLButtonElement>("#btn-submit");
+  const form = getForm();
+  const btn = submitButton(form ?? document);
   return btn != null && !btn.disabled;
 }
 
 export function clickSubmit(): boolean {
-  const btn = document.querySelector<HTMLButtonElement>("#btn-submit");
+  const form = getForm();
+  const btn = submitButton(form ?? document);
   if (!btn || btn.disabled) return false;
   btn.click();
   return true;
 }
 
+/** Pick a posting location: profile city/state match, else Remote, else first option. */
+export function fillOpportunityLocation(profile: BotProfileDetail): boolean {
+  const select = selectByName(LEVER_PROFILE_FIELDS.opportunityLocation);
+  if (!select) return true;
+  if (selectElementHasValue(select)) return true;
+
+  const options = selectableOptions(select);
+  if (options.length === 0) return false;
+
+  const city = (profile.city ?? "").trim();
+  const state = (profile.state ?? "").trim();
+  const wanted = [city && state ? `${city}, ${state}` : "", city, state]
+    .filter(Boolean)
+    .map(normalizeChoice);
+
+  const locationMatch = wanted.length
+    ? options.find((option) => {
+        const label = normalizeChoice(option.textContent ?? option.value);
+        return wanted.some((value) => value.length >= 2 && (label.includes(value) || value.includes(label)));
+      })
+    : undefined;
+  const remote = options.find(
+    (option) => /remote/i.test(option.textContent ?? "") || /remote/i.test(option.value)
+  );
+  const match = locationMatch ?? remote ?? options[0];
+
+  select.value = match.value;
+  select.dispatchEvent(new Event("input", { bubbles: true }));
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  return selectElementHasValue(select);
+}
+
 export function fillProfileFields(profile: BotProfileDetail): void {
   const form = getForm();
   const values = buildProfileValuesByName(profile);
+
+  fillOpportunityLocation(profile);
 
   for (const [name, value] of Object.entries(values)) {
     if (name === LEVER_PROFILE_FIELDS.location) continue;

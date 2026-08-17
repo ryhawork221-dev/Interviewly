@@ -16,6 +16,7 @@ import {
   fieldIsFilledByName,
   fillCardTextInput,
   fillCheckboxGroup,
+  fillOpportunityLocation,
   fillQuestionSelect,
   fillRadio,
   fillSelectByName,
@@ -94,20 +95,22 @@ export async function extractForm(options: {
             ? "Phone"
             : name === LEVER_PROFILE_FIELDS.location
               ? "Current location"
-              : name === LEVER_PROFILE_FIELDS.org
-                ? "Current company"
-                : name === LEVER_PROFILE_FIELDS.linkedin
-                  ? "LinkedIn URL"
-                  : name === LEVER_PROFILE_FIELDS.portfolio
-                    ? "Portfolio URL"
-                    : name === LEVER_PROFILE_FIELDS.github
-                      ? "GitHub URL"
-                      : name;
+              : name === LEVER_PROFILE_FIELDS.opportunityLocation
+                ? "Which location are you applying for?"
+                : name === LEVER_PROFILE_FIELDS.org
+                  ? "Current company"
+                  : name === LEVER_PROFILE_FIELDS.linkedin
+                    ? "LinkedIn URL"
+                    : name === LEVER_PROFILE_FIELDS.portfolio
+                      ? "Portfolio URL"
+                      : name === LEVER_PROFILE_FIELDS.github
+                        ? "GitHub URL"
+                        : name;
 
     const field: BotFormField = {
       id: name,
       label,
-      type: name === LEVER_PROFILE_FIELDS.location ? "text" : "text",
+      type: name === LEVER_PROFILE_FIELDS.opportunityLocation ? "select" : "text",
       required: true,
       source: "profile",
     };
@@ -196,6 +199,12 @@ export async function fillForm(
         const value = profileValues[field.id] ?? "";
         const ok = value && fillSelectByName(field.id, value);
         if (ok) filled.push(field.id);
+        else if (field.required) missingRequired.push(field.id);
+        continue;
+      }
+
+      if (field.id === LEVER_PROFILE_FIELDS.opportunityLocation) {
+        if (fillOpportunityLocation(profileDetail)) filled.push(field.id);
         else if (field.required) missingRequired.push(field.id);
         continue;
       }
@@ -300,7 +309,12 @@ export function validateForm(fields: BotFormField[]): { valid: boolean; missing:
       continue;
     }
 
-    if (field.source === "profile" && (isProfileInputName(field.id) || field.id === LEVER_PROFILE_FIELDS.resume)) {
+    if (
+      field.source === "profile" &&
+      (isProfileInputName(field.id) ||
+        field.id === LEVER_PROFILE_FIELDS.resume ||
+        field.id === LEVER_PROFILE_FIELDS.opportunityLocation)
+    ) {
       if (!fieldIsFilledByName(field.id)) missing.push(field.id);
       continue;
     }
