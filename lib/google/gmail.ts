@@ -663,17 +663,37 @@ export async function loadProfileEmails(): Promise<Set<string>> {
   return set;
 }
 
-/** Sanitize a dynamic Gmail leaf label name (no nested paths). */
-export function sanitizeLabelName(raw: string): string {
+/** Sanitize one Gmail label path segment (no slashes). */
+function sanitizeLabelSegment(raw: string): string {
   const cleaned = raw
-    .replace(/^AI\//i, "")
     .replace(/[/\\]/g, " ")
     .replace(/[^\w\s.&+\-()]/g, " ")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 40);
-  if (!cleaned) return "Uncategorized";
+  if (!cleaned) return "";
   return cleaned.replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/**
+ * Sanitize a Gmail label path. `/` is nesting
+ * (`interview/schedule` → Interview/Schedule).
+ */
+export function sanitizeLabelName(raw: string): string {
+  const segments = raw
+    .replace(/^AI\//i, "")
+    .replace(/\\/g, "/")
+    .split("/")
+    .map(sanitizeLabelSegment)
+    .filter(Boolean);
+  if (segments.length === 0) return "Uncategorized";
+  return segments.join("/");
+}
+
+/** Ancestor paths first, then the full name (`Interview`, `Interview/Schedule`). */
+function labelPathPrefixes(name: string): string[] {
+  const parts = name.split("/").filter(Boolean);
+  return parts.map((_, i) => parts.slice(0, i + 1).join("/"));
 }
 
 /** Sanitize a recipient email for use as a Gmail parent label. */
@@ -748,10 +768,11 @@ async function ensureGmailLabel(
 
 /**
  * Find or create a Gmail label from the classifier name.
+ * Classifier `/` becomes nested labels (`interview/schedule` → Interview/Schedule).
  * When `to` matches a profile email, Gmail gets `<to email>/<label>` — except when the
  * connected monitor mailbox itself is a profile email, in which case the leaf is used
  * with no email parent (`other`, not `user@x.com/other`).
- * `leaf` is always the category only. `to` must resolve to a profile email or we throw.
+ * `leaf` is the category path. `to` must resolve to a profile email or we throw.
  */
 export async function findOrCreateLabel(
   leafName: string,
@@ -793,13 +814,13 @@ export async function findOrCreateLabel(
   const name = parent ? `${parent}/${leaf}` : leaf;
 
   let listed = (await gmail.users.labels.list({ userId: "me" })).data.labels ?? [];
-
-  if (parent) {
-    await ensureGmailLabel(gmail, parent, listed);
-    listed = (await gmail.users.labels.list({ userId: "me" })).data.labels ?? [];
+  let created = { labelId: "", name };
+  for (const prefix of labelPathPrefixes(name)) {
+    created = await ensureGmailLabel(gmail, prefix, listed);
+    if (!findLabelByName(listed, created.name)) {
+      listed = [...listed, { id: created.labelId, name: created.name }];
+    }
   }
-
-  const created = await ensureGmailLabel(gmail, name, listed);
   return { ...created, leaf, toAddress };
 }
 
