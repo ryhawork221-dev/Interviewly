@@ -1,3 +1,4 @@
+import { findAnswerForField } from "../../answers";
 import {
   type BotFillResult,
   type BotFormField,
@@ -34,6 +35,9 @@ import {
   RIPPLING_PROFILE_FIELDS,
 } from "./profileMap";
 import { loadPageCoverLetter } from "../../pageSession";
+
+const DATE_FORMAT_DESCRIPTION =
+  'Answer must be a calendar date in exactly this format: mm/dd/yyyy (e.g. 07/01/2024). Never use N/A or other non-date text.';
 
 function fieldType(input: HTMLInputElement): BotFormField["type"] {
   if (input.getAttribute("data-testid") === "input-resume") return "file";
@@ -122,6 +126,8 @@ function customQuestionFieldType(question: CustomQuestion): BotFormField["type"]
     }
     case "textarea":
       return "textarea";
+    case "date":
+      return "date";
     default:
       return "select";
   }
@@ -189,11 +195,13 @@ export async function extractForm(options: {
     if (onlyInvalid && customQuestionHasValue(question)) continue;
 
     let fieldOptions: string[] | undefined;
-    if (loadSelectOptions) {
-      const optionsList = await customQuestionOptions(question);
-      fieldOptions = optionsList.length > 0 ? optionsList : undefined;
-    } else {
-      fieldOptions = customQuestionFieldOptions(question);
+    if (question.control !== "date" && question.control !== "textarea") {
+      if (loadSelectOptions) {
+        const optionsList = await customQuestionOptions(question);
+        fieldOptions = optionsList.length > 0 ? optionsList : undefined;
+      } else {
+        fieldOptions = customQuestionFieldOptions(question);
+      }
     }
 
     fields.push({
@@ -202,6 +210,7 @@ export async function extractForm(options: {
       type: customQuestionFieldType(question),
       required: true,
       source: "question",
+      description: question.control === "date" ? DATE_FORMAT_DESCRIPTION : undefined,
       options: fieldOptions,
     });
   }
@@ -275,7 +284,7 @@ export async function fillForm(
       if (field.type === "select" || field.type === "radio" || field.type === "multiselect") {
         const question = findCustomQuestionById(field.id);
         if (question) {
-          const answer = answers[field.id] ?? "";
+          const answer = findAnswerForField(field, answers) ?? "";
           const value =
             field.type === "multiselect"
               ? Array.isArray(answer)
@@ -299,8 +308,20 @@ export async function fillForm(
       if (field.type === "textarea") {
         const question = findCustomQuestionById(field.id);
         if (question) {
-          const answer = answers[field.id] ?? "";
+          const answer = findAnswerForField(field, answers) ?? "";
           const value = Array.isArray(answer) ? answer.join("\n") : answer;
+          const ok = value && (await fillCustomQuestion(question, value));
+          if (ok) filled.push(field.id);
+          else if (field.required) missingRequired.push(field.id);
+          continue;
+        }
+      }
+
+      if (field.type === "date") {
+        const question = findCustomQuestionById(field.id);
+        if (question) {
+          const answer = findAnswerForField(field, answers) ?? "";
+          const value = Array.isArray(answer) ? (answer[0] ?? "") : answer;
           const ok = value && (await fillCustomQuestion(question, value));
           if (ok) filled.push(field.id);
           else if (field.required) missingRequired.push(field.id);
@@ -318,7 +339,7 @@ export async function fillForm(
       if (field.source === "profile") {
         value = profileValues[field.id] ?? "";
       } else {
-        const answer = answers[field.id] ?? "";
+        const answer = findAnswerForField(field, answers) ?? "";
         value = Array.isArray(answer) ? answer.join(", ") : answer;
       }
 

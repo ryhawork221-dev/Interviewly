@@ -684,7 +684,13 @@ export function isResumeRequired(): boolean {
 
 // --- custom question containers (radio group / custom select) --------------
 
-export type CustomQuestionControl = "select" | "searchable-select" | "radio" | "checkbox" | "textarea";
+export type CustomQuestionControl =
+  | "select"
+  | "searchable-select"
+  | "radio"
+  | "checkbox"
+  | "textarea"
+  | "date";
 
 export interface CustomQuestion {
   id: string;
@@ -715,6 +721,100 @@ function questionLabelForElement(el: Element): string {
   const field = el.closest('[data-testid="field"]');
   const label = field?.querySelector("span[id$='-label']");
   return cleanLabelText(label?.textContent ?? "");
+}
+
+// --- MM / DD / YYYY date widgets -------------------------------------------
+
+function dateFieldRoot(container: Element): HTMLElement | null {
+  return (
+    container.querySelector<HTMLElement>('[data-title="Date"]') ??
+    (container.matches('[data-title="Date"]') ? (container as HTMLElement) : null)
+  );
+}
+
+function dateParts(container: Element): {
+  month: HTMLInputElement;
+  day: HTMLInputElement;
+  year: HTMLInputElement;
+} | null {
+  const root = dateFieldRoot(container) ?? container;
+  const month = root.querySelector<HTMLInputElement>('input[data-input="month"]');
+  const day = root.querySelector<HTMLInputElement>('input[data-input="day"]');
+  const year = root.querySelector<HTMLInputElement>('input[data-input="year"]');
+  if (!month || !day || !year) return null;
+  return { month, day, year };
+}
+
+function isDatePartInput(input: HTMLInputElement): boolean {
+  const dataInput = input.getAttribute("data-input");
+  return dataInput === "month" || dataInput === "day" || dataInput === "year";
+}
+
+function dateFieldRequired(container: Element): boolean {
+  const parts = dateParts(container);
+  if (!parts) return false;
+  if (
+    parts.month.getAttribute("aria-required") === "true" ||
+    parts.day.getAttribute("aria-required") === "true" ||
+    parts.year.getAttribute("aria-required") === "true"
+  ) {
+    return true;
+  }
+  // Custom-question required marker next to the prompt text.
+  const section = container.closest(".marginY--36");
+  if (section?.querySelector("p .css-18yxg8r")) return true;
+  const field = container.closest('[data-testid="field"]');
+  return field?.querySelector(".css-1av554z") != null;
+}
+
+function pad2(n: number | string): string {
+  return String(n).padStart(2, "0");
+}
+
+/** Parse ChatGPT / free-text dates into MM/DD/YYYY parts. */
+function parseRipplingDate(raw: string): { month: string; day: string; year: string } | null {
+  const s = raw.trim();
+  if (!s || /^(n\/?a|none|null|undefined|-)$/i.test(s)) return null;
+
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return { year: m[1], month: pad2(m[2]), day: pad2(m[3]) };
+
+  m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/);
+  if (m) {
+    const year = m[3].length === 2 ? `20${m[3]}` : m[3];
+    return { month: pad2(m[1]), day: pad2(m[2]), year };
+  }
+
+  // Month/year only (common for employment start) → day 01.
+  m = s.match(/^(\d{1,2})[\/\-.](\d{4})$/);
+  if (m) return { month: pad2(m[1]), day: "01", year: m[2] };
+
+  m = s.match(/^(\d{4})-(\d{1,2})$/);
+  if (m) return { year: m[1], month: pad2(m[2]), day: "01" };
+
+  return null;
+}
+
+export function dateHasValue(container: Element): boolean {
+  const parts = dateParts(container);
+  if (!parts) return false;
+  return (
+    parts.month.value.trim().length > 0 &&
+    parts.day.value.trim().length > 0 &&
+    parts.year.value.trim().length >= 4
+  );
+}
+
+export function fillDate(container: Element, value: string): boolean {
+  if (dateHasValue(container)) return true;
+  const parts = dateParts(container);
+  const parsed = parseRipplingDate(value);
+  if (!parts || !parsed) return false;
+
+  setNativeValue(parts.month, parsed.month);
+  setNativeValue(parts.day, parsed.day);
+  setNativeValue(parts.year, parsed.year);
+  return dateHasValue(container);
 }
 
 /**
@@ -781,6 +881,19 @@ export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
         return;
       }
 
+      // MM/DD/YYYY date widgets — treat as one field (not month/day/year separately).
+      if (dateFieldRoot(container) && dateParts(container)) {
+        if (!dateFieldRequired(container)) return;
+        seen.add(container);
+        questions.push({
+          id: container.getAttribute("data-testid") ?? container.id,
+          label: questionLabelForElement(container),
+          control: "date",
+          element: container,
+        });
+        return;
+      }
+
       const searchInput = searchableSelectInput(container);
       if (searchInput) {
         if (!customControlRequired(searchInput)) return;
@@ -821,6 +934,8 @@ export function customQuestionHasValue(question: CustomQuestion): boolean {
       return textareaHasValue(question.element);
     case "searchable-select":
       return searchableSelectHasValue(question.element);
+    case "date":
+      return dateHasValue(question.element);
     default:
       return selectHasValue(question.element);
   }
@@ -834,6 +949,9 @@ export async function customQuestionOptions(question: CustomQuestion): Promise<s
       return checkboxGroupOptions(question.element);
     case "searchable-select":
       return extractSearchableSelectOptions(question.element);
+    case "date":
+    case "textarea":
+      return [];
     default:
       return extractSelectOptions(question.element);
   }
@@ -858,6 +976,8 @@ export async function fillCustomQuestion(
         question.element,
         Array.isArray(value) ? (value[0] ?? "") : value
       );
+    case "date":
+      return fillDate(question.element, Array.isArray(value) ? (value[0] ?? "") : value);
     default:
       return fillSelect(question.element, Array.isArray(value) ? (value[0] ?? "") : value);
   }
@@ -923,6 +1043,8 @@ export function requiredInputs(form: HTMLFormElement): HTMLInputElement[] {
   form.querySelectorAll<HTMLInputElement>("input[data-input]").forEach((input) => {
     if (input.type === "hidden") return;
     if (input.getAttribute("data-input") === "select-search-input") return;
+    // Date widgets are extracted as a single custom "date" field.
+    if (isDatePartInput(input) || input.closest('[data-title="Date"]')) return;
     if (!isRequiredInput(input)) return;
     if (input.getAttribute("data-input") === "externalPlaceId") return;
     if (input.closest('[data-testid="location"]')) return;
