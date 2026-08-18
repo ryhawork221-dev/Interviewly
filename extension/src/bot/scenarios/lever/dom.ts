@@ -442,9 +442,36 @@ export function attachFileToQuestion(
   }
 }
 
+/** Stable control name for a custom question (unique across repeated labels). */
+function questionControlName(
+  question: Element,
+  control: CustomQuestionControl
+): string | null {
+  switch (control) {
+    case "radio":
+      return question.querySelector<HTMLInputElement>('input[type="radio"]')?.name || null;
+    case "checkbox":
+      return question.querySelector<HTMLInputElement>('input[type="checkbox"]')?.name || null;
+    case "select":
+      return (
+        question.querySelector<HTMLSelectElement>(".application-dropdown select, select")?.name ||
+        null
+      );
+    case "textarea":
+      return question.querySelector<HTMLTextAreaElement>("textarea.card-field-input")?.name || null;
+    case "text":
+      return question.querySelector<HTMLInputElement>("input.card-field-input")?.name || null;
+    case "file":
+      return questionFileInput(question)?.name || null;
+    default:
+      return null;
+  }
+}
+
 /** Required custom/posting questions (not profile, EEO, resume, or location). */
 export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
   const questions: CustomQuestion[] = [];
+  const seenIds = new Set<string>();
 
   form.querySelectorAll(".application-question").forEach((question) => {
     if (isSkippableQuestion(question)) return;
@@ -456,8 +483,18 @@ export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
     const label = questionLabel(question);
     if (!label) return;
 
+    // Prefer the input name (cards[…][fieldN]) — labels repeat in employment history.
+    const baseId = questionControlName(question, control) || label;
+    let id = baseId;
+    if (seenIds.has(id)) {
+      let n = 2;
+      while (seenIds.has(`${baseId}__${n}`)) n += 1;
+      id = `${baseId}__${n}`;
+    }
+    seenIds.add(id);
+
     const entry: CustomQuestion = {
-      id: label,
+      id,
       label,
       control,
       element: question,

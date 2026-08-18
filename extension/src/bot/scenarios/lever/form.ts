@@ -1,3 +1,4 @@
+import { findAnswerForField } from "../../answers";
 import {
   type BotFillResult,
   type BotFormField,
@@ -119,7 +120,14 @@ export async function extractForm(options: {
     fields.push(field);
   }
 
-  for (const question of customQuestions(form)) {
+  const questions = customQuestions(form);
+  const labelTotals = new Map<string, number>();
+  for (const question of questions) {
+    labelTotals.set(question.label, (labelTotals.get(question.label) ?? 0) + 1);
+  }
+  const labelIndex = new Map<string, number>();
+
+  for (const question of questions) {
     if (onlyInvalid && customQuestionHasValue(question)) continue;
 
     let fieldOptions: string[] | undefined;
@@ -133,16 +141,30 @@ export async function extractForm(options: {
       }
     }
 
+    const total = labelTotals.get(question.label) ?? 1;
+    let description: string | undefined =
+      question.control === "file" && question.fileKind === "cover-letter"
+        ? COVER_LETTER_FILE_DESCRIPTION
+        : undefined;
+    if (total > 1) {
+      const n = (labelIndex.get(question.label) ?? 0) + 1;
+      labelIndex.set(question.label, n);
+      const repeatHint = `Repeated field ${n} of ${total} with this label — answer this specific entry using the field id as the JSON key.`;
+      description = description ? `${description} ${repeatHint}` : repeatHint;
+    }
+
     fields.push({
       id: question.id,
       label: question.label,
       type: customQuestionFieldType(question),
       required: true,
-      source: question.control === "file" && question.fileKind === "cover-letter" ? "question" : question.control === "file" ? "profile" : "question",
-      description:
+      source:
         question.control === "file" && question.fileKind === "cover-letter"
-          ? COVER_LETTER_FILE_DESCRIPTION
-          : undefined,
+          ? "question"
+          : question.control === "file"
+            ? "profile"
+            : "question",
+      description,
       options: fieldOptions?.length ? fieldOptions : undefined,
     });
   }
@@ -231,7 +253,7 @@ export async function fillForm(
         continue;
       }
 
-      const answer = answers[field.id] ?? "";
+      const answer = findAnswerForField(field, answers) ?? "";
       const value =
         field.type === "multiselect"
           ? Array.isArray(answer)

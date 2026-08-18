@@ -1,6 +1,7 @@
-import { assertQuestionAnswers } from "../../../answers";
+import { assertQuestionAnswers, findAnswerForField } from "../../../answers";
 import { requestAnswers } from "../../../contentRequests";
 import { loadPageAnswers, loadPageConfig, loadPageResume } from "../../../pageSession";
+import type { BotFormField } from "../../../types";
 import type { BotSceneHandler } from "../../base";
 import {
   attachResumeFile,
@@ -16,6 +17,13 @@ import {
 import { extractForm, fillForm, validateForm } from "../form";
 
 const VALIDATE_DELAY_MS = 2500;
+
+function isAnswerMissing(field: BotFormField, answers: Record<string, string | string[]>): boolean {
+  const value = findAnswerForField(field, answers);
+  if (value == null) return true;
+  if (Array.isArray(value)) return value.length === 0 || value.every((v) => !String(v).trim());
+  return !String(value).trim();
+}
 
 /** Lever application form — upload resume first, then fill and submit. */
 export class LeverFormScene implements BotSceneHandler {
@@ -51,7 +59,7 @@ export class LeverFormScene implements BotSceneHandler {
     console.log("[bot] invalid fields to fill", fields);
 
     const questionFields = fields.filter(
-      (field) => field.source === "question" && answers[field.id] == null
+      (field) => field.source === "question" && isAnswerMissing(field, answers)
     );
     if (questionFields.length > 0) {
       if (!config.qaPath) throw new Error("Q&A path missing — form has questions to answer");
