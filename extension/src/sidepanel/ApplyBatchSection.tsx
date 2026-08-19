@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowUpIcon,
   BanIcon,
   CheckIcon,
+  ChevronDownIcon,
   DownloadIcon,
   Loader2Icon,
   MessageCircleDashedIcon,
@@ -11,6 +12,8 @@ import {
   SquareIcon,
   Trash2Icon,
 } from "lucide-react";
+import { badgeVariants } from "@/components/ui/badge";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import {
@@ -88,32 +91,6 @@ function isChatMessage(value: unknown): value is ChatMessage {
   );
 }
 
-const PROMPT_INPUT_LINE_HEIGHT = 28;
-const PROMPT_INPUT_MAX_HEIGHT = 128;
-
-function fitMessageInputHeight(el: HTMLTextAreaElement) {
-  el.style.boxSizing = "border-box";
-  el.style.minHeight = `${PROMPT_INPUT_LINE_HEIGHT}px`;
-  el.style.maxHeight = `${PROMPT_INPUT_MAX_HEIGHT}px`;
-  el.style.overflowY = "hidden";
-  el.style.height = `${PROMPT_INPUT_LINE_HEIGHT}px`;
-
-  const emptyOrOneLine =
-    el.value === "" || (!el.value.includes("\n") && el.scrollHeight <= PROMPT_INPUT_LINE_HEIGHT + 2);
-  if (emptyOrOneLine) {
-    el.style.height = `${PROMPT_INPUT_LINE_HEIGHT}px`;
-    return;
-  }
-
-  el.style.minHeight = "0px";
-  el.style.height = "0px";
-  const contentHeight = el.scrollHeight;
-  el.style.minHeight = `${PROMPT_INPUT_LINE_HEIGHT}px`;
-  const next = Math.min(Math.max(contentHeight, PROMPT_INPUT_LINE_HEIGHT), PROMPT_INPUT_MAX_HEIGHT);
-  el.style.height = `${next}px`;
-  el.style.overflowY = contentHeight > PROMPT_INPUT_MAX_HEIGHT ? "auto" : "hidden";
-}
-
 function QaMessageBuilder({
   messages,
   sending,
@@ -143,46 +120,23 @@ function QaMessageBuilder({
   onStop: () => void;
   sendDisabled: boolean;
 }) {
-  const inputRef = useRef<HTMLTextAreaElement>(null);
-
-  useLayoutEffect(() => {
-    if (inputRef.current) fitMessageInputHeight(inputRef.current);
-  }, [questions]);
+  const selectedPath = pathOptions.find((option) => option.path === targetPath);
+  const pathLabel = selectedPath
+    ? formatQaPathLabel(selectedPath)
+    : pathOptions.length === 0
+      ? "No path"
+      : "Select path";
 
   return (
-    <div className="flex h-112 flex-col overflow-hidden rounded-xl border bg-card">
-      <header className="flex shrink-0 items-center gap-1.5 border-b px-2 py-1.5">
-        <NativeSelect
-          size="sm"
-          className="min-w-0 flex-1"
-          value={targetPath}
-          onChange={(e) => onTargetPathChange(e.target.value)}
-          disabled={sending || pathOptions.length === 0}
-          title="Listening path"
-        >
-          {pathOptions.length === 0 ? (
-            <NativeSelectOption value="">No listening paths</NativeSelectOption>
-          ) : (
-            pathOptions.map((o) => (
-              <NativeSelectOption key={o.path} value={o.path}>
-                {formatQaPathLabel(o)}
-              </NativeSelectOption>
-            ))
-          )}
-        </NativeSelect>
-        <Button
-          type="button"
-          variant="outline"
-          size="icon-sm"
-          className="rounded-full"
-          title="Refresh listening paths"
-          onClick={onRefreshPaths}
-          disabled={sending || refreshingPaths}
-        >
-          <RefreshCwIcon className={refreshingPaths ? "animate-spin" : undefined} />
-        </Button>
-      </header>
-
+    <Collapsible
+      defaultOpen
+      className="group/collapsible flex flex-col overflow-hidden rounded-xl border bg-card data-open:h-112"
+    >
+      <CollapsibleTrigger className="flex w-full shrink-0 items-center justify-between gap-1 border-b px-2 py-1.5 text-left hover:bg-muted/50">
+        <p className="text-xs font-medium">Application questions</p>
+        <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-open/collapsible:rotate-180" />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <MessageScrollerProvider autoScroll defaultScrollPosition="end">
         <MessageScroller className="min-h-0 flex-1">
           <MessageScrollerViewport>
@@ -240,16 +194,14 @@ function QaMessageBuilder({
       </MessageScrollerProvider>
 
       <div className="shrink-0 p-2 pt-1.5">
-        <InputGroup className="h-auto rounded-xl bg-muted/40">
+        <InputGroup className="h-auto min-h-0 flex-col items-stretch rounded-xl border border-border bg-muted/40 shadow-none focus-within:border-border">
           <InputGroupTextarea
-            ref={inputRef}
             value={questions}
             onChange={(e) => onQuestionsChange(e.target.value)}
             placeholder="Paste application questions here…"
             rows={1}
-            className="block h-7 min-h-7 max-h-32 overflow-hidden py-1.5 leading-4 field-sizing-fixed text-xs scrollbar-thin [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-foreground/25"
+            className="min-h-5! max-h-32 w-full flex-none overflow-y-auto py-1 px-2 leading-4 text-xs scrollbar-thin [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-foreground/25"
             disabled={sending && !canStop}
-            onInput={(e) => fitMessageInputHeight(e.currentTarget)}
             onKeyDown={(e) => {
               if (e.key !== "Enter" || e.shiftKey) return;
               e.preventDefault();
@@ -257,11 +209,46 @@ function QaMessageBuilder({
               else if (!sendDisabled) onSend();
             }}
           />
-          <InputGroupAddon align="block-end" className="justify-end">
+          <InputGroupAddon align="block-end" className="gap-0.5 p-1 pt-0">
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                disabled={sending || pathOptions.length === 0}
+                title="Listening path"
+                className={cn(
+                  badgeVariants({ variant: "outline" }),
+                  "h-5 max-w-36 min-w-0 shrink cursor-pointer gap-0.5 border-border bg-background px-1.5 text-[10px] hover:bg-muted"
+                )}
+              >
+                <span className="truncate">{pathLabel}</span>
+                <ChevronDownIcon className="size-3 shrink-0 opacity-60" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" side="top" className="w-auto min-w-40">
+                {pathOptions.map((option) => (
+                  <DropdownMenuItem
+                    key={option.path}
+                    className="text-xs"
+                    onClick={() => onTargetPathChange(option.path)}
+                  >
+                    {targetPath === option.path ? <CheckIcon className="size-3.5" /> : <span className="size-3.5" />}
+                    {formatQaPathLabel(option)}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
             <InputGroupButton
-              size="icon-sm"
+              size="icon-xs"
+              variant="outline"
+              className="size-5 shrink-0 rounded-full p-0.5 [&_svg:not([class*='size-'])]:size-3"
+              title="Refresh listening paths"
+              onClick={onRefreshPaths}
+              disabled={sending || refreshingPaths}
+            >
+              <RefreshCwIcon className={refreshingPaths ? "animate-spin" : undefined} />
+            </InputGroupButton>
+            <InputGroupButton
+              size="icon-xs"
               variant={sending && canStop ? "secondary" : "default"}
-              className="rounded-full"
+              className="ml-auto size-5 shrink-0 rounded-full p-0.5 [&_svg:not([class*='size-'])]:size-3"
               title={sending ? (canStop ? "Stop" : "Sending…") : "Send questions"}
               onClick={() => (sending && canStop ? onStop() : onSend())}
               disabled={sending ? !canStop : sendDisabled}
@@ -277,7 +264,8 @@ function QaMessageBuilder({
           </InputGroupAddon>
         </InputGroup>
       </div>
-    </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
