@@ -98,23 +98,34 @@ export interface ExtensionTemplate {
   name?: string;
 }
 
-/** Lightweight auth check — succeeds only for a valid session. */
-export async function gqlCheckAuth(): Promise<boolean> {
+export type ExtensionMe = {
+  _id: string | null;
+  email: string | null;
+};
+
+/** Current user for the side panel (valid session only). */
+export async function gqlMe(): Promise<ExtensionMe | null> {
   try {
-    const res = await extensionApollo.query<{ me: { _id: string | null } | null }>({
+    const res = await extensionApollo.query<{ me: ExtensionMe | null }>({
       query: gql`
         query Me {
           me {
             _id
+            email
           }
         }
       `,
       fetchPolicy: "network-only",
     });
-    return Boolean(res.data?.me);
+    return res.data?.me ?? null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** Lightweight auth check — succeeds only for a valid session. */
+export async function gqlCheckAuth(): Promise<boolean> {
+  return Boolean(await gqlMe());
 }
 
 /** Compact profile options for the side panel selector (id + name only). */

@@ -1,11 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
-import { Loader2Icon } from "lucide-react";
-import { checkAuth, getBaseUrl, setBaseUrl } from "../api";
+import { Loader2Icon, LogOutIcon } from "lucide-react";
+import { getBaseUrl, signOut } from "../api";
+import { extensionApollo, gqlMe } from "../graphql";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Field, FieldLabel } from "@/components/ui/field";
-import { HelpTip } from "./HelpTip";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import LoginForm from "./LoginForm";
 import SidePanelTabs from "./SidePanelTabs";
+
+const EXTENSION_LOGO_URL = chrome.runtime.getURL("icons/icon48.png");
 
 type PanelView = "loading" | "login" | "app";
 
@@ -20,42 +31,39 @@ function LoadingScreen() {
 
 export default function App() {
   const [view, setView] = useState<PanelView>("loading");
-  const [baseUrl, setBaseUrlState] = useState("");
+  const [email, setEmail] = useState("");
+  const [signOutOpen, setSignOutOpen] = useState(false);
 
-  const resolveView = useCallback(async (url: string) => {
-    const ok = url ? await checkAuth() : false;
-    setView(ok ? "app" : "login");
+  const resolveView = useCallback(async () => {
+    const me = await gqlMe();
+    if (me) {
+      setEmail(me.email?.trim() || "");
+      setView("app");
+      return;
+    }
+    setEmail("");
+    setView("login");
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      const url = await getBaseUrl();
-      if (cancelled) return;
-      setBaseUrlState(url);
-      await resolveView(url);
-    })();
-    return () => {
-      cancelled = true;
-    };
+    void resolveView();
   }, [resolveView]);
 
-  const handleSaveBaseUrl = async () => {
-    const url = baseUrl.trim().replace(/\/$/, "") || "http://localhost:3000";
-    setView("loading");
-    await setBaseUrl(url);
-    setBaseUrlState(url);
-    await resolveView(url);
+  const handleOpenHome = () => {
+    chrome.tabs.create({ url: getBaseUrl() });
   };
 
-  const handleOpenLogin = () => {
-    const url = baseUrl.trim() || "http://localhost:3000";
-    chrome.tabs.create({ url: `${url.replace(/\/$/, "")}/auth` });
+  const handleSignInSuccess = async () => {
+    setView("loading");
+    await resolveView();
   };
 
-  const handleLoggedIn = async () => {
+  const handleSignOut = async () => {
     setView("loading");
-    await resolveView(baseUrl);
+    await signOut();
+    await extensionApollo.clearStore();
+    setEmail("");
+    setView("login");
   };
 
   if (view === "loading") {
@@ -64,39 +72,70 @@ export default function App() {
 
   if (view === "login") {
     return (
-      <div className="h-full space-y-3 overflow-y-auto p-3">
-        <Field className="gap-1">
-          <FieldLabel>App URL</FieldLabel>
-          <Input
-            type="url"
-            value={baseUrl}
-            onChange={(e) => setBaseUrlState(e.target.value)}
-            placeholder="http://localhost:3000"
-            className="h-7 text-xs"
-          />
-        </Field>
-        <Button type="button" size="sm" className="w-full" onClick={() => void handleSaveBaseUrl()}>
-          Save URL
-        </Button>
-        {baseUrl && (
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" variant="secondary" size="sm" onClick={handleOpenLogin}>
-                Open login page
-              </Button>
-              <Button type="button" variant="outline" size="sm" onClick={() => void handleLoggedIn()}>
-                I&apos;ve logged in
-              </Button>
-              <HelpTip>Log in to the app in a tab, then click below.</HelpTip>
-            </div>
-          </div>
-        )}
-      </div>
+      <LoginForm onSuccess={handleSignInSuccess} onOpenHome={handleOpenHome} />
     );
   }
 
   return (
     <div className="flex h-full flex-col overflow-hidden p-2">
+      <header className="mb-1.5 flex shrink-0 items-center gap-2">
+        <Tooltip>
+          <TooltipTrigger
+            type="button"
+            delay={200}
+            aria-label="Open home page"
+            className="shrink-0 cursor-pointer rounded-sm"
+            onClick={handleOpenHome}
+          >
+            <img src={EXTENSION_LOGO_URL} alt="" className="size-4.5 block rounded-sm" />
+          </TooltipTrigger>
+          <TooltipContent side="bottom" align="start">
+            Home
+          </TooltipContent>
+        </Tooltip>
+        <span
+          className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground"
+          title={email || undefined}
+        >
+          {email || "Signed in"}
+        </span>
+        <Tooltip>
+          <TooltipTrigger
+            type="button"
+            delay={200}
+            aria-label="Sign out"
+            className="inline-flex size-5 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
+            onClick={() => setSignOutOpen(true)}
+          >
+            <LogOutIcon className="size-3.5" />
+          </TooltipTrigger>
+          <TooltipContent side="left" align="center">
+            Sign out
+          </TooltipContent>
+        </Tooltip>
+      </header>
+      <Dialog open={signOutOpen} onOpenChange={setSignOutOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Sign out?</DialogTitle>
+            <DialogDescription>Are you sure you want to sign out?</DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex-row justify-end">
+            <DialogClose render={<Button variant="outline">Cancel</Button>} />
+            <DialogClose
+              render={
+                <Button
+                  onClick={() => {
+                    void handleSignOut();
+                  }}
+                >
+                  Sign out
+                </Button>
+              }
+            />
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <SidePanelTabs />
     </div>
   );

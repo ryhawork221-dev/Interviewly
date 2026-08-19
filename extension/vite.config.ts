@@ -1,10 +1,16 @@
-import { defineConfig, build, type Plugin } from "vite";
+import { defineConfig, build, loadEnv, type Plugin, type UserConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { resolve, dirname } from "path";
 import { fileURLToPath } from "url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+
+function appDefines(mode: string): UserConfig["define"] {
+  const env = loadEnv(mode, __dirname, "");
+  const baseUrl = (env.BASE_URL || "http://localhost:3000").replace(/\/$/, "");
+  return { __APP_BASE_URL__: JSON.stringify(baseUrl) };
+}
 
 /**
  * Content scripts cannot use ES module imports — Chrome loads them as classic
@@ -17,7 +23,7 @@ const CONTENT_SCRIPTS = [
   { entry: "src/content/bot.ts", name: "InterviewlyBot", file: "bot.js" },
 ];
 
-function contentScriptPlugin(): Plugin {
+function contentScriptPlugin(mode: string): Plugin {
   return {
     name: "content-scripts-iife",
     apply: "build",
@@ -26,6 +32,7 @@ function contentScriptPlugin(): Plugin {
         await build({
           configFile: false,
           root: __dirname,
+          define: appDefines(mode),
           resolve: {
             alias: { "@": resolve(__dirname, "src") },
           },
@@ -51,10 +58,11 @@ function contentScriptPlugin(): Plugin {
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   root: __dirname,
   publicDir: "public",
-  plugins: [tailwindcss(), react(), contentScriptPlugin()],
+  define: appDefines(mode),
+  plugins: [tailwindcss(), react(), contentScriptPlugin(mode)],
   build: {
     outDir: "dist",
     emptyOutDir: true,
@@ -76,4 +84,4 @@ export default defineConfig({
   resolve: {
     alias: { "@": resolve(__dirname, "src") },
   },
-});
+}));
