@@ -16,7 +16,6 @@ import {
   loadSdfSelectOptions,
   mdfSelectHasValue,
   pickUnitedStatesDollar,
-  sdfRadioChecked,
   sdfSelectHasValue,
   setNativeValue,
   typeTextIncrementally,
@@ -25,6 +24,11 @@ import { ADP_WIZARD_STEPS } from "./scenes/constants";
 
 function questionRows(): Element[] {
   return Array.from(document.querySelectorAll(".quesitions-container .qMainDiv, .additional-question.qMainDiv"));
+}
+
+/** Dedicated salary block (#desiredSalaryId + currency sdf-select) — not a generic question row. */
+function isDesiredSalaryRow(row: Element): boolean {
+  return row.id === "desiredEmplSalaryBlock" || row.querySelector("#desiredSalaryId") != null;
 }
 
 function labelForRow(row: Element): string {
@@ -201,11 +205,43 @@ function rowIsFilled(row: Element): boolean {
   return false;
 }
 
+/** ADP desired-salary input accepts a single amount of at most 7 digits. */
+function parseDesiredSalaryAmount(raw: string): string | null {
+  const matches = [...raw.matchAll(/(\d[\d,]*(?:\.\d+)?)/g)].map((m) =>
+    m[1].replace(/,/g, "")
+  );
+  if (matches.length === 0) return null;
+
+  let amount: number;
+  if (matches.length >= 2) {
+    const a = Number(matches[0]);
+    const b = Number(matches[1]);
+    amount =
+      Number.isFinite(a) && Number.isFinite(b)
+        ? Math.round((a + b) / 2)
+        : Number(matches[0]);
+  } else {
+    amount = Number(matches[0]);
+  }
+
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  const digits = String(Math.round(amount)).replace(/\D/g, "");
+  if (!digits || digits.length > 7) return null;
+  return digits;
+}
+
+function salaryHasValidationError(): boolean {
+  const err = document.getElementById("desiredSalaryInvalidMessage");
+  return Boolean(err?.textContent?.trim());
+}
+
 function salaryBlockFilled(): boolean {
   const amount = document.getElementById("desiredSalaryId");
   const currency = document.getElementById("add_info_select_box");
   if (!(amount instanceof HTMLInputElement)) return true;
-  if (!amount.value.trim()) return false;
+  if (salaryHasValidationError()) return false;
+  // ADP may reformat to "160,000.00" — parse as a number, don't strip punctuation into extra digits.
+  if (!parseDesiredSalaryAmount(amount.value)) return false;
   if (currency && !sdfSelectHasValue("add_info_select_box")) return false;
   return true;
 }
@@ -225,6 +261,9 @@ export async function extractQuestionsForm(options: {
   const fields: BotFormField[] = [];
 
   for (const row of questionRows()) {
+    // Currency listbox has aria-required; Annually radio is often pre-checked — skip and handle below.
+    if (isDesiredSalaryRow(row)) continue;
+
     const label = labelForRow(row);
     if (!label) continue;
     const required = Boolean(row.querySelector(".mdf-required-indicator"));
@@ -272,17 +311,22 @@ export async function extractQuestionsForm(options: {
     fields.push(field);
   }
 
+  const salaryInput = document.getElementById("desiredSalaryId");
   const salaryLabel = document.getElementById("desiredSalaryLabel");
-  if (salaryLabel?.classList.contains("required")) {
-    if (!onlyInvalid || !salaryBlockFilled()) {
-      fields.push({
-        id: "desiredSalaryId",
-        label: "What is your desired salary?",
-        type: "text",
-        required: true,
-        source: "question",
-      });
-    }
+  const salaryRequired =
+    salaryInput instanceof HTMLInputElement &&
+    (salaryLabel?.classList.contains("required") === true ||
+      Boolean(document.querySelector("#desiredEmplSalaryBlock .qLabel.required")));
+  if (salaryRequired && (!onlyInvalid || !salaryBlockFilled())) {
+    fields.push({
+      id: "desiredSalaryId",
+      label: (salaryLabel?.textContent ?? "What is your desired salary?").replace(/\s+/g, " ").trim(),
+      type: "text",
+      required: true,
+      source: "question",
+      description:
+        "Answer with a single annual salary as digits only (max 7 digits), e.g. 150000. Do not include currency, commas, ranges, or 'annually'.",
+    });
   }
 
   return fields;
@@ -361,12 +405,14 @@ export async function fillQuestionsForm(
   for (const field of fields) {
     if (field.id === "desiredSalaryId") {
       const answer = answerTextForField(field, answers);
-      const amount = answer.replace(/[^\d.]/g, "");
+      const amount = parseDesiredSalaryAmount(answer);
       if (!amount) {
         if (field.required) missingRequired.push(field.id);
         continue;
       }
-      if (!sdfRadioChecked("annually") && !sdfRadioChecked("hourly")) {
+      if (/hourly/i.test(answer)) {
+        clickSdfRadio("hourly");
+      } else {
         clickSdfRadio("annually");
       }
       const desiredSalaryInput = document.getElementById("desiredSalaryId");
@@ -406,6 +452,7 @@ export async function fillQuestionsForm(
   // Duplicate questions share a label; ChatGPT may answer once by label.
   // Copy that answer onto any still-empty rows with the same label.
   for (const row of questionRows()) {
+    if (isDesiredSalaryRow(row)) continue;
     const id = fieldIdForRow(row);
     if (filledIds.has(id) || rowIsFilled(row)) continue;
 
