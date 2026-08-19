@@ -12,10 +12,9 @@ import {
   SquareIcon,
   Trash2Icon,
 } from "lucide-react";
-import { badgeVariants } from "@/components/ui/badge";
+import { Badge, badgeVariants } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Button } from "@/components/ui/button";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import {
   InputGroup,
   InputGroupAddon,
@@ -24,7 +23,7 @@ import {
 } from "@/components/ui/input-group";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { WithHelp } from "./HelpTip";
-import { Bubble, BubbleContent } from "@/components/ui/bubble";
+import { Bubble, BubbleContent, BubbleReactions } from "@/components/ui/bubble";
 import { Message, MessageContent } from "@/components/ui/message";
 import {
   MessageScroller,
@@ -741,6 +740,20 @@ export default function ApplyBatchSection() {
     }
   }, [questions, jobs, selectedId, targetPath, pathOptions, clearStopTimer, resetSendState]);
 
+  const selectedProfileName =
+    profiles.find((p) => p._id === profileId)?.profile?.info?.name?.trim() ||
+    (profileId ? profileId : "Select profile");
+  const selectedRemaining = profileId ? remainingCounts[profileId] ?? 0 : 0;
+  const totalRemaining = Object.values(remainingCounts).reduce((sum, count) => sum + count, 0);
+
+  const selectProfile = (nextProfileId: string) => {
+    setProfileId(nextProfileId);
+    setJobs([]);
+    setSelectedId(null);
+    setStatus("");
+    setError("");
+  };
+
   return (
     <div className="space-y-3">
       <div className="flex items-end gap-2">
@@ -748,27 +761,69 @@ export default function ApplyBatchSection() {
           <WithHelp help="Loads the 5 earliest applying (non-bot) applications for the selected profile, opens their job tabs, downloads resumes as 1.pdf–5.pdf (same order), and use the menu on each row to download again, mark applied, or delete.">
             <FieldLabel>Profile</FieldLabel>
           </WithHelp>
-          <NativeSelect
-            size="sm"
-            className="w-full"
-            value={profileId}
-            onChange={(e) => {
-              const nextProfileId = e.target.value;
-              setProfileId(nextProfileId);
-              setJobs([]);
-              setSelectedId(null);
-              setStatus("");
-              setError("");
-            }}
-            disabled={loading || profiles.length === 0}
-          >
-            <NativeSelectOption value="">Select profile</NativeSelectOption>
-            {profiles.map((p) => (
-              <NativeSelectOption key={p._id} value={p._id}>
-                {p.profile?.info?.name || p._id}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              disabled={loading || profiles.length === 0}
+              render={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="relative w-full justify-between px-2.5 font-normal"
+                />
+              }
+            >
+              <span className="min-w-0 flex-1 truncate text-left">{selectedProfileName}</span>
+              <span className="flex shrink-0 items-center gap-1">
+                {selectedRemaining > 0 ? (
+                  <Badge
+                    variant="destructive"
+                    className="h-4 min-w-4 bg-destructive px-1 text-[10px] leading-none text-white"
+                  >
+                    {selectedRemaining}
+                  </Badge>
+                ) : null}
+                <ChevronDownIcon className="size-3.5 opacity-60" />
+              </span>
+              {totalRemaining > 0 ? (
+                <BubbleReactions
+                  side="top"
+                  align="end"
+                  className="pointer-events-none right-1.5 left-auto h-4 min-w-4 px-1 text-[10px] font-bold leading-none bg-destructive text-white ring ring-background"
+                  aria-label={`${totalRemaining} remaining applications`}
+                >
+                  {totalRemaining}
+                </BubbleReactions>
+              ) : null}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="min-w-40">
+              <DropdownMenuItem className="text-xs" onClick={() => selectProfile("")}>
+                {profileId === "" ? <CheckIcon className="size-3.5" /> : <span className="size-3.5" />}
+                <span className="min-w-0 flex-1 truncate">Select profile</span>
+              </DropdownMenuItem>
+              {profiles.map((p) => {
+                const name = p.profile?.info?.name?.trim() || p._id;
+                const remaining = remainingCounts[p._id] ?? 0;
+                return (
+                  <DropdownMenuItem
+                    key={p._id}
+                    className="text-xs"
+                    onClick={() => selectProfile(p._id)}
+                  >
+                    {profileId === p._id ? <CheckIcon className="size-3.5" /> : <span className="size-3.5" />}
+                    <span className="min-w-0 flex-1 truncate">{name}</span>
+                    {remaining > 0 ? (
+                      <Badge
+                        variant="destructive"
+                        className="ml-auto h-4 min-w-4 bg-destructive px-1 text-[10px] leading-none text-white"
+                      >
+                        {remaining}
+                      </Badge>
+                    ) : null}
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </Field>
         <Button
           type="button"
@@ -852,38 +907,6 @@ export default function ApplyBatchSection() {
           })}
         </ul>
       )}
-      {Object.keys(remainingCounts).length > 0 && (() => {
-        const profilesWithRemaining = profiles.filter((p) => (remainingCounts[p._id] ?? 0) > 0);
-        const totalRemaining = profilesWithRemaining.reduce(
-          (sum, p) => sum + (remainingCounts[p._id] ?? 0),
-          0
-        );
-        const sortedProfiles = [...profilesWithRemaining].sort((a, b) => {
-          if (a._id === profileId) return -1;
-          if (b._id === profileId) return 1;
-          return 0;
-        });
-        return (
-          <div className="text-[11px] text-muted-foreground">
-            <div className="mb-0.5 font-semibold text-foreground">
-              Remaining job applications ({totalRemaining})
-            </div>
-            {sortedProfiles.map((p) => {
-              const isSelected = p._id === profileId;
-              const name = p.profile?.info?.name || p._id;
-              const count = remainingCounts[p._id];
-              return (
-                <div
-                  key={p._id}
-                  className={isSelected ? "font-semibold text-success-foreground" : undefined}
-                >
-                  {name}: {count}
-                </div>
-              );
-            })}
-          </div>
-        );
-      })()}
       <QaMessageBuilder
         messages={messages}
         sending={sending}
