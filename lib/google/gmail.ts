@@ -4,6 +4,7 @@ import {
   type ClassifyFilters,
   normalizeClassifyFilters,
 } from "@/lib/google/classifyFilters";
+import { userProfileIds, type UserAccessFields } from "@/lib/userAccess";
 
 export type {
   ClassifyFilters,
@@ -629,6 +630,46 @@ export function extractEmailAddress(raw: string): string {
   return extractEmailAddresses(raw)[0] ?? "";
 }
 
+export type MailboxProfile = { id: string; name: string; email: string };
+
+/** Profile mailboxes a bidder (or admin) may open in the webhook inbox. */
+export async function listAccessibleMailboxProfiles(
+  user: UserAccessFields
+): Promise<MailboxProfile[]> {
+  const profileIds = userProfileIds(user);
+  if (!profileIds.length) return [];
+  const db = await getDb();
+  const docs = await db
+    .collection(collections.profiles)
+    .find({ _id: { $in: profileIds } })
+    .project({
+      "profile.info.name": 1,
+      "profile.info.email": 1,
+      "detail.firstName": 1,
+      "detail.lastName": 1,
+      "detail.email": 1,
+    })
+    .toArray();
+  const mailboxes: MailboxProfile[] = [];
+  for (const doc of docs) {
+    const detail = (doc as { detail?: { firstName?: unknown; lastName?: unknown; email?: unknown } }).detail;
+    const info = (doc as { profile?: { info?: { name?: unknown; email?: unknown } } }).profile?.info;
+    const email = extractEmailAddress(String(detail?.email ?? info?.email ?? ""));
+    if (!email) continue;
+    const infoName = String(info?.name ?? "").trim();
+    const detailName = [detail?.firstName, detail?.lastName]
+      .map((part) => String(part ?? "").trim())
+      .filter(Boolean)
+      .join(" ");
+    mailboxes.push({
+      id: String(doc._id),
+      name: infoName || detailName || email,
+      email,
+    });
+  }
+  return mailboxes;
+}
+
 /**
  * Pick a known profile address from a To header (supports recipient lists).
  * Returns null when none of the addresses match a profile — callers must not label.
@@ -1166,51 +1207,119 @@ const INBOX_VISIBLE = {
   labelName: { $nin: ["AI/(filtered)", "AI/(existing)", "(existing)", ""] },
 };
 
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export type ListInboxEmailsOpts = {
+  labels?: string[];
+  monitors?: string[];
+  tos?: string[];
+  page?: number;
+  limit?: number;
+  since?: string;
+};
+
+export type ListInboxEmailsResult = {
+  emails: InboxEmailItem[];
+  total: number;
+  page: number;
+  limit: number;
+};
+
 /** Inbox rows written by the Pub/Sub webhook (newest first), including full threads. */
 export async function listInboxEmails(
-  limit = 40,
-  sinceIso?: string,
-  monitorEmail?: string | null
-): Promise<InboxEmailItem[]> {
+  opts: ListInboxEmailsOpts = {}
+): Promise<ListInboxEmailsResult> {
+  const labels = [
+    ...new Set((opts.labels ?? []).map((value) => value.trim()).filter(Boolean)),
+  ];
+  const monitors = [
+    ...new Set(
+      (opts.monitors ?? [])
+        .map((value) => accountIdFromEmail(value))
+        .filter(Boolean)
+    ),
+  ];
+  const tos = [
+    ...new Set(
+      (opts.tos ?? [])
+        .map((value) => extractEmailAddress(value) || value.trim().toLowerCase())
+        .filter(Boolean)
+    ),
+  ];
+  const limit = Math.min(Math.max(opts.limit ?? 40, 1), 100);
+  const requestedPage = Math.max(opts.page ?? 1, 1);
+
+  const and: Record<string, unknown>[] = [];
+  if (labels.length) {
+    and.push({
+      $or: labels.map((label) => ({
+        labelName: { $regex: `^${escapeRegex(label)}$`, $options: "i" },
+      })),
+    });
+  } else {
+    and.push({ ...INBOX_VISIBLE });
+  }
+  if (monitors.length) {
+    and.push({ monitorEmail: { $in: monitors } });
+  }
+  if (tos.length) {
+    and.push({
+      $or: tos.map((email) => ({
+        to: { $regex: escapeRegex(email), $options: "i" },
+      })),
+    });
+  }
+  if (opts.since) {
+    const since = new Date(opts.since);
+    if (Number.isFinite(since.getTime())) {
+      and.push({ processedAt: { $gt: since } });
+    }
+  }
+  const baseFilter: Record<string, unknown> = and.length === 1 ? and[0]! : { $and: and };
+
   const db = await getDb();
   const collection = db.collection<ProcessedGmailMessage>(
     collections.gmailProcessedMessages
   );
-  const baseFilter: Record<string, unknown> = { ...INBOX_VISIBLE };
-  if (monitorEmail?.trim()) {
-    baseFilter.monitorEmail = accountIdFromEmail(monitorEmail);
+  const total = await collection.countDocuments(baseFilter);
+  const maxPage = Math.max(1, Math.ceil(total / limit) || 1);
+  const page = Math.min(requestedPage, maxPage);
+  const skip = (page - 1) * limit;
+
+  const recent = total
+    ? await collection
+        .find(baseFilter)
+        .sort({ processedAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .toArray()
+    : [];
+
+  if (recent.length === 0) {
+    return { emails: [], total, page, limit };
   }
 
-  if (sinceIso) {
-    const since = new Date(sinceIso);
-    if (Number.isFinite(since.getTime())) {
-      baseFilter.processedAt = { $gt: since };
-    }
+  // Admin inbox groups conversations; skip expansion when filtering to specific labels
+  // so paginated bidder lists stay exact matches.
+  if (labels.length) {
+    return { emails: recent.map(mapInboxRow), total, page, limit };
   }
-
-  const recent = await collection
-    .find(baseFilter)
-    .sort({ processedAt: -1 })
-    .limit(Math.min(Math.max(limit, 1), 100))
-    .toArray();
-
-  if (recent.length === 0) return [];
 
   const threadIds = [
     ...new Set(recent.map((row) => row.threadId?.trim() || row._id)),
   ];
 
-  // Pull every stored message in those threads so the UI can show conversations.
   const threadFilter: Record<string, unknown> = {
     ...INBOX_VISIBLE,
     $or: [
       { threadId: { $in: threadIds } },
-      // Legacy rows without threadId used message id as identity.
       { _id: { $in: threadIds }, threadId: { $exists: false } },
     ],
   };
-  if (monitorEmail?.trim()) {
-    threadFilter.monitorEmail = accountIdFromEmail(monitorEmail);
+  if (monitors.length) {
+    threadFilter.monitorEmail = { $in: monitors };
   }
 
   const threadRows = await collection
@@ -1223,12 +1332,13 @@ export async function listInboxEmails(
   for (const row of threadRows) byId.set(row._id, row);
   for (const row of recent) byId.set(row._id, row);
 
-  return [...byId.values()]
+  const emails = [...byId.values()]
     .map(mapInboxRow)
     .sort(
       (a, b) =>
         new Date(b.processedAt).getTime() - new Date(a.processedAt).getTime()
     );
+  return { emails, total, page, limit };
 }
 
 /** All visible processed messages in one Gmail thread. */

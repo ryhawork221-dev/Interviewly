@@ -6,6 +6,7 @@ import { collections } from "@/lib/db";
 import { compileResumeTemplate, buildResumeTemplateData } from "@/lib/handlebars";
 import { renderResumeHtmlToPdf } from "@/lib/resumePdf";
 import type { ResumeData, ResumeTemplateData } from "@/types";
+import { isAdminRole } from "@/lib/userRole";
 
 export interface ResumePdfAccessContext {
   isAdmin: boolean;
@@ -32,8 +33,9 @@ export async function loadResumePdfAccessContext(
 ): Promise<ResumePdfAccessContext | null> {
   const user = await db.collection(collections.users).findOne({ email });
   if (!user) return null;
+  const stored = user as { role?: unknown };
   return {
-    isAdmin: (user as { isAdmin?: boolean }).isAdmin === true,
+    isAdmin: isAdminRole(stored.role),
     accessibleProfileIds: ((user as { accessibleProfiles?: ObjectId[] }).accessibleProfiles ??
       []) as ObjectId[],
     accessibleTemplateIds: ((user as { accessibleTemplates?: ObjectId[] }).accessibleTemplates ??

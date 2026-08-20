@@ -33,6 +33,7 @@ import {
   updateInterview,
 } from "@/lib/graphql/api";
 import { toastPromise } from "@/lib/toast";
+import { isAdminRole } from "@/lib/userRole";
 
 interface InterviewPayload {
   _id: string;
@@ -67,9 +68,7 @@ export default function InterviewDetailPage() {
   const params = useParams();
   const router = useRouter();
   const { data: session, status: sessionStatus } = useSession();
-  const isAdmin =
-    sessionStatus === "authenticated" &&
-    Boolean((session?.user as { isAdmin?: boolean } | undefined)?.isAdmin);
+  const isAdmin = sessionStatus === "authenticated" && isAdminRole(session?.user?.role);
   const slug = typeof params.slug === "string" ? params.slug : "";
   const [data, setData] = useState<InterviewPayload | null>(null);
   const [application, setApplication] = useState<ApplicationDetailModel | null>(null);

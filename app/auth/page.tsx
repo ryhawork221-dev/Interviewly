@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, Suspense } from "react";
-import { signIn } from "next-auth/react";
+import { signIn, getSession } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { signedInHomePath } from "@/lib/userRole";
 
 function AuthForm() {
   const router = useRouter();
@@ -35,7 +36,9 @@ function AuthForm() {
           setLoading(false);
           return;
         }
-        router.push(searchParams.get("callbackUrl") ?? "/dashboard");
+        const session = await getSession();
+        const fallback = signedInHomePath(session?.user?.role);
+        router.push(searchParams.get("callbackUrl") ?? fallback);
         router.refresh();
       } else {
         const res = await fetch("/api/auth/register", {

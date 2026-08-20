@@ -9,6 +9,7 @@ import {
   type BannedCompaniesGlobalDoc,
 } from "@/lib/bannedCompanies";
 import { DEFAULT_APPLICATION_STATUS, type AssociatedJob } from "@/types";
+import { normalizeUserRole } from "@/lib/userRole";
 import type { GraphQLContext } from "../context";
 import { badRequest, forbidden, notFound } from "../errors";
 import { requireAdmin, requireAuth } from "../middleware";
@@ -24,7 +25,7 @@ export const miscQueryResolvers = {
       linkedin: typeof user?.linkedin === "string" ? user.linkedin : "",
       phone: typeof user?.phone === "string" ? user.phone : "",
       avatar: typeof user?.avatar === "string" ? user.avatar : null,
-      isAdmin: ctx.isAdmin,
+      role: normalizeUserRole(user?.role),
     };
   }),
 

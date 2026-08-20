@@ -28,17 +28,22 @@ export default function PanelTabs({ tabs, defaultTabId }: PanelTabsProps) {
       }}
       className="min-h-0 flex-1 overflow-hidden"
     >
-      <TabsList className="grid h-auto w-full shrink-0 grid-cols-4 p-0.5">
-        {tabs.map((tab) => (
-          <TabsTrigger
-            key={tab.id}
-            value={tab.id}
-            className="h-7 px-1 text-[10px] leading-tight"
-          >
-            {tab.label}
-          </TabsTrigger>
-        ))}
-      </TabsList>
+      {tabs.length > 1 ? (
+        <TabsList
+          className="grid h-auto w-full shrink-0 p-0.5"
+          style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
+        >
+          {tabs.map((tab) => (
+            <TabsTrigger
+              key={tab.id}
+              value={tab.id}
+              className="h-7 px-1 text-[10px] leading-tight"
+            >
+              {tab.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      ) : null}
       {tabs.map((tab) => (
         <TabsContent
           key={tab.id}

@@ -273,6 +273,10 @@ export const applicationTypeResolvers = {
       if (!ctx.isAdmin) return false;
       return parent.bot === true;
     },
+    bidder(parent: { bidder?: unknown }) {
+      if (!parent.bidder) return null;
+      return String(parent.bidder);
+    },
   },
 };
 
@@ -305,15 +309,20 @@ export const applicationMutationResolvers = {
         originalLink: (originalLink ?? link ?? "").trim() || undefined,
       };
       const now = new Date();
+      const nextStatus = normalizeStatus(status) ?? DEFAULT_APPLICATION_STATUS;
       const appDoc: Record<string, unknown> = {
         associatedProfile: profileOid,
         associatedJob: job,
         resume,
-        status: normalizeStatus(status) ?? DEFAULT_APPLICATION_STATUS,
+        status: nextStatus,
         bot: bot === true,
         createdAt: now,
         updatedAt: now,
       };
+      if (nextStatus === "applied" && bot !== true) {
+        const actor = await ctx.loadUser();
+        if (actor?._id) appDoc.bidder = actor._id;
+      }
       if (templateId && ObjectId.isValid(templateId)) {
         appDoc.templateId = new ObjectId(templateId);
       }
@@ -360,6 +369,7 @@ export const applicationMutationResolvers = {
         templateId?: ObjectId;
         status?: ApplicationStatus;
         bot?: boolean;
+        bidder?: ObjectId;
         questions?: ApplicationQuestion[];
         coverLetter?: string;
       } = { updatedAt: new Date() };
@@ -383,14 +393,18 @@ export const applicationMutationResolvers = {
         update.resume = resume;
       }
 
+      if (bot !== undefined) {
+        if (!ctx.isAdmin) throw forbidden("Admin only");
+        update.bot = bot === true;
+      }
       if (status !== undefined) {
         const normalized = normalizeStatus(status);
         if (!normalized) throw badRequest("Invalid status");
         update.status = normalized;
-      }
-      if (bot !== undefined) {
-        if (!ctx.isAdmin) throw forbidden("Admin only");
-        update.bot = bot === true;
+        const nextBot = update.bot !== undefined ? update.bot : application.bot === true;
+        if (normalized === "applied" && !nextBot && user._id) {
+          update.bidder = user._id as ObjectId;
+        }
       }
 
       const normalizedQuestions = normalizeQuestions(questions);
@@ -453,6 +467,15 @@ export const applicationMutationResolvers = {
         .collection(collections.applications)
         .updateMany(filter, { $set: update });
       if (result.matchedCount === 0) throw notFound("Application not found");
+      if (update.status === "applied") {
+        const actor = await ctx.loadUser();
+        if (actor?._id) {
+          await ctx.db.collection(collections.applications).updateMany(
+            { ...filter, bot: { $ne: true } },
+            { $set: { bidder: actor._id } }
+          );
+        }
+      }
       return { ok: true };
     }
   ),

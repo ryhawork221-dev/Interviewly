@@ -893,7 +893,7 @@ export default function AdminGmailPage() {
         params.set("limit", String(INBOX_PAGE_SIZE));
         if (opts?.since) params.set("since", opts.since);
         const monitor = opts?.monitor ?? selectedEmail;
-        if (monitor) params.set("monitor", monitor);
+        if (monitor) params.set("monitors", monitor);
         const res = await fetch(`/api/admin/gmail/inbox?${params}`, { cache: "no-store" });
         const data = (await res.json()) as InboxResponse;
         if (data.error) setError(data.error);

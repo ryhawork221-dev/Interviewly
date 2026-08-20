@@ -39,7 +39,7 @@ export async function POST(request: Request) {
       accessibleTemplates: [] as ObjectId[],
       accessibleInterviewees: [id] as ObjectId[],
       banned: true,
-      isAdmin: false,
+      role: "interviewee" as const,
       createdAt: now,
       updatedAt: now,
     };

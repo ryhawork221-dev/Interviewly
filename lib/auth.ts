@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 import { getDb } from "./db";
 import { collections } from "./db";
 import { ObjectId } from "mongodb";
+import { normalizeUserRole, type UserRole } from "./userRole";
 
 export const authOptions: NextAuthOptions = {
   providers: [
@@ -23,10 +24,11 @@ export const authOptions: NextAuthOptions = {
         if (user.banned) return null;
         const valid = await bcrypt.compare(credentials.password, user.password);
         if (!valid) return null;
+        const role = normalizeUserRole(user.role);
         return {
           id: user._id.toString(),
           email: user.email,
-          isAdmin: user.isAdmin ?? false,
+          role,
           avatar: typeof user.avatar === "string" ? user.avatar : null,
         };
       },
@@ -37,7 +39,7 @@ export const authOptions: NextAuthOptions = {
       if (user) {
         token.id = user.id;
         token.email = user.email;
-        token.isAdmin = (user as { isAdmin?: boolean }).isAdmin;
+        token.role = normalizeUserRole((user as { role?: UserRole }).role);
         token.avatar = (user as { avatar?: string | null }).avatar ?? null;
       }
       if (trigger === "update" && session && typeof session === "object") {
@@ -51,7 +53,7 @@ export const authOptions: NextAuthOptions = {
     async session({ session, token }) {
       if (session.user) {
         session.user.id = token.id as string;
-        session.user.isAdmin = token.isAdmin as boolean;
+        session.user.role = normalizeUserRole(token.role);
         session.user.avatar = (token.avatar as string | null | undefined) ?? null;
       }
       return session;

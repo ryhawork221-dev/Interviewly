@@ -143,9 +143,10 @@ export const COLLECTION_CONFIGS = {
     },
   },
   interviewees: {
-    /** Interviewees are all users. */
+    /** Interviewees are users who can be assigned to interviews (not bidders). */
     collection: "users",
     accessField: "accessibleInterviewees",
+    baseFilter: { role: { $ne: "bidder" } },
     sort: { name: 1 },
     projectionMap: {
       name: "name",
@@ -170,7 +171,7 @@ export const COLLECTION_CONFIGS = {
       phone: "phone",
       avatar: "avatar",
       banned: "banned",
-      isAdmin: "isAdmin",
+      role: "role",
       accessibleProfiles: "accessibleProfiles",
       accessibleTemplates: "accessibleTemplates",
       accessibleInterviewees: "accessibleInterviewees",

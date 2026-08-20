@@ -19,8 +19,20 @@ export interface BotEducationItem {
 }
 
 /** Profile contact details used to auto-fill identity fields. */
+export interface BotProfileReference {
+  name?: string;
+  title?: string;
+  company?: string;
+  email?: string;
+  phone?: string;
+  type?: string;
+  relationship?: string;
+  linkedin?: string;
+}
+
 export interface BotProfileDetail {
   firstName?: string;
+  middleName?: string;
   lastName?: string;
   addressLine1?: string;
   city?: string;
@@ -31,6 +43,9 @@ export interface BotProfileDetail {
   email?: string;
   link?: string;
   linkedin?: string;
+  github?: string;
+  website?: string;
+  references?: BotProfileReference[];
 }
 
 /** Tailored resume content from the application record. */

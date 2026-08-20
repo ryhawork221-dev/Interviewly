@@ -124,6 +124,7 @@ async function runMutation<T>(
 
 const PROFILE_DETAIL_FIELDS = `
   firstName
+  middleName
   lastName
   addressLine1
   city
@@ -133,6 +134,18 @@ const PROFILE_DETAIL_FIELDS = `
   phone
   email
   linkedin
+  github
+  website
+  references {
+    name
+    title
+    company
+    email
+    phone
+    type
+    relationship
+    linkedin
+  }
   color
 `;
 
@@ -713,7 +726,7 @@ export async function loadUsers() {
           phone
           avatar
           banned
-          isAdmin
+          role
           accessibleProfiles
           accessibleTemplates
           accessibleInterviewees
@@ -730,7 +743,7 @@ export async function createUser(input: {
   email: string;
   password: string;
   banned?: boolean;
-  isAdmin?: boolean;
+  role?: string;
   name?: string;
   location?: string;
   linkedin?: string;
@@ -742,7 +755,7 @@ export async function createUser(input: {
         $email: String!
         $password: String!
         $banned: Boolean
-        $isAdmin: Boolean
+        $role: UserRole
         $name: String
         $location: String
         $linkedin: String
@@ -752,7 +765,7 @@ export async function createUser(input: {
           email: $email
           password: $password
           banned: $banned
-          isAdmin: $isAdmin
+          role: $role
           name: $name
           location: $location
           linkedin: $linkedin
@@ -766,7 +779,7 @@ export async function createUser(input: {
           phone
           avatar
           banned
-          isAdmin
+          role
           accessibleProfiles
           accessibleTemplates
           accessibleInterviewees
@@ -783,7 +796,7 @@ export async function createUser(input: {
 export async function updateUser(input: {
   id: string;
   banned?: boolean;
-  isAdmin?: boolean;
+  role?: string;
   name?: string;
   location?: string;
   linkedin?: string;
@@ -797,7 +810,7 @@ export async function updateUser(input: {
       mutation UpdateUser(
         $id: ID!
         $banned: Boolean
-        $isAdmin: Boolean
+        $role: UserRole
         $name: String
         $location: String
         $linkedin: String
@@ -809,7 +822,7 @@ export async function updateUser(input: {
         updateUser(
           id: $id
           banned: $banned
-          isAdmin: $isAdmin
+          role: $role
           name: $name
           location: $location
           linkedin: $linkedin
@@ -860,7 +873,7 @@ export type MeProfile = {
   linkedin: string;
   phone: string;
   avatar: string | null;
-  isAdmin: boolean;
+  role: string | null;
 };
 
 export async function loadMe(): Promise<MeProfile> {
@@ -875,7 +888,7 @@ export async function loadMe(): Promise<MeProfile> {
           linkedin
           phone
           avatar
-          isAdmin
+          role
         }
       }
     `
@@ -889,7 +902,7 @@ export async function loadMe(): Promise<MeProfile> {
     linkedin: me?.linkedin ?? "",
     phone: me?.phone ?? "",
     avatar: typeof me?.avatar === "string" ? me.avatar : null,
-    isAdmin: Boolean(me?.isAdmin),
+    role: me?.role ?? null,
   };
 }
 
@@ -1271,6 +1284,51 @@ export async function loadDashboardStats(vars: {
     vars
   );
   return data.dashboardStats;
+}
+
+export type BidderStatsProfile = {
+  profileId: string;
+  name: string;
+  color: string | null;
+};
+
+export type BidderStatsPoint = {
+  date: string;
+  total: number;
+  profiles: { profileId: string; count: number }[];
+};
+
+export type BidderStats = {
+  total: number;
+  profiles: BidderStatsProfile[];
+  points: BidderStatsPoint[];
+};
+
+export async function loadBidderStats(vars?: { from?: string; to?: string }): Promise<BidderStats> {
+  const data = await runQuery<{ bidderStats: BidderStats }>(
+    gql`
+      query BidderStats($from: String, $to: String) {
+        bidderStats(from: $from, to: $to) {
+          total
+          profiles {
+            profileId
+            name
+            color
+          }
+          points {
+            date
+            total
+            profiles {
+              profileId
+              count
+            }
+          }
+        }
+      }
+    `,
+    vars ?? {}
+  );
+  return data.bidderStats;
 }
 
 // ----- Banned companies -----

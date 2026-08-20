@@ -1,10 +1,11 @@
 import "next-auth";
+import type { UserRole } from "@/lib/userRole";
 
 declare module "next-auth" {
   interface User {
     id: string;
     email?: string | null;
-    isAdmin?: boolean;
+    role?: UserRole;
     avatar?: string | null;
   }
 
@@ -12,7 +13,7 @@ declare module "next-auth" {
     user: {
       id: string;
       email?: string | null;
-      isAdmin?: boolean;
+      role?: UserRole;
       avatar?: string | null;
     };
   }
@@ -21,7 +22,7 @@ declare module "next-auth" {
 declare module "next-auth/jwt" {
   interface JWT {
     id: string;
-    isAdmin?: boolean;
+    role?: UserRole;
     avatar?: string | null;
   }
 }

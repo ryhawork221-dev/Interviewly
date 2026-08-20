@@ -1,10 +1,18 @@
 import Link from "next/link";
 import { getServerSession } from "next-auth";
+import { redirect } from "next/navigation";
 import { authOptions } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
+import { isAdminRole, isBidderRole } from "@/lib/userRole";
 
 export default async function HomePage() {
   const session = await getServerSession(authOptions);
+  const role = session?.user?.role;
+
+  if (session && isBidderRole(role)) {
+    redirect("/bidder/dashboard");
+  }
+
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-background px-4">
       <h1 className="text-3xl font-bold text-foreground">Interviewly</h1>
@@ -17,9 +25,11 @@ export default async function HomePage() {
             <Button size="lg" render={<Link href="/dashboard" />}>
               Dashboard
             </Button>
-            <Button variant="outline" size="lg" render={<Link href="/admin" />}>
-              Admin Portal
-            </Button>
+            {isAdminRole(role) ? (
+              <Button variant="outline" size="lg" render={<Link href="/admin" />}>
+                Admin Portal
+              </Button>
+            ) : null}
           </>
         ) : (
           <>

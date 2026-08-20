@@ -54,6 +54,14 @@ import {
   updateUser,
 } from "@/lib/graphql/api";
 import { profileBadgeStyle, resolveProfileColor } from "@/lib/profileTimelineColor";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import {
+  USER_ROLE_LABELS,
+  USER_ROLES,
+  isBidderRole,
+  normalizeUserRole,
+  type UserRole,
+} from "@/lib/userRole";
 
 interface User {
   _id: string;
@@ -64,7 +72,7 @@ interface User {
   phone: string;
   avatar: string | null;
   banned: boolean;
-  isAdmin: boolean;
+  role: UserRole;
   accessibleProfiles: string[];
   accessibleTemplates: string[];
   accessibleInterviewees: string[];
@@ -102,7 +110,7 @@ function normalizeUser(raw: Record<string, unknown>): User {
     phone: String(raw.phone ?? ""),
     avatar: typeof raw.avatar === "string" ? raw.avatar : null,
     banned: Boolean(raw.banned),
-    isAdmin: Boolean(raw.isAdmin),
+    role: normalizeUserRole(raw.role),
     accessibleProfiles: idArr(raw.accessibleProfiles),
     accessibleTemplates: idArr(raw.accessibleTemplates),
     accessibleInterviewees: idArr(raw.accessibleInterviewees),
@@ -317,7 +325,7 @@ function EditUserDialog({
   const [linkedin, setLinkedin] = useState("");
   const [phone, setPhone] = useState("");
   const [banned, setBanned] = useState(true);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [role, setRole] = useState<UserRole>("interviewee");
   const [accessibleProfiles, setAccessibleProfiles] = useState<string[]>([]);
   const [accessibleTemplates, setAccessibleTemplates] = useState<string[]>([]);
   const [accessibleInterviewees, setAccessibleInterviewees] = useState<string[]>([]);
@@ -330,13 +338,17 @@ function EditUserDialog({
     setLinkedin(user.linkedin);
     setPhone(user.phone);
     setBanned(user.banned);
-    setIsAdmin(user.isAdmin);
+    setRole(user.role);
     setAccessibleProfiles([...user.accessibleProfiles]);
     setAccessibleTemplates([...user.accessibleTemplates]);
-    const ivs = user.accessibleInterviewees.includes(user._id)
-      ? [...user.accessibleInterviewees]
-      : [user._id, ...user.accessibleInterviewees];
-    setAccessibleInterviewees(ivs);
+    if (isBidderRole(user.role)) {
+      setAccessibleInterviewees([]);
+    } else {
+      const ivs = user.accessibleInterviewees.includes(user._id)
+        ? [...user.accessibleInterviewees]
+        : [user._id, ...user.accessibleInterviewees];
+      setAccessibleInterviewees(ivs);
+    }
     setError("");
   }, [user, open]);
 
@@ -351,9 +363,11 @@ function EditUserDialog({
     e.preventDefault();
     if (!user) return;
     setError("");
-    const interviewees = accessibleInterviewees.includes(user._id)
-      ? accessibleInterviewees
-      : [user._id, ...accessibleInterviewees];
+    const interviewees = isBidderRole(role)
+      ? []
+      : accessibleInterviewees.includes(user._id)
+        ? accessibleInterviewees
+        : [user._id, ...accessibleInterviewees];
     try {
       await onSave(user._id, {
         name: name.trim(),
@@ -361,7 +375,7 @@ function EditUserDialog({
         linkedin: linkedin.trim(),
         phone: phone.trim(),
         banned,
-        isAdmin,
+        role,
         accessibleProfiles,
         accessibleTemplates,
         accessibleInterviewees: interviewees,
@@ -432,15 +446,28 @@ function EditUserDialog({
                     Banned (cannot sign in)
                   </Label>
                 </div>
-                <div className="flex items-center gap-2">
-                  <Checkbox
-                    id="edit-admin"
-                    checked={isAdmin}
-                    onCheckedChange={(checked) => setIsAdmin(checked === true)}
-                  />
-                  <Label htmlFor="edit-admin" className="font-normal">
-                    Admin
-                  </Label>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="edit-role">Role</Label>
+                  <NativeSelect
+                    id="edit-role"
+                    value={role}
+                    onChange={(e) => {
+                      const next = normalizeUserRole(e.target.value);
+                      setRole(next);
+                      if (isBidderRole(next)) {
+                        setAccessibleInterviewees([]);
+                      } else if (user && accessibleInterviewees.length === 0) {
+                        setAccessibleInterviewees([user._id]);
+                      }
+                    }}
+                    className="w-full"
+                  >
+                    {USER_ROLES.map((value) => (
+                      <NativeSelectOption key={value} value={value}>
+                        {USER_ROLE_LABELS[value]}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
                 </div>
               </div>
 
@@ -461,15 +488,17 @@ function EditUserDialog({
                   setAccessibleTemplates((prev) => toggleId(prev, id, checked))
                 }
               />
-              <AccessChecklist
-                label="Interviewees"
-                options={intervieweeChecklistOptions}
-                selectedIds={accessibleInterviewees}
-                lockedIds={user ? [user._id] : []}
-                onToggle={(id, checked) =>
-                  setAccessibleInterviewees((prev) => toggleId(prev, id, checked))
-                }
-              />
+              {isBidderRole(role) ? null : (
+                <AccessChecklist
+                  label="Interviewees"
+                  options={intervieweeChecklistOptions}
+                  selectedIds={accessibleInterviewees}
+                  lockedIds={user ? [user._id] : []}
+                  onToggle={(id, checked) =>
+                    setAccessibleInterviewees((prev) => toggleId(prev, id, checked))
+                  }
+                />
+              )}
 
               {error ? (
                 <Alert variant="destructive">
@@ -479,7 +508,7 @@ function EditUserDialog({
             </div>
           </div>
 
-          <DialogFooter className="shrink-0 border-t border-border px-6 py-4">
+          <DialogFooter className="mx-0 mb-0 shrink-0 px-6 py-4">
             <DialogClose render={<Button type="button" variant="outline">Cancel</Button>} />
             <Button type="submit" disabled={saving || !user}>
               {saving ? "Saving…" : "Save"}
@@ -559,7 +588,7 @@ export default function UserManagementPage() {
   const [addEmail, setAddEmail] = useState("");
   const [addPassword, setAddPassword] = useState("");
   const [addBanned, setAddBanned] = useState(true);
-  const [addIsAdmin, setAddIsAdmin] = useState(false);
+  const [addRole, setAddRole] = useState<UserRole>("interviewee");
   const [addName, setAddName] = useState("");
   const [addSubmitting, setAddSubmitting] = useState(false);
   const [addError, setAddError] = useState("");
@@ -574,7 +603,7 @@ export default function UserManagementPage() {
     setAddPassword("");
     setAddName("");
     setAddBanned(true);
-    setAddIsAdmin(false);
+    setAddRole("interviewee");
     setAddError("");
   }, []);
 
@@ -615,10 +644,12 @@ export default function UserManagementPage() {
 
   const intervieweeOptions = useMemo(
     () =>
-      users.map((u) => ({
-        id: u._id,
-        label: u.name.trim() || u.email || u._id,
-      })),
+      users
+        .filter((u) => !isBidderRole(u.role))
+        .map((u) => ({
+          id: u._id,
+          label: u.name.trim() || u.email || u._id,
+        })),
     [users],
   );
 
@@ -658,7 +689,7 @@ export default function UserManagementPage() {
         email: addEmail.trim(),
         password: addPassword,
         banned: addBanned,
-        isAdmin: addIsAdmin,
+        role: addRole,
         name: addName.trim(),
       });
       const created = normalizeUser(data);
@@ -895,12 +926,15 @@ export default function UserManagementPage() {
         header: ({ column }) => (
           <DataTableColumnHeader column={column} label="Interviewees" />
         ),
-        cell: ({ row }) => (
-          <ResourceAccessBadges
-            selectedIds={row.original.accessibleInterviewees ?? []}
-            options={intervieweeOptions}
-          />
-        ),
+        cell: ({ row }) =>
+          isBidderRole(row.original.role) ? (
+            <span className="text-muted-foreground">—</span>
+          ) : (
+            <ResourceAccessBadges
+              selectedIds={row.original.accessibleInterviewees ?? []}
+              options={intervieweeOptions}
+            />
+          ),
       },
       {
         accessorKey: "banned",
@@ -923,24 +957,30 @@ export default function UserManagementPage() {
           ) : null,
       },
       {
-        accessorKey: "isAdmin",
+        accessorKey: "role",
         enableSorting: false,
         enableColumnFilter: true,
-        filterFn: (row, _columnId, filterValue) =>
-          booleanMultiSelectFilter(row.original.isAdmin, filterValue),
+        filterFn: (row, _columnId, filterValue) => {
+          if (!Array.isArray(filterValue) || filterValue.length === 0) return true;
+          return filterValue.map(String).includes(row.original.role);
+        },
         meta: {
-          label: "Admin",
+          label: "Role",
           variant: "multiSelect",
-          options: BOOL_FILTER_OPTIONS,
-          widthRatio: 0.5,
+          options: USER_ROLES.map((value) => ({
+            label: USER_ROLE_LABELS[value],
+            value,
+          })),
+          widthRatio: 0.6,
         },
         header: ({ column }) => (
-          <DataTableColumnHeader column={column} label="Admin" />
+          <DataTableColumnHeader column={column} label="Role" />
         ),
-        cell: ({ row }) =>
-          row.original.isAdmin ? (
-            <Badge variant="secondary">admin</Badge>
-          ) : null,
+        cell: ({ row }) => (
+          <Badge variant={row.original.role === "admin" ? "secondary" : "outline"}>
+            {USER_ROLE_LABELS[row.original.role]}
+          </Badge>
+        ),
       },
       {
         accessorKey: "createdAt",
@@ -1117,15 +1157,20 @@ export default function UserManagementPage() {
                       Banned (cannot sign in)
                     </Label>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Checkbox
-                      id="add-admin"
-                      checked={addIsAdmin}
-                      onCheckedChange={(checked) => setAddIsAdmin(checked === true)}
-                    />
-                    <Label htmlFor="add-admin" className="font-normal">
-                      Admin
-                    </Label>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="add-role">Role</Label>
+                    <NativeSelect
+                      id="add-role"
+                      value={addRole}
+                      onChange={(e) => setAddRole(normalizeUserRole(e.target.value))}
+                      className="w-full"
+                    >
+                      {USER_ROLES.map((value) => (
+                        <NativeSelectOption key={value} value={value}>
+                          {USER_ROLE_LABELS[value]}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
                   </div>
                 </div>
                 {addError ? (

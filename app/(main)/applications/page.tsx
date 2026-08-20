@@ -39,6 +39,7 @@ import {
   updateApplicationsStatus,
 } from "@/lib/graphql/api";
 import { toastPromise } from "@/lib/toast";
+import { isAdminRole } from "@/lib/userRole";
 import {
   type ColumnDef,
   type ColumnFiltersState,
@@ -206,9 +207,7 @@ function ApplicationsPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { data: session, status: sessionStatus } = useSession();
-  const isAdmin =
-    sessionStatus === "authenticated" &&
-    Boolean((session?.user as { isAdmin?: boolean } | undefined)?.isAdmin);
+  const isAdmin = sessionStatus === "authenticated" && isAdminRole(session?.user?.role);
   const searchParam = searchParams.get("q") ?? "";
   const page = parsePageParam(searchParams.get("page"));
   const pageSize = parseLimitParam(searchParams.get("limit"));

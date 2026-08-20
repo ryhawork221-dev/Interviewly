@@ -25,6 +25,7 @@ import {
   loadTemplatesWithContent,
   updateApplicationsStatus,
 } from "@/lib/graphql/api";
+import { isAdminRole } from "@/lib/userRole";
 
 interface Profile {
   _id: string;
@@ -37,9 +38,7 @@ export default function ApplicationDetailPage() {
   const params = useParams();
   const router = useRouter();
   const { data: session, status: sessionStatus } = useSession();
-  const isAdmin =
-    sessionStatus === "authenticated" &&
-    Boolean((session?.user as { isAdmin?: boolean } | undefined)?.isAdmin);
+  const isAdmin = sessionStatus === "authenticated" && isAdminRole(session?.user?.role);
   const id = params.id as string;
   const [application, setApplication] = useState<ApplicationDetailModel | null>(null);
   const [templates, setTemplates] = useState<ResumeTemplateOption[]>([]);

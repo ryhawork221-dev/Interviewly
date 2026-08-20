@@ -10,6 +10,7 @@ import { collections } from "@/lib/db";
 import type { GraphQLContext } from "../context";
 import { badRequest, notFound } from "../errors";
 import { requireAdmin } from "../middleware";
+import { isBidderRole, normalizeUserRole } from "@/lib/userRole";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -44,7 +45,10 @@ export const entityTypeResolvers = {
     profile: (doc: Doc) => normalizeProfileBody(doc.profile),
     detail: (doc: Doc) => {
       const normalized = normalizeProfileDetail(doc.detail);
-      const hasValue = Object.values(normalized).some((v) => v != null && String(v).trim() !== "");
+      const hasValue = Object.values(normalized).some((v) => {
+        if (Array.isArray(v)) return v.length > 0;
+        return v != null && String(v).trim() !== "";
+      });
       return hasValue ? normalized : null;
     },
     detailLink: (doc: Doc) => normalizeDetailLink(doc.detailLink) || null,
@@ -78,7 +82,7 @@ export const entityTypeResolvers = {
     phone: (doc: Doc) => String(doc.phone ?? ""),
     avatar: (doc: Doc) => (typeof doc.avatar === "string" ? doc.avatar : null),
     banned: (doc: Doc) => Boolean(doc.banned),
-    isAdmin: (doc: Doc) => Boolean(doc.isAdmin),
+    role: (doc: Doc) => normalizeUserRole(doc.role),
     accessibleProfiles: (doc: Doc) => idArray(doc.accessibleProfiles),
     accessibleTemplates: (doc: Doc) => idArray(doc.accessibleTemplates),
     accessibleInterviewees: (doc: Doc) => idArray(doc.accessibleInterviewees),
@@ -280,6 +284,9 @@ export const entityMutationResolvers = {
       if (email) {
         const existing = await ctx.db.collection(collections.users).findOne({ email });
         if (existing) {
+          if (isBidderRole(existing.role)) {
+            throw badRequest("Bidder accounts cannot be used as interviewees");
+          }
           await ctx.db.collection(collections.users).updateOne(
             { _id: existing._id },
             { $set: contact }
@@ -298,7 +305,7 @@ export const entityMutationResolvers = {
         accessibleTemplates: [] as ObjectId[],
         accessibleInterviewees: [] as ObjectId[],
         banned: true,
-        isAdmin: false,
+        role: "interviewee" as const,
         createdAt: now,
       });
       await ctx.db.collection(collections.users).updateOne(
@@ -371,7 +378,7 @@ export const entityMutationResolvers = {
         email?: string;
         password?: string;
         banned?: boolean;
-        isAdmin?: boolean;
+        role?: string;
         name?: string | null;
         location?: string | null;
         linkedin?: string | null;
@@ -388,6 +395,7 @@ export const entityMutationResolvers = {
       if (existing) throw badRequest("A user with this email already exists");
       const now = new Date();
       const id = new ObjectId();
+      const role = normalizeUserRole(args.role);
       await ctx.db.collection(collections.users).insertOne({
         _id: id,
         email,
@@ -398,9 +406,9 @@ export const entityMutationResolvers = {
         phone: typeof args.phone === "string" ? args.phone.trim() : "",
         accessibleProfiles: [] as ObjectId[],
         accessibleTemplates: [] as ObjectId[],
-        accessibleInterviewees: [id],
+        accessibleInterviewees: isBidderRole(role) ? [] : [id],
         banned: typeof args.banned === "boolean" ? args.banned : true,
-        isAdmin: typeof args.isAdmin === "boolean" ? args.isAdmin : false,
+        role,
         createdAt: now,
         updatedAt: now,
       });
@@ -413,7 +421,7 @@ export const entityMutationResolvers = {
       args: {
         id: string;
         banned?: boolean;
-        isAdmin?: boolean;
+        role?: string;
         name?: string | null;
         location?: string | null;
         linkedin?: string | null;
@@ -425,9 +433,13 @@ export const entityMutationResolvers = {
       ctx: GraphQLContext
     ) => {
       const oid = requireValidId(args.id);
+      const existing = await ctx.db.collection(collections.users).findOne({ _id: oid });
+      if (!existing) throw notFound("User not found");
+      const nextRole =
+        args.role !== undefined ? normalizeUserRole(args.role) : normalizeUserRole(existing.role);
       const update: Record<string, unknown> = { updatedAt: new Date() };
       if (typeof args.banned === "boolean") update.banned = args.banned;
-      if (typeof args.isAdmin === "boolean") update.isAdmin = args.isAdmin;
+      if (args.role !== undefined) update.role = nextRole;
       if (args.name !== undefined) update.name = String(args.name ?? "").trim();
       if (args.location !== undefined) update.location = String(args.location ?? "").trim();
       if (args.linkedin !== undefined) update.linkedin = String(args.linkedin ?? "").trim();
@@ -438,10 +450,20 @@ export const entityMutationResolvers = {
       if (Array.isArray(args.accessibleTemplates)) {
         update.accessibleTemplates = args.accessibleTemplates.map((x) => new ObjectId(x));
       }
-      if (Array.isArray(args.accessibleInterviewees)) {
-        const ids = args.accessibleInterviewees
+      if (isBidderRole(nextRole)) {
+        update.accessibleInterviewees = [] as ObjectId[];
+      } else if (Array.isArray(args.accessibleInterviewees)) {
+        const requested = args.accessibleInterviewees
           .filter((x) => ObjectId.isValid(x))
           .map((x) => new ObjectId(x));
+        const bidderIds = requested.length
+          ? await ctx.db
+              .collection(collections.users)
+              .find({ _id: { $in: requested }, role: "bidder" }, { projection: { _id: 1 } })
+              .toArray()
+          : [];
+        const bidderSet = new Set(bidderIds.map((doc) => String(doc._id)));
+        const ids = requested.filter((id) => !bidderSet.has(id.toString()));
         if (!ids.some((id) => id.equals(oid))) ids.unshift(oid);
         update.accessibleInterviewees = ids;
       }

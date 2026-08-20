@@ -38,11 +38,36 @@ export function randomProfileColor(): string {
   return `#${f(0)}${f(8)}${f(4)}`.toUpperCase();
 }
 
+export function normalizeProfileReference(raw: unknown) {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const ref = {
+    name: str(r.name).trim(),
+    title: str(r.title).trim(),
+    company: str(r.company).trim(),
+    email: str(r.email).trim(),
+    phone: str(r.phone).trim(),
+    type: str(r.type).trim(),
+    relationship: str(r.relationship).trim(),
+    linkedin: str(r.linkedin).trim(),
+  };
+  if (!Object.values(ref).some(Boolean)) return null;
+  return ref;
+}
+
+export function normalizeProfileReferences(raw: unknown) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item) => normalizeProfileReference(item))
+    .filter((item): item is NonNullable<typeof item> => item != null);
+}
+
 export function normalizeProfileDetail(detail: unknown) {
   const d = (detail && typeof detail === "object" ? detail : {}) as Record<string, unknown>;
 
   return {
     firstName: str(d.firstName),
+    middleName: str(d.middleName),
     lastName: str(d.lastName),
     addressLine1: str(d.addressLine1),
     city: str(d.city),
@@ -52,6 +77,9 @@ export function normalizeProfileDetail(detail: unknown) {
     phone: str(d.phone),
     email: str(d.email),
     linkedin: optionalStr(d.linkedin),
+    github: optionalStr(d.github),
+    website: optionalStr(d.website),
+    references: normalizeProfileReferences(d.references),
     color: normalizeHexColor(d.color),
   };
 }

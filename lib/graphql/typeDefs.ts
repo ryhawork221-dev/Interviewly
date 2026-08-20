@@ -11,6 +11,12 @@ export const typeDefs = /* GraphQL */ `
     cancelled
   }
 
+  enum UserRole {
+    admin
+    bidder
+    interviewee
+  }
+
   type PersonalInfo {
     name: String!
     title: String!
@@ -57,8 +63,20 @@ export const typeDefs = /* GraphQL */ `
     certifications: [Certification!]!
   }
 
+  type ProfileReference {
+    name: String!
+    title: String
+    company: String
+    email: String
+    phone: String
+    type: String
+    relationship: String
+    linkedin: String
+  }
+
   type ProfileDetail {
     firstName: String!
+    middleName: String
     lastName: String!
     addressLine1: String!
     city: String!
@@ -68,6 +86,9 @@ export const typeDefs = /* GraphQL */ `
     phone: String!
     email: String!
     linkedin: String
+    github: String
+    website: String
+    references: [ProfileReference!]
     color: String
   }
 
@@ -96,6 +117,7 @@ export const typeDefs = /* GraphQL */ `
     updatedAt: DateTime!
     status: ApplicationStatus!
     bot: Boolean!
+    bidder: ID
     templateId: ID
     schedulingInterviewId: ID
     questions: [ApplicationQuestion!]
@@ -154,7 +176,7 @@ export const typeDefs = /* GraphQL */ `
     phone: String
     avatar: String
     banned: Boolean
-    isAdmin: Boolean
+    role: UserRole!
     accessibleProfiles: [ID!]
     accessibleTemplates: [ID!]
     accessibleInterviewees: [ID!]
@@ -170,7 +192,7 @@ export const typeDefs = /* GraphQL */ `
     linkedin: String
     phone: String
     avatar: String
-    isAdmin: Boolean
+    role: UserRole
   }
 
   type ApplicationsPage {
@@ -186,6 +208,29 @@ export const typeDefs = /* GraphQL */ `
   type TodayCount {
     count: Int!
     dayKey: String!
+  }
+
+  type BidderStatsProfile {
+    profileId: ID!
+    name: String!
+    color: String
+  }
+
+  type BidderStatsProfileCount {
+    profileId: ID!
+    count: Int!
+  }
+
+  type BidderStatsPoint {
+    date: String!
+    total: Int!
+    profiles: [BidderStatsProfileCount!]!
+  }
+
+  type BidderStats {
+    total: Int!
+    profiles: [BidderStatsProfile!]!
+    points: [BidderStatsPoint!]!
   }
 
   type MutationResult {
@@ -338,6 +383,8 @@ export const typeDefs = /* GraphQL */ `
       interviewTiming: String
     ): JSON!
 
+    bidderStats(from: String, to: String): BidderStats!
+
     bannedCompanies: [String!]!
 
     extensionPendingJobJson: ExtensionPendingJobJson!
@@ -387,7 +434,7 @@ export const typeDefs = /* GraphQL */ `
       email: String!
       password: String!
       banned: Boolean
-      isAdmin: Boolean
+      role: UserRole
       name: String
       location: String
       linkedin: String
@@ -396,7 +443,7 @@ export const typeDefs = /* GraphQL */ `
     updateUser(
       id: ID!
       banned: Boolean
-      isAdmin: Boolean
+      role: UserRole
       name: String
       location: String
       linkedin: String

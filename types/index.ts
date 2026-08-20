@@ -1,5 +1,8 @@
 import { ObjectId } from "mongodb";
 
+export const USER_ROLES = ["admin", "bidder", "interviewee"] as const;
+export type UserRole = (typeof USER_ROLES)[number];
+
 // Profile
 export interface ProfileInfo {
   name: string;
@@ -39,8 +42,21 @@ export interface CertificationItem {
   summary: string;
 }
 
+export interface ProfileReference {
+  name: string;
+  title: string;
+  company: string;
+  email: string;
+  phone: string;
+  /** e.g. professional, personal */
+  type: string;
+  relationship: string;
+  linkedin: string;
+}
+
 export interface ProfileDetailData {
   firstName: string;
+  middleName?: string;
   lastName: string;
   addressLine1: string;
   city: string;
@@ -51,6 +67,9 @@ export interface ProfileDetailData {
   email: string;
   link?: string;
   linkedin?: string;
+  github?: string;
+  website?: string;
+  references?: ProfileReference[];
   /** Calendar / UI accent as `#RRGGBB`. */
   color?: string;
 }
@@ -128,10 +147,11 @@ export interface UserDoc {
   avatar?: string | null;
   accessibleProfiles: ObjectId[];
   accessibleTemplates: ObjectId[];
-  /** User ObjectIds this account may assign/view as interviewees (always includes self). */
+  /** User ObjectIds this account may assign/view as interviewees. Empty for bidders; otherwise includes self. */
   accessibleInterviewees: ObjectId[];
   banned: boolean;
-  isAdmin: boolean;
+  /** Account role. */
+  role: UserRole;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -305,6 +325,8 @@ export interface ApplicationDoc {
   status: ApplicationStatus;
   /** Whether this application was created by the bot/automation. */
   bot: boolean;
+  /** User who marked a non-bot application as applied. */
+  bidder?: ObjectId;
   /** ChatGPT-generated screening Q&A from full bot apply. */
   questions?: ApplicationQuestion[];
   /** Cover letter text when a file-type screening question was answered. */

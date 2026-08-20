@@ -5,19 +5,21 @@ import BotApplySection from "./BotApplySection";
 import ChatGptTab from "./ChatGptTab";
 import PanelTabs, { type PanelTab } from "./PanelTabs";
 
-export default function SidePanelTabs() {
-  const tabs = useMemo<PanelTab[]>(
-    () => [
+export default function SidePanelTabs({ bidderOnly = false }: { bidderOnly?: boolean }) {
+  const tabs = useMemo<PanelTab[]>(() => {
+    const applyBatch: PanelTab = {
+      id: "apply-batch",
+      label: "Apply batch",
+      content: <ApplyBatchSection hideQuestions={bidderOnly} />,
+    };
+    if (bidderOnly) return [applyBatch];
+    return [
       {
         id: "autofill",
         label: "Auto-fill",
         content: <AutoFillTab />,
       },
-      {
-        id: "apply-batch",
-        label: "Apply batch",
-        content: <ApplyBatchSection />,
-      },
+      applyBatch,
       {
         id: "bot-apply",
         label: "Bot apply",
@@ -28,9 +30,8 @@ export default function SidePanelTabs() {
         label: "ChatGPT",
         content: <ChatGptTab />,
       },
-    ],
-    []
-  );
+    ];
+  }, [bidderOnly]);
 
-  return <PanelTabs defaultTabId="autofill" tabs={tabs} />;
+  return <PanelTabs defaultTabId={bidderOnly ? "apply-batch" : "autofill"} tabs={tabs} />;
 }

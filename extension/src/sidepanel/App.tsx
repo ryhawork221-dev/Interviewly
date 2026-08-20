@@ -32,16 +32,19 @@ function LoadingScreen() {
 export default function App() {
   const [view, setView] = useState<PanelView>("loading");
   const [email, setEmail] = useState("");
+  const [role, setRole] = useState<string | null>(null);
   const [signOutOpen, setSignOutOpen] = useState(false);
 
   const resolveView = useCallback(async () => {
     const me = await gqlMe();
     if (me) {
       setEmail(me.email?.trim() || "");
+      setRole(me.role);
       setView("app");
       return;
     }
     setEmail("");
+    setRole(null);
     setView("login");
   }, []);
 
@@ -63,6 +66,7 @@ export default function App() {
     await signOut();
     await extensionApollo.clearStore();
     setEmail("");
+    setRole(null);
     setView("login");
   };
 
@@ -136,7 +140,7 @@ export default function App() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <SidePanelTabs />
+      <SidePanelTabs bidderOnly={role === "bidder"} />
     </div>
   );
 }

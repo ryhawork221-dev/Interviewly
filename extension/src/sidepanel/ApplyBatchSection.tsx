@@ -4,6 +4,7 @@ import {
   BanIcon,
   CheckIcon,
   ChevronDownIcon,
+  CopyIcon,
   DownloadIcon,
   Loader2Icon,
   MessageCircleDashedIcon,
@@ -11,10 +12,20 @@ import {
   RefreshCwIcon,
   SquareIcon,
   Trash2Icon,
+  XIcon,
 } from "lucide-react";
 import { Badge, badgeVariants } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   InputGroup,
   InputGroupAddon,
@@ -50,6 +61,7 @@ import {
   gqlListeningPaths,
   gqlMarkApplicationApplied,
   gqlProfiles,
+  gqlProfileDetail,
   gqlSendApplicationQuestions,
   subscribeApplicationAnswer,
   type ApplyBatchApplication,
@@ -61,6 +73,18 @@ import {
   getQaPathOptions,
   type QaPathOption,
 } from "../chatgpt/frames";
+import {
+  isFieldUpdatedRecently,
+  isUrlDetailField,
+  loadProfileDetailsStore,
+  mergeTrackedDetail,
+  parseReferences,
+  PROFILE_DETAIL_FIELDS,
+  PROFILE_REFERENCE_FIELDS,
+  saveProfileDetailsStore,
+  valuesFromDetail,
+  type TrackedProfileDetail,
+} from "@/lib/applyBatchProfileDetail";
 
 const APPLY_BATCH_STORAGE_KEY = "applyBatchState";
 const MAX_CHAT_MESSAGES = 30;
@@ -71,6 +95,69 @@ type ChatMessage = {
   content: string;
   pending?: boolean;
 };
+
+function PdfHeadFrame({ pdfName }: { pdfName: string }) {
+  return (
+    <div title={pdfName} className="relative w-9 shrink-0 self-stretch">
+      <div
+        className="absolute inset-0 bg-[#e8eaed]"
+        style={{ clipPath: "polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%)" }}
+      />
+      <div
+        className="absolute top-0 right-0 size-1.5 bg-[#b4b8be]"
+        style={{ clipPath: "polygon(0 0, 100% 0, 100% 100%)" }}
+      />
+      <span className="absolute inset-x-0 top-0 bottom-[28%] z-10 flex items-center justify-center text-lg font-bold leading-none text-[#e5252a]">
+        {pdfName.replace(/\.pdf$/i, "")}
+      </span>
+      <div className="absolute inset-x-0 bottom-0 z-10 flex h-[28%] min-h-4 items-center justify-center bg-[#e5252a]">
+        <span className="text-[10px] font-bold leading-none tracking-wide text-white">PDF</span>
+      </div>
+    </div>
+  );
+}
+
+function CopyableValue({ value, singleLine }: { value: string; singleLine?: boolean }) {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (timerRef.current != null) window.clearTimeout(timerRef.current);
+    },
+    []
+  );
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      return;
+    }
+    setCopied(true);
+    if (timerRef.current != null) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => setCopied(false), 1500);
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={() => void handleCopy()}
+      title={copied ? "Copied" : "Copy"}
+      className={cn(
+        "group/copy max-w-full cursor-pointer items-start gap-0.5 text-left font-medium",
+        singleLine ? "flex min-w-0" : "inline-flex"
+      )}
+    >
+      <span className={singleLine ? "min-w-0 truncate" : "min-w-0 wrap-break-word"}>{value}</span>
+      {copied ? (
+        <CheckIcon className="mt-0.5 size-2.5 shrink-0 text-emerald-600" />
+      ) : (
+        <CopyIcon className="mt-0.5 size-2.5 shrink-0 opacity-0 group-hover/copy:opacity-100" />
+      )}
+    </button>
+  );
+}
 
 function newChatId(): string {
   return crypto.randomUUID();
@@ -277,10 +364,61 @@ interface ApplyBatchPersistedState {
   messages: ChatMessage[];
 }
 
-type ApplyBatchJob = ApplyBatchApplication & { pdfName: string };
+type ApplyBatchJobAction = "applied" | "deleted" | "banned";
+
+type ApplyBatchJob = ApplyBatchApplication & {
+  pdfName: string;
+  action?: ApplyBatchJobAction;
+};
+
+const APPLY_BATCH_PDF_MAX = 5;
+const APPLY_BATCH_PDF_PATH_RE = /[/\\]([1-5])(?: \(\d+\))?\.pdf$/i;
+
+function applyBatchPdfPathRegex(n?: number): string {
+  const num = n != null ? String(n) : `[1-${APPLY_BATCH_PDF_MAX}]`;
+  return String.raw`[/\\]${num}( \(\d+\))?\.pdf$`;
+}
+
+async function removeApplyBatchPdfsFromDownloads(n?: number): Promise<void> {
+  if (!chrome.downloads?.search) return;
+  let items: chrome.downloads.DownloadItem[] = [];
+  try {
+    items = await chrome.downloads.search({ filenameRegex: applyBatchPdfPathRegex(n) });
+  } catch {
+    return;
+  }
+  const ids = new Set<number>();
+  for (const item of items) {
+    const name = item.filename ?? "";
+    if (ids.has(item.id) || !APPLY_BATCH_PDF_PATH_RE.test(name)) continue;
+    if (n != null && !new RegExp(`[/\\\\]${n}(?: \\(\\d+\\))?\\.pdf$`, "i").test(name)) continue;
+    ids.add(item.id);
+    try {
+      await chrome.downloads.removeFile(item.id);
+    } catch {
+      // Already gone from disk.
+    }
+    try {
+      await chrome.downloads.erase({ id: item.id });
+    } catch {
+      // Ignore history erase failures.
+    }
+  }
+}
+
+async function removeJobPdfFromDownloads(job: ApplyBatchJob): Promise<void> {
+  const n = Number.parseInt(job.pdfName.replace(/\.pdf$/i, ""), 10);
+  if (n >= 1 && n <= APPLY_BATCH_PDF_MAX) {
+    await removeApplyBatchPdfsFromDownloads(n);
+  }
+}
 
 function withPdfNames(list: ApplyBatchApplication[]): ApplyBatchJob[] {
   return list.map((job, i) => ({ ...job, pdfName: `${i + 1}.pdf` }));
+}
+
+function isApplyBatchJobAction(value: unknown): value is ApplyBatchJobAction {
+  return value === "applied" || value === "deleted" || value === "banned";
 }
 
 function isApplyBatchApplication(value: unknown): value is ApplyBatchApplication {
@@ -298,6 +436,7 @@ function readPersistedApplyBatchState(raw: unknown): ApplyBatchPersistedState | 
       return {
         ...job,
         pdfName: typeof stored.pdfName === "string" && stored.pdfName ? stored.pdfName : `${i + 1}.pdf`,
+        ...(isApplyBatchJobAction(stored.action) ? { action: stored.action } : {}),
       };
     })
     : [];
@@ -329,10 +468,11 @@ function readPersistedApplyBatchState(raw: unknown): ApplyBatchPersistedState | 
   };
 }
 
-export default function ApplyBatchSection() {
+export default function ApplyBatchSection({ hideQuestions = false }: { hideQuestions?: boolean }) {
   const [profiles, setProfiles] = useState<ExtensionProfile[]>([]);
   const [profileId, setProfileId] = useState("");
   const [jobs, setJobs] = useState<ApplyBatchJob[]>([]);
+  const [detailsByProfileId, setDetailsByProfileId] = useState<Record<string, TrackedProfileDetail>>({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [questions, setQuestions] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -343,6 +483,7 @@ export default function ApplyBatchSection() {
   const [canStop, setCanStop] = useState(false);
   const [actingId, setActingId] = useState<string | null>(null);
   const [remainingCounts, setRemainingCounts] = useState<Record<string, number>>({});
+  const [openJobsOpen, setOpenJobsOpen] = useState(false);
 
   const [pathOptions, setPathOptions] = useState<QaPathOption[]>([]);
   const [targetPath, setTargetPath] = useState("");
@@ -428,14 +569,18 @@ export default function ApplyBatchSection() {
   }, []);
 
   useEffect(() => {
-    void refreshPaths();
+    if (!hideQuestions) {
+      void refreshPaths();
+    }
     const onStorage = (
       changes: { [key: string]: chrome.storage.StorageChange },
       area: string
     ) => {
       if (area === "local" && changes[FRAMES_STORAGE_KEY]) void refreshPaths();
     };
-    chrome.storage.onChanged.addListener(onStorage);
+    if (!hideQuestions) {
+      chrome.storage.onChanged.addListener(onStorage);
+    }
 
     const loadStored = (): Promise<ApplyBatchPersistedState | null> =>
       new Promise((resolve) => {
@@ -444,8 +589,13 @@ export default function ApplyBatchSection() {
         });
       });
 
-    void Promise.all([loadStored(), gqlProfiles().catch(() => [] as ExtensionProfile[])])
-      .then(([stored, list]) => {
+    void Promise.all([
+      loadStored(),
+      loadProfileDetailsStore(),
+      gqlProfiles().catch(() => [] as ExtensionProfile[]),
+    ])
+      .then(([stored, details, list]) => {
+        setDetailsByProfileId(details);
         setProfiles(list);
         void refreshRemainingCounts(list.map((p) => p._id));
         if (stored) {
@@ -470,11 +620,13 @@ export default function ApplyBatchSection() {
       });
 
     return () => {
-      chrome.storage.onChanged.removeListener(onStorage);
+      if (!hideQuestions) {
+        chrome.storage.onChanged.removeListener(onStorage);
+      }
       answerUnsubRef.current?.();
       clearStopTimer();
     };
-  }, [refreshPaths, clearStopTimer, refreshRemainingCounts]);
+  }, [hideQuestions, refreshPaths, clearStopTimer, refreshRemainingCounts]);
 
   useEffect(() => {
     if (!hydratedRef.current) return;
@@ -493,18 +645,12 @@ export default function ApplyBatchSection() {
     setSelectedId(list[0]?.applicationId ?? null);
   }, []);
 
-  const removeJob = useCallback(
-    (applicationId: string) => {
-      setJobs((prev) => {
-        const next = prev.filter((j) => j.applicationId !== applicationId);
-        if (selectedId === applicationId) {
-          setSelectedId(next[0]?.applicationId ?? null);
-        }
-        return next;
-      });
-    },
-    [selectedId]
-  );
+  const setJobAction = useCallback((applicationId: string, action: ApplyBatchJobAction) => {
+    setJobs((prev) =>
+      prev.map((job) => (job.applicationId === applicationId ? { ...job, action } : job))
+    );
+    setSelectedId((current) => (current === applicationId ? null : current));
+  }, []);
 
   const loadJobs = useCallback(async () => {
     if (!profileId) {
@@ -516,11 +662,25 @@ export default function ApplyBatchSection() {
     setLoading(true);
     setStatus("Loading applications…");
     try {
-      const list = withPdfNames(await gqlApplyBatchApplications(profileId));
-      setJobs(list);
-      selectFirst(list);
-      setStatus(list.length ? `Loaded ${list.length} job(s)` : "No applying jobs found for this profile");
-      return list;
+      const [list, detail] = await Promise.all([
+        gqlApplyBatchApplications(profileId),
+        gqlProfileDetail(profileId).catch(() => null),
+      ]);
+      if (detail) {
+        setDetailsByProfileId((prev) => {
+          const next = {
+            ...prev,
+            [profileId]: mergeTrackedDetail(prev[profileId], valuesFromDetail(detail)),
+          };
+          saveProfileDetailsStore(next);
+          return next;
+        });
+      }
+      const named = withPdfNames(list);
+      setJobs(named);
+      selectFirst(named);
+      setStatus(named.length ? `Loaded ${named.length} job(s)` : "No applying jobs found for this profile");
+      return named;
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Failed to load";
       setError(msg);
@@ -542,11 +702,27 @@ export default function ApplyBatchSection() {
     }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
+    const n = Number.parseInt(filename.replace(/\.pdf$/i, ""), 10);
+    try {
+      if (n >= 1 && n <= APPLY_BATCH_PDF_MAX) {
+        await removeApplyBatchPdfsFromDownloads(n);
+      }
+      if (chrome.downloads?.download) {
+        await chrome.downloads.download({
+          url,
+          filename,
+          conflictAction: "overwrite",
+          saveAs: false,
+        });
+        return;
+      }
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.click();
+    } finally {
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    }
   }, []);
 
   const handleOpen = useCallback(async () => {
@@ -559,6 +735,9 @@ export default function ApplyBatchSection() {
       const url = job.originalLink || job.link;
       if (url) await chrome.tabs.create({ url, active: false });
     }
+
+    setStatus("Removing previous 1.pdf–5.pdf…");
+    await removeApplyBatchPdfsFromDownloads();
 
     setStatus("Downloading resumes…");
     try {
@@ -584,7 +763,8 @@ export default function ApplyBatchSection() {
       setError("");
       try {
         await gqlMarkApplicationApplied(job.applicationId);
-        removeJob(job.applicationId);
+        await removeJobPdfFromDownloads(job);
+        setJobAction(job.applicationId, "applied");
         setStatus(`Marked applied · ${job.company}`);
       } catch (e) {
         setError(e instanceof Error ? e.message : "Mark applied failed");
@@ -592,7 +772,7 @@ export default function ApplyBatchSection() {
         setActingId(null);
       }
     },
-    [removeJob]
+    [setJobAction]
   );
 
   const handleDelete = useCallback(
@@ -601,7 +781,8 @@ export default function ApplyBatchSection() {
       setError("");
       try {
         await gqlDeleteApplication(job.applicationId);
-        removeJob(job.applicationId);
+        await removeJobPdfFromDownloads(job);
+        setJobAction(job.applicationId, "deleted");
         setStatus(`Deleted · ${job.company}`);
       } catch (e) {
         setError(e instanceof Error ? e.message : "Delete failed");
@@ -609,7 +790,7 @@ export default function ApplyBatchSection() {
         setActingId(null);
       }
     },
-    [removeJob]
+    [setJobAction]
   );
 
   const handleBanCompany = useCallback(
@@ -623,8 +804,13 @@ export default function ApplyBatchSection() {
       setError("");
       try {
         const added = await gqlAddBannedCompanies([company]);
+        await gqlDeleteApplication(job.applicationId);
+        await removeJobPdfFromDownloads(job);
+        setJobAction(job.applicationId, "banned");
         setStatus(
-          added.length > 0 ? `Banned · ${added.join(", ")}` : `Already banned · ${company}`
+          added.length > 0
+            ? `Banned and deleted · ${added.join(", ")}`
+            : `Already banned · deleted · ${company}`
         );
       } catch (e) {
         setError(e instanceof Error ? e.message : "Ban company failed");
@@ -632,7 +818,7 @@ export default function ApplyBatchSection() {
         setActingId(null);
       }
     },
-    []
+    [setJobAction]
   );
 
   const handleDownloadResume = useCallback(
@@ -748,8 +934,6 @@ export default function ApplyBatchSection() {
 
   const selectProfile = (nextProfileId: string) => {
     setProfileId(nextProfileId);
-    setJobs([]);
-    setSelectedId(null);
     setStatus("");
     setError("");
   };
@@ -758,7 +942,7 @@ export default function ApplyBatchSection() {
     <div className="space-y-3">
       <div className="flex items-end gap-2">
         <Field className="min-w-0 flex-1 gap-1">
-          <WithHelp help="Loads the 5 earliest applying (non-bot) applications for the selected profile, opens their job tabs, downloads resumes as 1.pdf–5.pdf (same order), and use the menu on each row to download again, mark applied, or delete.">
+          <WithHelp help="Loads the 5 earliest applying (non-bot) applications for the selected profile, opens their job tabs, replaces 1.pdf–5.pdf in Downloads (same order), and use the menu on each row to download again, mark applied, or delete.">
             <FieldLabel>Profile</FieldLabel>
           </WithHelp>
           <DropdownMenu>
@@ -829,56 +1013,228 @@ export default function ApplyBatchSection() {
           type="button"
           size="sm"
           className="shrink-0"
-          onClick={() => void handleOpen()}
+          onClick={() => setOpenJobsOpen(true)}
           disabled={loading || !profileId}
         >
           {loading ? "Working…" : "Open 5 jobs"}
         </Button>
       </div>
+      <Dialog open={openJobsOpen} onOpenChange={setOpenJobsOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Replace 1.pdf–5.pdf?</DialogTitle>
+            <DialogDescription>
+              Existing 1.pdf through 5.pdf in your Downloads folder (including copies like 1 (1).pdf) will
+              be removed so the new resumes keep those names.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex-row justify-end">
+            <DialogClose render={<Button variant="outline">Cancel</Button>} />
+            <Button
+              disabled={loading || !profileId}
+              onClick={() => {
+                setOpenJobsOpen(false);
+                void handleOpen();
+              }}
+            >
+              Open jobs
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {profileId && detailsByProfileId[profileId] ? (
+        <div className="@container">
+          <Collapsible defaultOpen className="group/details overflow-hidden rounded-lg border bg-card text-[11px]">
+            <CollapsibleTrigger className="flex w-full items-center justify-between gap-1 border-b px-2 py-1.5 text-left text-muted-foreground hover:bg-muted/50 hover:text-foreground">
+              <span className="min-w-0 truncate">Profile details ({selectedProfileName})</span>
+              <ChevronDownIcon className="size-3.5 shrink-0 transition-transform group-data-open/details:rotate-180" />
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <dl className="grid grid-cols-1 gap-x-3 gap-y-1.5 p-2 @min-[280px]:grid-cols-2 @min-[460px]:grid-cols-3 @min-[640px]:grid-cols-4">
+          {PROFILE_DETAIL_FIELDS.map(({ key, label }) => {
+            const field = detailsByProfileId[profileId]![key];
+            const value = field.value.trim();
+            const updated = isFieldUpdatedRecently(field.updatedAt);
+            const updatedBadge = updated ? (
+              <Badge
+                variant="outline"
+                className="h-4 border-emerald-600 px-1 text-[10px] leading-none text-emerald-700 dark:border-emerald-400 dark:text-emerald-300"
+              >
+                updated
+              </Badge>
+            ) : null;
+
+            if (key === "references") {
+              const references = parseReferences(value);
+              return (
+                <div key={key} className="col-span-full min-w-0">
+                  <Collapsible defaultOpen={false} className="group/refs">
+                    <CollapsibleTrigger className="flex w-full items-center gap-1 text-left text-muted-foreground hover:text-foreground">
+                      <ChevronDownIcon className="size-3.5 shrink-0 transition-transform group-data-open/refs:rotate-180" />
+                      <dt className="flex items-center gap-1">
+                        <span>{label}</span>
+                        {updatedBadge}
+                        {references.length ? (
+                          <span className="text-[10px] font-normal">({references.length})</span>
+                        ) : null}
+                      </dt>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <dd className="wrap-break-word pt-1 pl-4.5 font-medium">
+                        {references.length ? (
+                          <ul className="divide-y">
+                            {references.map((ref, index) => (
+                              <li key={`${ref.name}-${index}`} className="py-1.5 first:pt-0 last:pb-0">
+                                <p className="mb-0.5 text-[10px] font-normal text-muted-foreground">No. {index + 1}</p>
+                                <div className="grid grid-cols-1 gap-x-2 gap-y-0.5 @min-[280px]:grid-cols-2 @min-[460px]:grid-cols-3 @min-[640px]:grid-cols-4">
+                                  {PROFILE_REFERENCE_FIELDS.map((refField) => {
+                                    const refValue = ref[refField.key];
+                                    if (!refValue) return null;
+                                    const urlRow = isUrlDetailField(refField.key);
+                                    return (
+                                      <div
+                                        key={refField.key}
+                                        className={urlRow ? "col-span-full flex min-w-0 items-baseline gap-2" : "min-w-0"}
+                                      >
+                                        <p className="shrink-0 text-[10px] font-normal text-muted-foreground">{refField.label}</p>
+                                        <CopyableValue value={refValue} singleLine={urlRow} />
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </dd>
+                    </CollapsibleContent>
+                  </Collapsible>
+                </div>
+              );
+            }
+
+            const urlRow = isUrlDetailField(key);
+            return (
+              <div
+                key={key}
+                className={urlRow ? "col-span-full flex min-w-0 items-baseline gap-2" : "min-w-0"}
+              >
+                <dt className="flex shrink-0 items-center gap-1 text-muted-foreground">
+                  <span>{label}</span>
+                  {updatedBadge}
+                </dt>
+                <dd className={urlRow ? "min-w-0 truncate" : "min-w-0 wrap-break-word"}>
+                  {value ? <CopyableValue value={value} singleLine={urlRow} /> : <span className="text-muted-foreground">—</span>}
+                </dd>
+              </div>
+            );
+          })}
+              </dl>
+            </CollapsibleContent>
+          </Collapsible>
+        </div>
+      ) : null}
       {jobs.length > 0 && (
         <ul className="space-y-1.5">
           {jobs.map((job) => {
             const isSelected = selectedId === job.applicationId;
             const isActing = actingId === job.applicationId;
             const jobUrl = job.originalLink || job.link;
+            const action = job.action;
+            const actionIcon =
+              action === "applied" ? (
+                <CheckIcon className="text-emerald-600" />
+              ) : action === "deleted" ? (
+                <XIcon className="text-destructive" />
+              ) : action === "banned" ? (
+                <BanIcon className="text-destructive" />
+              ) : null;
+            const actionLabel =
+              action === "applied" ? "Applied" : action === "deleted" ? "Deleted" : action === "banned" ? "Banned" : null;
+
+            const isDone = action != null;
 
             return (
-              <li key={job.applicationId} className="flex items-stretch gap-1">
+              <li
+                key={job.applicationId}
+                aria-disabled={isDone || undefined}
+                className={cn(
+                  "flex items-stretch overflow-hidden rounded-lg border",
+                  isSelected ? "border-primary bg-primary/5" : "border-border bg-card"
+                )}
+              >
                 <button
                   type="button"
+                  disabled={isDone}
                   onClick={() => setSelectedId(job.applicationId)}
                   className={cn(
-                    "min-w-0 flex-1 rounded-lg border p-2 text-left text-[11px] transition-colors",
-                    isSelected
-                      ? "border-primary bg-primary/5"
-                      : "border-border bg-card hover:bg-muted/50"
+                    "flex min-w-0 flex-1 p-0 text-left text-[10px] leading-tight transition-colors",
+                    isDone
+                      ? "cursor-default opacity-60"
+                      : isSelected
+                        ? "hover:bg-primary/5"
+                        : "hover:bg-muted/50"
                   )}
                 >
-                  <div className="font-semibold">
-                    {job.company || "Unknown company"} — {job.profileName}
-                  </div>
-                  <div className="wrap-break-word">
-                    {jobUrl ? (
-                      <a
-                        href={jobUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        className="text-primary underline underline-offset-2"
-                      >
-                        {job.title || jobUrl}
-                      </a>
-                    ) : (
-                      <span>{job.title || "No title"}</span>
-                    )}
-                    {" · "}
-                    <span className="font-medium text-muted-foreground">{job.pdfName}</span>
+                  <PdfHeadFrame pdfName={job.pdfName} />
+                  <div className="min-w-0 flex-1 space-y-px px-1.5 py-1">
+                    <div className="wrap-break-word">
+                      <span className="text-muted-foreground">company: </span>
+                      <span className="font-medium">{job.company || "Unknown company"}</span>
+                    </div>
+                    <div className="wrap-break-word">
+                      <span className="text-muted-foreground">title: </span>
+                      {jobUrl && !isDone ? (
+                        <a
+                          href={jobUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="text-primary underline underline-offset-2"
+                        >
+                          {job.title || jobUrl}
+                        </a>
+                      ) : (
+                        <span>{job.title || jobUrl || "No title"}</span>
+                      )}
+                    </div>
+                    <div className="wrap-break-word">
+                      <span className="text-muted-foreground">profile: </span>
+                      <span>{job.profileName}</span>
+                    </div>
                   </div>
                 </button>
+                {actionIcon ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    disabled
+                    title={actionLabel ?? undefined}
+                    aria-label={actionLabel ?? undefined}
+                    className={cn(
+                      "h-auto self-stretch rounded-none border-0 border-l disabled:opacity-100",
+                      isSelected ? "border-primary" : "border-border"
+                    )}
+                  >
+                    {isActing ? <Loader2Icon className="animate-spin" /> : actionIcon}
+                  </Button>
+                ) : (
                 <DropdownMenu>
                   <DropdownMenuTrigger
                     disabled={isActing || loading}
-                    render={<Button variant="outline" size="icon-sm" className="h-auto self-stretch" />}
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className={cn(
+                          "h-auto self-stretch rounded-none border-0 border-l",
+                          isSelected ? "border-primary hover:bg-primary/10" : "border-border hover:bg-muted/50"
+                        )}
+                      />
+                    }
                   >
                     {isActing ? <Loader2Icon className="animate-spin" /> : <MoreVerticalIcon />}
                   </DropdownMenuTrigger>
@@ -902,26 +1258,29 @@ export default function ApplyBatchSection() {
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
+                )}
               </li>
             );
           })}
         </ul>
       )}
-      <QaMessageBuilder
-        messages={messages}
-        sending={sending}
-        canStop={canStop}
-        questions={questions}
-        onQuestionsChange={setQuestions}
-        targetPath={targetPath}
-        onTargetPathChange={setTargetPath}
-        pathOptions={pathOptions}
-        refreshingPaths={refreshingPaths}
-        onRefreshPaths={() => void handleRefreshPaths()}
-        onSend={() => void handleSendQuestions()}
-        onStop={handleStopSend}
-        sendDisabled={!questions.trim() || jobs.length === 0 || !targetPath}
-      />
+      {hideQuestions ? null : (
+        <QaMessageBuilder
+          messages={messages}
+          sending={sending}
+          canStop={canStop}
+          questions={questions}
+          onQuestionsChange={setQuestions}
+          targetPath={targetPath}
+          onTargetPathChange={setTargetPath}
+          pathOptions={pathOptions}
+          refreshingPaths={refreshingPaths}
+          onRefreshPaths={() => void handleRefreshPaths()}
+          onSend={() => void handleSendQuestions()}
+          onStop={handleStopSend}
+          sendDisabled={!questions.trim() || jobs.length === 0 || !targetPath}
+        />
+      )}
       {status && <p className="wrap-break-word text-[11px] text-muted-foreground">{status}</p>}
       {error && <FieldError>{error}</FieldError>}
     </div>

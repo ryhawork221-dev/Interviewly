@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { isAdminRole } from "@/lib/userRole";
 
 export default function AdminAuthPage() {
   const router = useRouter();
@@ -39,8 +40,7 @@ export default function AdminAuthPage() {
         setLoading(false);
         return;
       }
-      const isAdmin = (session.user as { isAdmin?: boolean }).isAdmin;
-      if (!isAdmin) {
+      if (!isAdminRole(session.user.role)) {
         setError("You are not an admin.");
         setLoading(false);
         return;

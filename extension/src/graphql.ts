@@ -101,6 +101,7 @@ export interface ExtensionTemplate {
 export type ExtensionMe = {
   _id: string | null;
   email: string | null;
+  role: string | null;
 };
 
 /** Current user for the side panel (valid session only). */
@@ -112,6 +113,7 @@ export async function gqlMe(): Promise<ExtensionMe | null> {
           me {
             _id
             email
+            role
           }
         }
       `,
@@ -811,6 +813,7 @@ export async function gqlEarliestBotApplication(): Promise<BotNextApplication | 
 
 export interface BotProfileDetailResult {
   firstName?: string;
+  middleName?: string;
   lastName?: string;
   addressLine1?: string;
   city?: string;
@@ -821,6 +824,18 @@ export interface BotProfileDetailResult {
   email?: string;
   link?: string;
   linkedin?: string;
+  github?: string;
+  website?: string;
+  references?: {
+    name?: string;
+    title?: string;
+    company?: string;
+    email?: string;
+    phone?: string;
+    type?: string;
+    relationship?: string;
+    linkedin?: string;
+  }[];
 }
 
 export interface BotApplicationResumeResult {
@@ -853,6 +868,7 @@ export async function gqlProfileDetail(profileId: string): Promise<BotProfileDet
           _id
           detail {
             firstName
+            middleName
             lastName
             addressLine1
             city
@@ -862,6 +878,18 @@ export async function gqlProfileDetail(profileId: string): Promise<BotProfileDet
             phone
             email
             linkedin
+            github
+            website
+            references {
+              name
+              title
+              company
+              email
+              phone
+              type
+              relationship
+              linkedin
+            }
           }
         }
       }

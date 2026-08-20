@@ -1,9 +1,12 @@
 import { ObjectId, type Document } from "mongodb";
 import {
+  eachDayOfInterval,
   endOfDay,
+  format,
   parseISO,
   startOfDay,
   startOfMonth,
+  subDays,
   subMonths,
 } from "date-fns";
 import { collections } from "@/lib/db";
@@ -483,5 +486,92 @@ export const dashboardQueryResolvers = {
         showRoundOtherColumn: showRoundOtherCol,
       },
     };
+  }),
+
+  bidderStats: requireAuth(async (_p: unknown, args: { from?: string; to?: string }, ctx: GraphQLContext) => {
+    const user = await ctx.loadUser();
+    if (!user?._id) throw notFound("User not found");
+    const profileIds = userProfileIds(user as UserAccessFields);
+    const now = new Date();
+    const rangeStart = args.from ? startOfDay(parseISO(args.from)) : startOfDay(subDays(now, 13));
+    const rangeEnd = args.to ? endOfDay(parseISO(args.to)) : now;
+
+    const match: Document = {
+      bidder: user._id,
+      status: "applied",
+      bot: { $ne: true },
+      updatedAt: { $gte: rangeStart, $lte: rangeEnd },
+    };
+    if (!ctx.isAdmin) {
+      match.associatedProfile = profileIds.length ? { $in: profileIds } : { $in: [] };
+    }
+
+    const profileDocs = profileIds.length
+      ? await ctx.db
+          .collection(collections.profiles)
+          .find({ _id: { $in: profileIds } })
+          .project({ "profile.info.name": 1, "detail.firstName": 1, "detail.lastName": 1, "detail.color": 1 })
+          .toArray()
+      : [];
+
+    const profiles = profileDocs.map((doc) => {
+      const infoName = String((doc as { profile?: { info?: { name?: string } } }).profile?.info?.name ?? "").trim();
+      const detail = (doc as { detail?: { firstName?: string; lastName?: string; color?: string } }).detail;
+      const detailName = [detail?.firstName, detail?.lastName].filter(Boolean).join(" ").trim();
+      return {
+        profileId: String(doc._id),
+        name: infoName || detailName || String(doc._id),
+        color: typeof detail?.color === "string" ? detail.color : null,
+      };
+    });
+
+    const grouped = await ctx.db
+      .collection(collections.applications)
+      .aggregate<{ _id: { day: string; profileId: ObjectId }; count: number }>([
+        { $match: match },
+        {
+          $group: {
+            _id: {
+              day: { $dateToString: { format: "%Y-%m-%d", date: "$updatedAt" } },
+              profileId: "$associatedProfile",
+            },
+            count: { $sum: 1 },
+          },
+        },
+      ])
+      .toArray();
+
+    const byDay = new Map<string, Map<string, number>>();
+    let total = 0;
+    for (const row of grouped) {
+      const day = String(row._id?.day ?? "");
+      const profileId = String(row._id?.profileId ?? "");
+      const count = Number(row.count ?? 0);
+      if (!day || !profileId) continue;
+      total += count;
+      let dayMap = byDay.get(day);
+      if (!dayMap) {
+        dayMap = new Map();
+        byDay.set(day, dayMap);
+      }
+      dayMap.set(profileId, (dayMap.get(profileId) ?? 0) + count);
+    }
+
+    const days =
+      rangeStart.getTime() <= rangeEnd.getTime()
+        ? eachDayOfInterval({ start: rangeStart, end: rangeEnd })
+        : [];
+    const points = days.map((day) => {
+      const date = format(day, "yyyy-MM-dd");
+      const dayMap = byDay.get(date);
+      const profileCounts = profiles.map((p) => ({
+        profileId: p.profileId,
+        count: dayMap?.get(p.profileId) ?? 0,
+      }));
+      const dayTotal = profileCounts.reduce((sum, p) => sum + p.count, 0);
+      return { date, total: dayTotal, profiles: profileCounts };
+    });
+
+    return { total, profiles, points };
   }),
 };

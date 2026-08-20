@@ -51,6 +51,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { loadDashboardStats, loadIntervieweeOptions } from "@/lib/graphql/api";
 import { formatDate } from "@/lib/format";
+import { isAdminRole } from "@/lib/userRole";
 import {
   type ColumnDef,
   getCoreRowModel,
@@ -185,9 +186,7 @@ function pieSlicesFromProfile(row: ProfileBreakdown) {
 
 export default function DashboardPage() {
   const { data: session, status: sessionStatus } = useSession();
-  const isAdmin =
-    sessionStatus === "authenticated" &&
-    Boolean((session?.user as { isAdmin?: boolean } | undefined)?.isAdmin);
+  const isAdmin = sessionStatus === "authenticated" && isAdminRole(session?.user?.role);
 
   const [stats, setStats] = useState<Stats | null>(null);
   const [dateRange, setDateRange] = useState<DateRange | undefined>(defaultDateRange);

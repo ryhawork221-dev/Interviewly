@@ -3,7 +3,6 @@ import type { Document } from "mongodb";
 import { ObjectId } from "mongodb";
 
 export type UserAccessFields = {
-  isAdmin?: boolean;
   accessibleProfiles?: ObjectId[];
   accessibleTemplates?: ObjectId[];
   accessibleInterviewees?: ObjectId[];

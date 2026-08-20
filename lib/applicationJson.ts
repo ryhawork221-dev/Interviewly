@@ -131,6 +131,7 @@ export function serializeApplication(doc: WithId<Document>) {
     updatedAt: toIso(doc.updatedAt),
     status: typeof doc.status === "string" ? doc.status : "applying",
     bot: doc.bot === true,
+    bidder: doc.bidder ? oidToString(doc.bidder) : null,
     templateId: doc.templateId ? oidToString(doc.templateId) : null,
     schedulingInterviewId,
     questions,

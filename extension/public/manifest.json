@@ -6,6 +6,7 @@
   "permissions": [
     "storage",
     "cookies",
+    "downloads",
     "tabs",
     "scripting",
     "activeTab",

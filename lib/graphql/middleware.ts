@@ -26,7 +26,7 @@ export function requireAuth<TArgs, TResult>(
   };
 }
 
-/** Rejects non-admins (replaces the per-route isAdmin check). */
+/** Rejects non-admins (`role !== "admin"`). */
 export function requireAdmin<TArgs, TResult>(
   resolver: Resolver<TArgs, TResult>
 ): Resolver<TArgs, TResult> {
