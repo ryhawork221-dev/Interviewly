@@ -5,6 +5,7 @@ import {
   extractEmailAddress,
   listAccessibleMailboxProfiles,
   setInboxMessagesRead,
+  type ProcessedGmailMessage,
 } from "@/lib/google/gmail";
 import type { UserAccessFields } from "@/lib/userAccess";
 
@@ -55,16 +56,16 @@ export async function POST(request: Request): Promise<Response> {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
     const rows = await db
-      .collection(collections.gmailProcessedMessages)
+      .collection<ProcessedGmailMessage>(collections.gmailProcessedMessages)
       .find({ _id: { $in: allowedIds } })
       .project({ _id: 1, to: 1 })
       .toArray();
     allowedIds = rows
       .filter((row) => {
-        const to = extractEmailAddress(String((row as { to?: unknown }).to ?? ""));
+        const to = extractEmailAddress(String(row.to ?? ""));
         return Boolean(to && allowedTos.has(to));
       })
-      .map((row) => String(row._id));
+      .map((row) => row._id);
     if (allowedIds.length === 0) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
