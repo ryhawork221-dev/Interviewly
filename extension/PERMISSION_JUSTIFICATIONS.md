@@ -1,6 +1,12 @@
-# Chrome Web Store permission justifications
+# Chrome Web Store listing copy
 
 Paste each block into the matching Chrome Web Store field (max 1000 characters).
+
+## Single purpose
+
+Interviewly helps signed-in users prepare and submit job applications from Chrome. From the side panel, a user can save a job listing, fill an employer application form with their Interviewly profile and resume, download a tailored resume PDF, and optionally draft application-question answers in their ChatGPT session. Every feature is part of that one job-application workflow. The extension does not provide unrelated tools such as ad blocking, shopping, or general browsing.
+
+# Permission justifications
 
 ## storage
 
