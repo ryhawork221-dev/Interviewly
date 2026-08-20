@@ -114,6 +114,11 @@ function AuthForm() {
               Back to home
             </Button>
           </p>
+          <p className="text-center text-xs text-muted-foreground">
+            <Link href="/privacy-policy" className="underline-offset-4 hover:underline">
+              Privacy Policy
+            </Link>
+          </p>
         </CardContent>
       </Card>
     </div>

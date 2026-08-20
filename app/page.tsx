@@ -42,6 +42,11 @@ export default async function HomePage() {
           </>
         )}
       </div>
+      <p className="text-sm text-muted-foreground">
+        <Link href="/privacy-policy" className="underline-offset-4 hover:underline">
+          Privacy Policy
+        </Link>
+      </p>
     </div>
   );
 }
