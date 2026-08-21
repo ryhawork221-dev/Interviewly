@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/google/adminSession";
 import {
-  ensureRefreshTokenObtainedAt,
   getRefreshTokenExpiryInfo,
   getWatchStatus,
   listStoredAccounts,
@@ -17,39 +16,33 @@ export async function GET(): Promise<Response> {
   }
 
   const rawAccounts = await listStoredAccounts();
-  const accounts = await Promise.all(
-    rawAccounts.map(async (raw) => {
-      const account = await ensureRefreshTokenObtainedAt(raw);
-      const watch = getWatchStatus(account);
-      return {
-        email: account.email,
-        updatedAt: account.updatedAt ?? null,
-        refreshToken: getRefreshTokenExpiryInfo(account),
-        watch: {
-          historyId: watch.historyId,
-          watchExpiration: watch.watchExpiration,
-          watchExpirationIso: watch.watchExpiration
-            ? new Date(watch.watchExpiration).toISOString()
-            : null,
-          classifyFilters: watch.classifyFilters,
-        },
-      };
-    })
-  );
+  const accounts = rawAccounts.map((account) => {
+    const watch = getWatchStatus(account);
+    return {
+      email: account.email,
+      updatedAt: account.updatedAt ?? null,
+      refreshToken: getRefreshTokenExpiryInfo(account),
+      watch: {
+        historyId: watch.historyId,
+        watchExpiryDate: watch.watchExpiryDate
+          ? watch.watchExpiryDate.toISOString()
+          : null,
+        classifyFilters: watch.classifyFilters,
+      },
+    };
+  });
 
   const primary = accounts[0] ?? null;
 
   return NextResponse.json({
     connected: accounts.length > 0,
     accounts,
-    // Legacy single-account fields (first mailbox) for older clients.
     email: primary?.email ?? null,
     updatedAt: primary?.updatedAt ?? null,
     refreshToken: primary?.refreshToken ?? null,
     watch: primary?.watch ?? {
       historyId: null,
-      watchExpiration: null,
-      watchExpirationIso: null,
+      watchExpiryDate: null,
       classifyFilters: getWatchStatus(null).classifyFilters,
     },
     scopeHint:

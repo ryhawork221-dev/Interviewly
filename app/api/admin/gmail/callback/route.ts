@@ -51,7 +51,7 @@ function popupResult(
 }
 
 export async function GET(request: Request): Promise<Response> {
-  const { isAdmin, email } = await getAdminSession();
+  const { isAdmin } = await getAdminSession();
   if (!isAdmin) {
     return NextResponse.redirect(new URL("/admin/auth", request.url));
   }
@@ -81,7 +81,7 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   try {
-    const account = await exchangeCodeAndStore(code, email);
+    const account = await exchangeCodeAndStore(code);
     return finish({ connected: "1", email: account.email });
   } catch (e) {
     const message = e instanceof Error ? e.message : "Failed to connect Google account";

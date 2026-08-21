@@ -100,8 +100,7 @@ interface RefreshTokenInfo {
 
 interface WatchInfo {
   historyId: string | null;
-  watchExpiration: number | null;
-  watchExpirationIso: string | null;
+  watchExpiryDate: string | null;
   classifyFilters: ClassifyFilters;
 }
 
@@ -723,7 +722,7 @@ export default function AdminGmailPage() {
     return () => window.clearInterval(id);
   }, []);
 
-  const watchExpires = watch?.watchExpirationIso ? new Date(watch.watchExpirationIso) : null;
+  const watchExpires = watch?.watchExpiryDate ? new Date(watch.watchExpiryDate) : null;
   const watchRemainingMs = watchExpires ? watchExpires.getTime() - now.getTime() : null;
   const watchActive = watchRemainingMs != null && watchRemainingMs > 0;
 
@@ -858,25 +857,6 @@ export default function AdminGmailPage() {
         classifyFilters: normalizeClassifyFilters(a.watch?.classifyFilters),
       },
     }));
-    // Legacy single-account response fallback.
-    if (nextAccounts.length === 0 && data.email) {
-      nextAccounts.push({
-        email: data.email,
-        updatedAt: null,
-        refreshToken: data.refreshToken ?? null,
-        watch: data.watch
-          ? {
-              ...data.watch,
-              classifyFilters: normalizeClassifyFilters(data.watch.classifyFilters),
-            }
-          : {
-              historyId: null,
-              watchExpiration: null,
-              watchExpirationIso: null,
-              classifyFilters: emptyClassifyFilters(),
-            },
-      });
-    }
     setAccounts(nextAccounts);
     setSelectedEmail((prev) => {
       if (prev && nextAccounts.some((a) => a.email === prev)) return prev;
@@ -1243,8 +1223,8 @@ export default function AdminGmailPage() {
                   <ul>
                     {accounts.map((account) => {
                       const active = account.email === email;
-                      const acctWatchMs = account.watch.watchExpirationIso
-                        ? new Date(account.watch.watchExpirationIso).getTime() -
+                      const acctWatchMs = account.watch.watchExpiryDate
+                        ? new Date(account.watch.watchExpiryDate).getTime() -
                           now.getTime()
                         : null;
                       const acctWatchOn = acctWatchMs != null && acctWatchMs > 0;
@@ -1320,7 +1300,7 @@ export default function AdminGmailPage() {
                                 >
                                   {acctTokenMs != null
                                     ? formatRemaining(acctTokenMs)
-                                    : "unknown"}
+                                    : "-"}
                                 </span>
                                 <span className="text-muted-foreground">Watch</span>
                                 <span

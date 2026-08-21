@@ -30,13 +30,9 @@ type OAuth2Client = InstanceType<typeof google.auth.OAuth2>;
 type Credentials = Parameters<OAuth2Client["setCredentials"]>[0];
 type GmailClient = ReturnType<typeof google.gmail>;
 
-/** Legacy singleton id from single-mailbox builds. Migrated to email-keyed docs. */
-const LEGACY_MONITOR_ID = "gmailMonitor";
-
-/** Parent label used by older builds (nested as AI/Leaf). Kept for legacy reads. */
 export const AI_LABEL_PARENT = "AI";
 
-/** Modify scope required to apply labels (reconnect after upgrading from readonly). */
+/** Modify scope required to apply labels (reconnect after changing scopes). */
 const SCOPES = ["https://www.googleapis.com/auth/gmail.modify"];
 
 export interface StoredGoogleAccount {
@@ -44,54 +40,23 @@ export interface StoredGoogleAccount {
   email: string;
   refreshToken: string;
   /** When the current refresh token was issued (connect or Google rotation). */
-  refreshTokenObtainedAt?: Date;
+  refreshTokenObtainedDate?: Date;
+  /** Refresh-token expiry from Google `refresh_token_expires_in`. Absent = no timer. */
+  refreshTokenExpiryDate?: Date;
   accessToken?: string;
-  expiryDate?: number;
+  /** Access-token expiry from Google `expires_in`. */
+  accessTokenExpiryDate?: Date;
   scope?: string;
-  connectedByEmail?: string;
   updatedAt: Date;
   /** Last processed Gmail history id for push sync. */
   historyId?: string;
-  /** users.watch expiration as epoch ms. */
-  watchExpiration?: number;
-  /**
-   * Classify gate set when starting watch. Empty = send all new mail to OpenAI.
-   * Legacy single-object / string[] shapes are normalized on read.
-   */
+  /** Gmail `users.watch` expiry from Google `expiration`. */
+  watchExpiryDate?: Date;
   classifyFilters?: ClassifyFilters | Record<string, unknown> | string[];
 }
 
 export function accountIdFromEmail(email: string): string {
   return email.trim().toLowerCase();
-}
-
-/** One-shot: rewrite legacy `_id: gmailMonitor` to email-keyed id. */
-async function migrateLegacyMonitorAccount(): Promise<void> {
-  const db = await getDb();
-  const coll = db.collection<StoredGoogleAccount>(collections.googleAccounts);
-  const legacy = await coll.findOne({ _id: LEGACY_MONITOR_ID });
-  if (!legacy?.email?.trim()) return;
-
-  const id = accountIdFromEmail(legacy.email);
-  if (id === LEGACY_MONITOR_ID) return;
-
-  const existing = await coll.findOne({ _id: id });
-  if (!existing) {
-    const { _id: _legacyId, ...rest } = legacy;
-    await coll.insertOne({ ...rest, _id: id, email: id });
-    // Attribute pre-multi-account inbox rows to this mailbox.
-    await db.collection(collections.gmailProcessedMessages).updateMany(
-      {
-        $or: [
-          { monitorEmail: { $exists: false } },
-          { monitorEmail: null },
-          { monitorEmail: "" },
-        ],
-      },
-      { $set: { monitorEmail: id } }
-    );
-  }
-  await coll.deleteOne({ _id: LEGACY_MONITOR_ID });
 }
 
 export interface GmailMessageDetail {
@@ -118,7 +83,7 @@ export interface GmailClassifyPayload {
 
 export interface GmailWatchStatus {
   historyId: string | null;
-  watchExpiration: number | null;
+  watchExpiryDate: Date | null;
   classifyFilters: ClassifyFilters;
 }
 
@@ -128,21 +93,36 @@ function requireEnv(name: string): string {
   return value;
 }
 
-/**
- * Google Testing-mode refresh tokens expire ~7 days after issuance. Published
- * apps may not expire; override via GOOGLE_REFRESH_TOKEN_TTL_DAYS (0 = no expiry).
- */
-export function getRefreshTokenTtlDays(): number {
-  const raw = process.env.GOOGLE_REFRESH_TOKEN_TTL_DAYS;
-  if (raw === "0") return 0;
-  const n = Number(raw ?? 7);
-  return Number.isFinite(n) && n > 0 ? n : 7;
+function coerceDate(value: unknown): Date | undefined {
+  if (value instanceof Date && Number.isFinite(value.getTime())) return value;
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    const ms = value < 1e12 ? value * 1000 : value;
+    const d = new Date(ms);
+    return Number.isFinite(d.getTime()) ? d : undefined;
+  }
+  if (typeof value === "string" && value.trim()) {
+    const n = Number(value);
+    if (Number.isFinite(n) && n > 0) {
+      const ms = n < 1e12 ? n * 1000 : n;
+      const d = new Date(ms);
+      if (Number.isFinite(d.getTime())) return d;
+    }
+    const d = new Date(value);
+    return Number.isFinite(d.getTime()) ? d : undefined;
+  }
+  return undefined;
 }
 
-export function computeRefreshTokenExpiresAt(obtainedAt: Date): Date | null {
-  const ttlDays = getRefreshTokenTtlDays();
-  if (ttlDays === 0) return null;
-  return new Date(obtainedAt.getTime() + ttlDays * 24 * 60 * 60 * 1000);
+/** Extra fields Google may return on the token endpoint (not in Credentials). */
+type GoogleTokenResponse = Credentials & {
+  refresh_token_expires_in?: number;
+};
+
+/** Date from Google `refresh_token_expires_in`, or null if Google sent no timer. */
+export function refreshTokenExpiryDateFromGoogle(tokens: Credentials): Date | null {
+  const seconds = Number((tokens as GoogleTokenResponse).refresh_token_expires_in);
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  return new Date(Date.now() + seconds * 1000);
 }
 
 export function getRefreshTokenExpiryInfo(account: StoredGoogleAccount): {
@@ -150,19 +130,18 @@ export function getRefreshTokenExpiryInfo(account: StoredGoogleAccount): {
   expiresAt: string | null;
   ttlDays: number;
 } {
-  const obtained = account.refreshTokenObtainedAt;
+  const obtained = account.refreshTokenObtainedDate;
   const obtainedAt = obtained ? new Date(obtained).toISOString() : null;
-  const expires = obtained ? computeRefreshTokenExpiresAt(new Date(obtained)) : null;
+  const expires = coerceDate(account.refreshTokenExpiryDate) ?? null;
   return {
     obtainedAt,
-    expiresAt: expires?.toISOString() ?? null,
-    ttlDays: getRefreshTokenTtlDays(),
+    expiresAt: expires ? expires.toISOString() : null,
+    ttlDays: expires ? Math.max(0, (expires.getTime() - Date.now()) / (24 * 60 * 60 * 1000)) : 0,
   };
 }
 
-/** OAuth redirect URI — explicit env, otherwise derived from NEXTAUTH_URL. */
+/** OAuth redirect URI derived from NEXTAUTH_URL. */
 export function getRedirectUri(): string {
-  if (process.env.GOOGLE_OAUTH_REDIRECT_URI) return process.env.GOOGLE_OAUTH_REDIRECT_URI;
   const base = (process.env.NEXTAUTH_URL ?? "http://localhost:3000").replace(/\/$/, "");
   return `${base}/api/admin/gmail/callback`;
 }
@@ -189,11 +168,8 @@ export function buildAuthUrl(state: string): string {
 
 /** Exchange the OAuth code for tokens and upsert by mailbox email. */
 export async function exchangeCodeAndStore(
-  code: string,
-  connectedByEmail: string
+  code: string
 ): Promise<StoredGoogleAccount> {
-  await migrateLegacyMonitorAccount();
-
   const client = createOAuthClient();
   const { tokens } = await client.getToken(code);
   client.setCredentials(tokens);
@@ -217,57 +193,62 @@ export async function exchangeCodeAndStore(
     );
   }
 
-  const refreshTokenObtainedAt = tokens.refresh_token
+  const issuedNewRefreshToken = Boolean(tokens.refresh_token);
+  const refreshTokenObtainedDate = issuedNewRefreshToken
     ? new Date()
-    : existing?.refreshTokenObtainedAt ?? new Date();
+    : existing?.refreshTokenObtainedDate ?? new Date();
+  const googleRefreshExpiryDate = refreshTokenExpiryDateFromGoogle(tokens);
+  const refreshTokenExpiryDate = issuedNewRefreshToken
+    ? googleRefreshExpiryDate
+    : existing?.refreshTokenExpiryDate ?? googleRefreshExpiryDate;
+  const accessTokenExpiryDate = coerceDate(tokens.expiry_date);
 
   const doc: StoredGoogleAccount = {
     _id: email,
     email,
     refreshToken,
-    refreshTokenObtainedAt,
+    refreshTokenObtainedDate,
     accessToken: tokens.access_token ?? undefined,
-    expiryDate: tokens.expiry_date ?? undefined,
+    accessTokenExpiryDate,
     scope: tokens.scope ?? undefined,
-    connectedByEmail,
     updatedAt: new Date(),
     // Preserve watch/history across reconnect for the same mailbox only.
     historyId: existing?.historyId,
-    watchExpiration: existing?.watchExpiration,
+    watchExpiryDate: existing?.watchExpiryDate,
     classifyFilters: existing?.classifyFilters,
+    ...(refreshTokenExpiryDate ? { refreshTokenExpiryDate } : {}),
   };
-  await coll.updateOne({ _id: email }, { $set: doc }, { upsert: true });
-  return doc;
+  const update: {
+    $set: StoredGoogleAccount;
+    $unset?: { refreshTokenExpiryDate: "" };
+  } = { $set: doc };
+  if (issuedNewRefreshToken && !refreshTokenExpiryDate) {
+    update.$unset = { refreshTokenExpiryDate: "" };
+  }
+  await coll.updateOne({ _id: email }, update, { upsert: true });
+  return { ...existing, ...doc, refreshTokenExpiryDate: refreshTokenExpiryDate ?? undefined };
 }
 
 /** All connected Gmail monitor accounts (email-keyed). */
 export async function listStoredAccounts(): Promise<StoredGoogleAccount[]> {
-  await migrateLegacyMonitorAccount();
   const db = await getDb();
   return db
     .collection<StoredGoogleAccount>(collections.googleAccounts)
-    .find({ _id: { $ne: LEGACY_MONITOR_ID } })
+    .find()
     .sort({ email: 1 })
     .toArray();
 }
 
-/**
- * Load one account by email. With no email, returns the first connected account
- * (legacy single-mailbox callers).
- */
+/** Load one account by email. With no email, returns the first connected account. */
 export async function loadStoredAccount(
   email?: string | null
 ): Promise<StoredGoogleAccount | null> {
-  await migrateLegacyMonitorAccount();
   const db = await getDb();
   const coll = db.collection<StoredGoogleAccount>(collections.googleAccounts);
   if (email?.trim()) {
     return coll.findOne({ _id: accountIdFromEmail(email) });
   }
-  return coll.findOne(
-    { _id: { $ne: LEGACY_MONITOR_ID } },
-    { sort: { email: 1 } }
-  );
+  return coll.findOne({}, { sort: { email: 1 } });
 }
 
 export async function disconnectAccount(email: string): Promise<void> {
@@ -282,10 +263,10 @@ async function persistMonitorFields(
   update: Partial<
     Pick<
       StoredGoogleAccount,
-      "historyId" | "watchExpiration" | "classifyFilters" | "updatedAt"
+      "historyId" | "watchExpiryDate" | "classifyFilters" | "updatedAt"
     >
   >,
-  unset: Array<"watchExpiration" | "classifyFilters"> = []
+  unset: Array<"watchExpiryDate" | "classifyFilters"> = []
 ): Promise<void> {
   const id = accountIdFromEmail(accountEmail);
   const db = await getDb();
@@ -311,29 +292,31 @@ async function persistRefreshedTokens(
   const db = await getDb();
   const update: Partial<StoredGoogleAccount> = {};
   if (tokens.access_token) update.accessToken = tokens.access_token;
-  if (tokens.expiry_date) update.expiryDate = tokens.expiry_date;
+  const accessTokenExpiryDate = coerceDate(tokens.expiry_date);
+  if (accessTokenExpiryDate) update.accessTokenExpiryDate = accessTokenExpiryDate;
+  const googleRefreshExpiryDate = refreshTokenExpiryDateFromGoogle(tokens);
+  let unsetRefreshExpiry = false;
   if (tokens.refresh_token) {
     update.refreshToken = tokens.refresh_token;
-    update.refreshTokenObtainedAt = new Date();
+    update.refreshTokenObtainedDate = new Date();
+    if (googleRefreshExpiryDate) {
+      update.refreshTokenExpiryDate = googleRefreshExpiryDate;
+    } else {
+      unsetRefreshExpiry = true;
+    }
+  } else if (googleRefreshExpiryDate) {
+    update.refreshTokenExpiryDate = googleRefreshExpiryDate;
   }
-  if (Object.keys(update).length === 0) return;
-  await db
-    .collection<StoredGoogleAccount>(collections.googleAccounts)
-    .updateOne({ _id: id }, { $set: update });
-}
-
-/** Backfill obtained-at for accounts connected before this field existed. */
-export async function ensureRefreshTokenObtainedAt(
-  account: StoredGoogleAccount
-): Promise<StoredGoogleAccount> {
-  if (account.refreshTokenObtainedAt) return account;
-  const obtainedAt = account.updatedAt ?? new Date();
-  const id = accountIdFromEmail(account.email || account._id);
-  const db = await getDb();
-  await db
-    .collection<StoredGoogleAccount>(collections.googleAccounts)
-    .updateOne({ _id: id }, { $set: { refreshTokenObtainedAt: obtainedAt } });
-  return { ...account, refreshTokenObtainedAt: obtainedAt };
+  if (Object.keys(update).length === 0 && !unsetRefreshExpiry) return;
+  const op: {
+    $set?: Partial<StoredGoogleAccount>;
+    $unset?: Record<string, "">;
+  } = {};
+  if (Object.keys(update).length > 0) op.$set = update;
+  if (unsetRefreshExpiry) {
+    op.$unset = { refreshTokenExpiryDate: "" };
+  }
+  await db.collection<StoredGoogleAccount>(collections.googleAccounts).updateOne({ _id: id }, op);
 }
 
 /** Authorized client for a mailbox; auto-refreshes and persists tokens. */
@@ -348,7 +331,7 @@ export async function getAuthorizedClient(
   client.setCredentials({
     refresh_token: account.refreshToken,
     access_token: account.accessToken,
-    expiry_date: account.expiryDate,
+    expiry_date: account.accessTokenExpiryDate?.getTime(),
   });
   client.on("tokens", (tokens) => {
     void persistRefreshedTokens(email, tokens);
@@ -515,7 +498,7 @@ export async function listRecentMessages(
 export function getWatchStatus(account: StoredGoogleAccount | null): GmailWatchStatus {
   return {
     historyId: account?.historyId ?? null,
-    watchExpiration: account?.watchExpiration ?? null,
+    watchExpiryDate: account?.watchExpiryDate ?? null,
     classifyFilters: normalizeClassifyFilters(account?.classifyFilters),
   };
 }
@@ -530,7 +513,7 @@ export async function startOrRenewWatch(options?: {
   classifyFilters?: ClassifyFilters | unknown;
 }): Promise<{
   historyId: string;
-  expiration: number;
+  watchExpiryDate: Date | null;
   classifyFilters: ClassifyFilters;
   email: string;
 }> {
@@ -552,7 +535,7 @@ export async function startOrRenewWatch(options?: {
   });
 
   const historyId = res.data.historyId != null ? String(res.data.historyId) : "";
-  const expiration = res.data.expiration ? Number(res.data.expiration) : 0;
+  const watchExpiryDate = coerceDate(res.data.expiration) ?? null;
   if (!historyId) throw new Error("users.watch did not return historyId");
 
   // Keep an older start cursor if we already have one; only seed when missing.
@@ -564,11 +547,11 @@ export async function startOrRenewWatch(options?: {
 
   await persistMonitorFields(email, {
     historyId: nextHistoryId,
-    watchExpiration: expiration || undefined,
+    ...(watchExpiryDate ? { watchExpiryDate } : {}),
     classifyFilters,
   });
 
-  return { historyId: nextHistoryId, expiration, classifyFilters, email };
+  return { historyId: nextHistoryId, watchExpiryDate, classifyFilters, email };
 }
 
 /** Persist classify filters without renewing Gmail watch. */
@@ -584,15 +567,15 @@ export async function saveClassifyFilters(
   return classifyFilters;
 }
 
-/** Renew watch when within `withinMs` of expiry (default 2 days). No-op if watch is stopped. */
+/** Renew watch when within `withinMs` of expiry (default 1 day). No-op if watch is stopped. */
 export async function renewWatchIfExpiringSoon(
   accountEmail: string,
-  withinMs = 2 * 24 * 60 * 60 * 1000
+  withinMs = 1 * 24 * 60 * 60 * 1000
 ): Promise<boolean> {
   const account = await loadStoredAccount(accountEmail);
-  // Missing watchExpiration means watch was never started or was stopped.
-  if (!account?.watchExpiration) return false;
-  if (account.watchExpiration - Date.now() > withinMs) return false;
+  // Missing watchExpiryDate means watch was never started or was stopped.
+  if (!account?.watchExpiryDate) return false;
+  if (account.watchExpiryDate.getTime() - Date.now() > withinMs) return false;
 
   await startOrRenewWatch({ accountEmail });
   return true;
@@ -608,7 +591,7 @@ export async function stopWatch(accountEmail?: string | null): Promise<void> {
   if (!gmail) throw new Error("Gmail not connected");
 
   await gmail.users.stop({ userId: "me" });
-  await persistMonitorFields(email, {}, ["watchExpiration"]);
+  await persistMonitorFields(email, {}, ["watchExpiryDate"]);
 }
 
 /** Extract all bare email addresses from a From/To header (supports lists). */
@@ -922,7 +905,7 @@ export async function getMessageForClassify(
   };
 }
 
-/** True when the message already has a legacy AI/* user label. */
+/** True when the message already has an AI/* user label. */
 export async function messageHasAiLabel(
   messageId: string,
   accountEmail?: string | null
@@ -1012,7 +995,7 @@ export interface ProcessedGmailMessage {
   _id: string;
   /** Connected mailbox that received / labeled this message. */
   monitorEmail?: string;
-  /** Gmail thread id; falls back to message id for legacy rows. */
+  /** Gmail thread id; falls back to message id when missing. */
   threadId?: string;
   labelName: string;
   processedAt: Date;
@@ -1203,7 +1186,7 @@ function mapInboxRow(row: ProcessedGmailMessage): InboxEmailItem {
 }
 
 const INBOX_VISIBLE = {
-  // Internal / legacy markers are not shown.
+  // Internal markers are not shown.
   labelName: { $nin: ["AI/(filtered)", "AI/(existing)", "(existing)", ""] },
 };
 

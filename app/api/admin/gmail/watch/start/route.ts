@@ -48,9 +48,8 @@ export async function POST(request: Request): Promise<Response> {
       ok: true,
       email: watch.email,
       historyId: watch.historyId,
-      expiration: watch.expiration,
-      expirationIso: watch.expiration
-        ? new Date(watch.expiration).toISOString()
+      watchExpiryDate: watch.watchExpiryDate
+        ? watch.watchExpiryDate.toISOString()
         : null,
       classifyFilters: watch.classifyFilters,
     });

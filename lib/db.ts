@@ -41,7 +41,7 @@ export const collections = {
   interviews: "interviews",
   /** Singleton-style docs; banned list uses `_id: "global"`. */
   bannedCompaniesGlobal: "banned_companies_global",
-  /** Connected Google accounts for Gmail monitoring; singleton uses `_id: "gmailMonitor"`. */
+  /** Connected Google accounts for Gmail monitoring (keyed by mailbox email). */
   googleAccounts: "google_accounts",
   /** Message ids already classified/labeled by the Gmail AI webhook. */
   gmailProcessedMessages: "gmail_processed_messages",
