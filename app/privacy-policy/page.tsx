@@ -12,6 +12,7 @@ export const metadata: Metadata = {
   title: "Privacy Policy | Interviewly",
   description:
     "How the Interviewly Chrome extension and web app collect, use, store, and share user data.",
+  alternates: { canonical: "/privacy-policy" },
   robots: { index: true, follow: true },
 };
 
