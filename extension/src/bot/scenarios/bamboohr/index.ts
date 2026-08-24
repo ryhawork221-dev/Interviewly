@@ -4,16 +4,17 @@ import { detectScene } from "./scenes";
 import { BAMBOOHR_SCENES } from "./scenes/constants";
 import { bamboohrDescriptionScene } from "./scenes/descriptionScene";
 import { bamboohrFormScene } from "./scenes/formScene";
+import { matchesBamboohrUrl } from "./bamboohrUrls";
 
 /**
  * BambooHR careers site scenario
- * (https://[org].bamboohr.com/careers/[job id]).
+ * (https://[org].bamboohr.com/careers/[job id], plus /careers listing).
  */
 export class BamboohrScenario extends BotScenario {
   readonly id = "bamboohr";
 
   matches(url: string): boolean {
-    return /^https:\/\/[^/]+\.bamboohr\.com\/careers\/[^/?#]+/i.test(url);
+    return matchesBamboohrUrl(url);
   }
 
   detectScene(): Scene {

@@ -31,7 +31,9 @@ import {
 } from "../graphql";
 import { parseBatchAnswers, fileFieldIdsFromQuestionsPayload } from "../bot/answers";
 import { resolveBotJobOpenUrl } from "../bot/jobOpenUrl";
+import { isBamboohrCareersListUrl } from "../bot/scenarios/bamboohr/bamboohrUrls";
 import { isLeverExternalSuccessUrl } from "../bot/scenarios/lever/leverUrls";
+import { isWorkdayMaintenanceUrl } from "../bot/scenarios/workday/workdayUrls";
 import { detectScenarioId } from "../bot/scenarioId";
 import type { BotResumeBlob, BotStartConfig } from "../bot/types";
 import { coverLetterTextToBlob } from "../coverLetterPdf";
@@ -828,6 +830,9 @@ export default function BotApplySection() {
   // Re-inject bot.js after navigations/reloads; content script resumes via sessionStorage.
   // Also detect Lever company-site thank-you redirects (?LeverAppId=) — sessionStorage
   // does not survive the cross-origin navigation, so the content runner cannot resume.
+  // Workday planned-maintenance redirects to community.workday.com/maintenance-page —
+  // same cross-origin loss; treat as job closed.
+  // BambooHR closed jobs redirect to the org /careers listing (Current Openings).
   // UltiPro hops recruiting[2].ultipro.com ↔ signin[-us].ultipro.com — re-seed botStart there.
   useEffect(() => {
     const onUpdated = (tabId: number, changeInfo: chrome.tabs.TabChangeInfo) => {
@@ -847,6 +852,28 @@ export default function BotApplySection() {
         }
         return;
       }
+      if (maybeUrl && isWorkdayMaintenanceUrl(maybeUrl)) {
+        const log = currentLogRef.current;
+        if (log?.status === "running") {
+          void handleBotDoneRef.current({
+            action: "botDone",
+            applicationId: log.applicationId,
+            reason: "closed",
+          });
+        }
+        return;
+      }
+      if (maybeUrl && isBamboohrCareersListUrl(maybeUrl)) {
+        const log = currentLogRef.current;
+        if (log?.status === "running") {
+          void handleBotDoneRef.current({
+            action: "botDone",
+            applicationId: log.applicationId,
+            reason: "closed",
+          });
+        }
+        return;
+      }
 
       if (changeInfo.status !== "complete") return;
 
@@ -859,6 +886,17 @@ export default function BotApplySection() {
               action: "botDone",
               applicationId: log.applicationId,
               reason: "success",
+            });
+          }
+          return;
+        }
+        if (isWorkdayMaintenanceUrl(url) || isBamboohrCareersListUrl(url)) {
+          const log = currentLogRef.current;
+          if (log?.status === "running") {
+            void handleBotDoneRef.current({
+              action: "botDone",
+              applicationId: log.applicationId,
+              reason: "closed",
             });
           }
           return;

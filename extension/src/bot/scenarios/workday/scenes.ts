@@ -1,6 +1,6 @@
 import { DEFAULT_SCENES, type Scene } from "../../types";
 import { looksUnreachable } from "../base";
-import { hasCreateAccountForm, hasSignInForm, hasSignInSocialPage, hasForgotPasswordPage, hasResetPasswordPage, hasAlreadyAppliedPage, hasApplicationSubmittedPage, hasInvalidContentPage, hasUploadResumePage } from "./dom";
+import { hasCreateAccountForm, hasSignInForm, hasSignInSocialPage, hasForgotPasswordPage, hasResetPasswordPage, hasAlreadyAppliedPage, hasApplicationSubmittedPage, isClosedPage, hasUploadResumePage } from "./dom";
 import { hasMyInformationPage } from "./myInfoForm";
 import { hasMyExperiencePage } from "./myExpForm";
 import { hasApplicationQuestionsPage } from "./questionsForm";
@@ -28,7 +28,7 @@ export function detectScene(): Scene {
   const reviewPage = hasReviewPage();
   const alreadyApplied = hasAlreadyAppliedPage();
   const applicationSubmitted = hasApplicationSubmittedPage();
-  const invalidContent = hasInvalidContentPage();
+  const closed = isClosedPage();
   const completedApplication = /\/jobTasks\/completed\/application/i.test(location.pathname);
 
   console.log("[bot] workday detectScene", {
@@ -49,7 +49,7 @@ export function detectScene(): Scene {
     reviewPage,
     alreadyApplied,
     applicationSubmitted,
-    invalidContent,
+    closed,
     completedApplication,
   });
 
@@ -58,8 +58,8 @@ export function detectScene(): Scene {
     return DEFAULT_SCENES.unreachable;
   }
 
-  if (invalidContent) {
-    console.log("[bot] workday detectScene → closed (invalid-content)");
+  if (closed) {
+    console.log("[bot] workday detectScene → closed");
     return DEFAULT_SCENES.closed;
   }
 

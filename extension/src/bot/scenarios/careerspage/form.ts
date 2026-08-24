@@ -216,9 +216,11 @@ async function fillOneGroup(
 
   if (field.type === "file") {
     if (resumeUploaded(group)) return true;
+    if (field.source !== "profile") return false;
     const resume = loadPageResume();
     return Boolean(
-      resume?.dataBase64 && attachResumeFile(resume.dataBase64, resume.filename ?? "resume.pdf")
+      resume?.dataBase64 &&
+        attachResumeFile(resume.dataBase64, resume.filename ?? "resume.pdf", group)
     );
   }
 

@@ -1,5 +1,6 @@
 // BambooHR careers site DOM helpers.
 
+import { isBamboohrCareersListUrl } from "./bamboohrUrls";
 import { isProfileFieldName } from "./profileMap";
 
 export function sleep(ms: number): Promise<void> {
@@ -62,7 +63,18 @@ export function isSuccessPage(): boolean {
   );
 }
 
+/** Org listing ("Current Openings") — closed jobs redirect here from /careers/[id]. */
+export function isCareersListPage(): boolean {
+  if (isBamboohrCareersListUrl(location.href)) return true;
+  if (hasApplyButton() || hasApplyForm() || hasApplySuccess()) return false;
+  const headlines = Array.from(document.querySelectorAll('[data-fabric-component="Headline"]'));
+  return headlines.some((el) =>
+    /^current openings$/i.test((el.textContent ?? "").replace(/\s+/g, " ").trim())
+  );
+}
+
 export function isClosedPage(): boolean {
+  if (isCareersListPage()) return true;
   const text = bodyText();
   return (
     /no longer accepting applications/i.test(text) ||

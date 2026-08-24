@@ -2,6 +2,7 @@ import type { Scene } from "../../types";
 import { BotScenario, runScene } from "../base";
 import { detectScene } from "./scenes";
 import { WORKDAY_SCENES } from "./scenes/constants";
+import { matchesWorkdayUrl } from "./workdayUrls";
 import { workdayForgotPasswordScene } from "./scenes/forgotPasswordScene";
 import { workdayResetPasswordScene } from "./scenes/resetPasswordScene";
 import { workdayCreateAccountScene } from "./scenes/createAccountScene";
@@ -25,7 +26,7 @@ export class WorkdayScenario extends BotScenario {
   readonly sceneTransitionMaxMs = 10_000;
 
   matches(url: string): boolean {
-    const ok = /\.wd\d+\.myworkdayjobs\.com/i.test(url);
+    const ok = matchesWorkdayUrl(url);
     if (ok) console.log("[bot] workday matches", url);
     return ok;
   }

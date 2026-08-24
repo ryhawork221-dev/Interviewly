@@ -127,7 +127,29 @@ export function isSuccessPage(): boolean {
   return hasApplySuccess();
 }
 
+/** Recruitee JobNotFound page — offer slug is gone but `/o/[slug]/c/new` still loads. */
+export function isJobNotFoundPage(): boolean {
+  const text = bodyText();
+  if (
+    /we couldn.?t find this job/i.test(text) ||
+    /this job doesn.?t exist(?: or was removed)?/i.test(text)
+  ) {
+    return true;
+  }
+
+  const root = document.querySelector("[data-component='PublicApp'][data-props]");
+  const raw = root?.getAttribute("data-props");
+  if (!raw) return false;
+  try {
+    const props = JSON.parse(raw) as { page?: { type?: string } };
+    return props.page?.type === "job_not_found";
+  } catch {
+    return false;
+  }
+}
+
 export function isClosedPage(): boolean {
+  if (isJobNotFoundPage()) return true;
   const text = bodyText();
   return (
     /no longer accepting applications/i.test(text) ||

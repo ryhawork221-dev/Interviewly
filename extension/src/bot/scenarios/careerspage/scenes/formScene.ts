@@ -6,7 +6,7 @@ import type { BotSceneHandler } from "../../base";
 import {
   acceptTermsIfPresent,
   clickSubmit,
-  hasSubmitButton,
+  submitButtonReady,
   termsAccepted,
 } from "../dom";
 import { extractForm, fillForm, validateForm } from "../form";
@@ -65,8 +65,8 @@ export class CareersPageFormScene implements BotSceneHandler {
       return false;
     }
 
-    if (!hasSubmitButton()) {
-      console.log("[bot] form not yet valid — submit button missing");
+    if (!submitButtonReady()) {
+      console.log("[bot] form not yet valid — submit button missing or disabled");
       return false;
     }
 

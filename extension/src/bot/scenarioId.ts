@@ -1,3 +1,7 @@
+import { matchesBamboohrUrl } from "./scenarios/bamboohr/bamboohrUrls";
+import { matchesCareersPageUrl } from "./scenarios/careerspage/careerspageUrls";
+import { matchesWorkdayUrl } from "./scenarios/workday/workdayUrls";
+
 /** DOM-free URL → ATS scenario id (mirrors scenarios/registry order). */
 const SCENARIO_URL_MATCHERS: { id: string; test: (url: string) => boolean }[] = [
   {
@@ -18,7 +22,7 @@ const SCENARIO_URL_MATCHERS: { id: string; test: (url: string) => boolean }[] = 
       /^https:\/\/[^/]+\.applytojob\.com\/apply\/(?:confirm\/[^/?#]+|[^/]+\/[^/?#]+)/i.test(url),
   },
   { id: "ashby", test: (url) => /jobs\.ashbyhq\.com\/[^/]+\/[^/?#]+/i.test(url) },
-  { id: "bamboohr", test: (url) => /^https:\/\/[^/]+\.bamboohr\.com\/careers\/[^/?#]+/i.test(url) },
+  { id: "bamboohr", test: (url) => matchesBamboohrUrl(url) },
   {
     id: "breezy",
     test: (url) => {
@@ -31,18 +35,7 @@ const SCENARIO_URL_MATCHERS: { id: string; test: (url: string) => boolean }[] = 
       }
     },
   },
-  {
-    id: "careerspage",
-    test: (url) => {
-      try {
-        const parsed = new URL(url);
-        if (!/^(?:www\.)?careers-page\.com$/i.test(parsed.hostname)) return false;
-        return /^\/[^/]+\/job\/[^/]+(?:\/apply)?\/?$/i.test(parsed.pathname);
-      } catch {
-        return /careers-page\.com\/[^/]+\/job\/[^/?#]+(?:\/apply)?/i.test(url);
-      }
-    },
-  },
+  { id: "careerspage", test: (url) => matchesCareersPageUrl(url) },
   {
     id: "dayforce",
     test: (url) => {
@@ -194,7 +187,7 @@ const SCENARIO_URL_MATCHERS: { id: string; test: (url: string) => boolean }[] = 
       }
     },
   },
-  { id: "workday", test: (url) => /\.wd\d+\.myworkdayjobs\.com/i.test(url) },
+  { id: "workday", test: (url) => matchesWorkdayUrl(url) },
   {
     id: "workable",
     test: (url) => {

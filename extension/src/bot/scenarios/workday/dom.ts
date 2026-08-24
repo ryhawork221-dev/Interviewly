@@ -1,5 +1,7 @@
 // Workday Careers DOM helpers (myworkdayjobs.com).
 
+import { isWorkdayMaintenanceUrl } from "./workdayUrls";
+
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -690,6 +692,29 @@ export function hasInvalidContentPage(): boolean {
     text.includes("doesn't exist") ||
     text.includes("does not exist")
   );
+}
+
+/**
+ * Planned-maintenance outage (community.workday.com/maintenance-page or the
+ * same Drupal outage markup served on a tenant host). Treat as job closed.
+ */
+export function hasWorkdayMaintenancePage(): boolean {
+  if (isWorkdayMaintenanceUrl(location.href)) return true;
+  if (document.querySelector("img.maintenance-icon") && document.querySelector("#locale-switcher")) {
+    return true;
+  }
+  const title = (document.querySelector("h2.page-title, .page-title")?.textContent ?? "").trim();
+  if (/workday is currently unavailable/i.test(title)) return true;
+  const text = (document.querySelector("main[role='main']") ?? document.body)?.textContent ?? "";
+  return (
+    /workday is currently unavailable/i.test(text) ||
+    (/workday is performing planned maintenance/i.test(text) && /check back later/i.test(text))
+  );
+}
+
+/** Job removed, invalid posting, or Workday platform maintenance. */
+export function isClosedPage(): boolean {
+  return hasInvalidContentPage() || hasWorkdayMaintenancePage();
 }
 
 function attachFileToWorkdayInput(

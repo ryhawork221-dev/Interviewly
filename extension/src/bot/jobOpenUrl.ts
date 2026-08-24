@@ -112,7 +112,7 @@ function resolveFreshteamUrl(url: string): string {
   }
 }
 
-/** careers-page.com job URLs ([org]/job/[jobId]) need /apply appended. */
+/** careers-page.com job URLs need /apply (`[org]/job/[id]` or `/jobs/[id]`). */
 function resolveCareersPageUrl(url: string): string {
   try {
     const u = new URL(url);

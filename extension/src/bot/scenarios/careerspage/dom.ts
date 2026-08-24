@@ -1,6 +1,6 @@
 // careers-page.com (Manatal) DOM helpers.
 
-import { buildProfileFormValues, isProfileFieldLabel, normalizeLabelKey } from "./profileMap";
+import { isProfileFieldLabel, normalizeLabelKey, profileValueForLabel } from "./profileMap";
 import type { BotProfileDetail } from "../../types";
 
 export function sleep(ms: number): Promise<void> {
@@ -11,22 +11,55 @@ export function bodyText(): string {
   return document.body?.innerText ?? "";
 }
 
-export function getForm(): HTMLFormElement | null {
-  const app = document.querySelector("#app");
-  if (!app) return null;
-  if (!isAppVisible(app)) return null;
-  return app.querySelector<HTMLFormElement>("form");
-}
-
-function isAppVisible(app: Element): boolean {
-  const el = app as HTMLElement;
-  if (el.style.display === "none") return false;
-  const computed = window.getComputedStyle(el);
+function isDisplayed(el: Element | null | undefined): boolean {
+  if (!el) return false;
+  const html = el as HTMLElement;
+  if (html.hidden) return false;
+  if (html.style.display === "none") return false;
+  const computed = window.getComputedStyle(html);
   return computed.display !== "none" && computed.visibility !== "hidden";
 }
 
+function classicForm(): HTMLFormElement | null {
+  const app = document.querySelector("#app");
+  if (!app || !isDisplayed(app)) return null;
+  return app.querySelector<HTMLFormElement>("form");
+}
+
+/**
+ * Tenant careers-page UI mounts the apply form in `#application-root`
+ * (open shadow). Classic Manatal uses a light-DOM `#app form`.
+ */
+function manatalShadowForm(): HTMLFormElement | null {
+  const host = document.querySelector("#application-root");
+  if (!host) return null;
+  const page = document.getElementById("application-form-page");
+  if (page && !isDisplayed(page)) return null;
+  return (
+    host.shadowRoot?.querySelector<HTMLFormElement>("form") ??
+    host.querySelector<HTMLFormElement>("form") ??
+    null
+  );
+}
+
+export function getForm(): HTMLFormElement | null {
+  return classicForm() ?? manatalShadowForm();
+}
+
+function isShadowManatalForm(form: HTMLFormElement): boolean {
+  return form.getRootNode() instanceof ShadowRoot;
+}
+
 export function hasApplyForm(): boolean {
-  return getForm() != null && document.querySelector("#submit-id-submit") != null;
+  const form = getForm();
+  if (!form) return false;
+  if (form.querySelector("#submit-id-submit") || document.querySelector("#submit-id-submit")) {
+    return true;
+  }
+  if (form.querySelector('button[data-testid="mnkt-button"][data-type="primary"]')) return true;
+  return Array.from(form.querySelectorAll("button")).some((button) =>
+    /^apply now$/i.test((button.textContent ?? "").replace(/\s+/g, " ").trim())
+  );
 }
 
 /** Job posting — Apply for Position before the /apply form. */
@@ -35,15 +68,21 @@ export function hasApplyForPositionButton(): boolean {
 }
 
 function findApplyForPositionButton(): HTMLElement | null {
+  if (getForm()) return null;
+  try {
+    if (/\/apply\/?$/i.test(location.pathname)) return null;
+  } catch {
+    /* ignore */
+  }
   const candidates = Array.from(
-    document.querySelectorAll<HTMLElement>("button, a.btn, a[role='button'], input[type='button']")
+    document.querySelectorAll<HTMLElement>("button, a, input[type='button']")
   );
   return (
     candidates.find((el) => {
       const text = (el.textContent ?? (el as HTMLInputElement).value ?? "")
         .replace(/\s+/g, " ")
         .trim();
-      return /^apply for position$/i.test(text);
+      return /^(apply for position|apply now)$/i.test(text);
     }) ?? null
   );
 }
@@ -59,21 +98,40 @@ export function clickApplyForPosition(): boolean {
  * Post-submit confirmation inside #app.
  * Must not fire while the apply form is still mounted (loading / SPA transition).
  */
+function looksLikeSuccessText(text: string): boolean {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  if (/thank you for your application/i.test(normalized) && /successfully submitted/i.test(normalized)) {
+    return true;
+  }
+  return (
+    /thank you/i.test(normalized) &&
+    /application/i.test(normalized) &&
+    /(submitted|received|successfully)/i.test(normalized)
+  );
+}
+
 export function hasApplySuccess(): boolean {
   // Form still present → never success (avoids false positive right after load).
   if (hasApplyForm()) return false;
 
   const app = document.querySelector("#app");
-  if (!app || !isAppVisible(app)) return false;
+  if (app && isDisplayed(app)) {
+    // Success UI: thank-you copy + large check icon (no <form>).
+    if (app.querySelector("form")) return false;
+    if (app.querySelector(".fa.fa-check, .fa-check, i.fa-check")) {
+      const text = (app.textContent ?? "").replace(/\s+/g, " ").trim();
+      const thankYou = /thank you for your application/i.test(text);
+      const submitted = /your application was successfully submitted/i.test(text);
+      if (thankYou && submitted) return true;
+    }
+  }
 
-  // Success UI: thank-you copy + large check icon (no <form>).
-  if (app.querySelector("form")) return false;
-  if (!app.querySelector(".fa.fa-check, .fa-check, i.fa-check")) return false;
+  const shadow = document.querySelector("#application-root")?.shadowRoot;
+  if (shadow && !shadow.querySelector("form") && looksLikeSuccessText(shadow.textContent ?? "")) {
+    return true;
+  }
 
-  const text = (app.textContent ?? "").replace(/\s+/g, " ").trim();
-  const thankYou = /thank you for your application/i.test(text);
-  const submitted = /your application was successfully submitted/i.test(text);
-  return thankYou && submitted;
+  return false;
 }
 
 export function isSuccessPage(): boolean {
@@ -143,9 +201,18 @@ function questionRadioInputs(group: Element): HTMLInputElement[] {
   return Array.from(group.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
 }
 
+function isTermsCheckboxInput(input: HTMLInputElement): boolean {
+  if (input.name === "terms_and_condition") return true;
+  const row = input.closest("div");
+  if (!row) return false;
+  if (!row.querySelector('button[role="checkbox"][data-testid="m-checkbox"]')) return false;
+  const text = row.textContent ?? "";
+  return /terms and conditions/i.test(text) || /privacy policy/i.test(text);
+}
+
 function questionCheckboxInputs(group: Element): HTMLInputElement[] {
   return Array.from(group.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')).filter(
-    (input) => input.name !== "terms_and_condition"
+    (input) => !isTermsCheckboxInput(input)
   );
 }
 
@@ -165,14 +232,19 @@ export function questionCheckbox(group: Element): HTMLInputElement | null {
 }
 
 function primaryTextInput(group: Element): HTMLInputElement | HTMLTextAreaElement | null {
-  return (
-    group.querySelector<HTMLTextAreaElement>("textarea") ??
-    group.querySelector<HTMLInputElement>(
-      'input.form-control:not([type="hidden"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="search"])'
-    ) ??
-    group.querySelector<HTMLInputElement>(
+  const textarea = group.querySelector<HTMLTextAreaElement>("textarea");
+  if (textarea) return textarea;
+
+  const candidates = Array.from(
+    group.querySelectorAll<HTMLInputElement>(
       'input:not([type="hidden"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="search"]):not(.select2-search__field)'
     )
+  ).filter((input) => !input.readOnly);
+
+  return (
+    candidates.find((input) => input.classList.contains("form-control")) ??
+    candidates[0] ??
+    null
   );
 }
 
@@ -287,24 +359,39 @@ export function controlType(group: Element): FieldControl | null {
   return "text";
 }
 
+function formFieldGroupElements(form: HTMLFormElement): HTMLElement[] {
+  if (isShadowManatalForm(form)) {
+    return Array.from(form.querySelectorAll<HTMLElement>(":scope > div"));
+  }
+  const classic = Array.from(form.querySelectorAll<HTMLElement>(".form-group"));
+  if (classic.length > 0) return classic;
+  return Array.from(form.querySelectorAll<HTMLElement>(":scope > div"));
+}
+
+function isTermsOnlyGroup(group: Element): boolean {
+  const hasTerms =
+    group.querySelector('input[name="terms_and_condition"]') != null ||
+    group.querySelector('button[role="checkbox"][data-testid="m-checkbox"]') != null;
+  if (!hasTerms) return false;
+  return (
+    !primaryTextInput(group) &&
+    !questionCheckbox(group) &&
+    !isRadioGroup(group) &&
+    !isCheckboxGroup(group) &&
+    group.querySelector('input[type="file"]') == null
+  );
+}
+
 export function fieldGroups(form: HTMLFormElement): Element[] {
-  return Array.from(form.querySelectorAll<HTMLElement>(".form-group")).filter((group) => {
-    if (!group.querySelector("input, select, textarea")) return false;
-    if (
-      group.querySelector('input[name="terms_and_condition"]') &&
-      !primaryTextInput(group) &&
-      !questionCheckbox(group) &&
-      !isRadioGroup(group) &&
-      !isCheckboxGroup(group)
-    ) {
-      return false;
-    }
+  return formFieldGroupElements(form).filter((group) => {
+    if (!group.querySelector("input, select, textarea, button[role='checkbox']")) return false;
+    if (isTermsOnlyGroup(group)) return false;
 
     const label = normalizedLabel(group);
     if (label.length === 0) return false;
 
-    // Resume is always required even when the label has no asterisk.
-    if (controlType(group) === "file") return true;
+    // Exact label "Resume" is required even when the label has no asterisk.
+    if (isProfileFieldLabel(label) && controlType(group) === "file") return true;
 
     return isRequiredGroup(group);
   });
@@ -315,8 +402,8 @@ export function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value
     el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
   setter?.call(el, value);
-  el.dispatchEvent(new Event("input", { bubbles: true }));
-  el.dispatchEvent(new Event("change", { bubbles: true }));
+  el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
 }
 
 function normalizeChoice(value: string): string {
@@ -444,8 +531,8 @@ export function fillSelect(group: Element, value: string): boolean {
 
   if (!match) return false;
   select.value = match.value;
-  select.dispatchEvent(new Event("input", { bubbles: true }));
-  select.dispatchEvent(new Event("change", { bubbles: true }));
+  select.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+  select.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
   return selectHasValue(select);
 }
 
@@ -484,8 +571,8 @@ export function fillSelectElement(select: HTMLSelectElement, value: string): boo
 
   if (!match) return false;
   select.value = match.value;
-  select.dispatchEvent(new Event("input", { bubbles: true }));
-  select.dispatchEvent(new Event("change", { bubbles: true }));
+  select.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+  select.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
   if (!selectHasValue(select)) return false;
   select.setAttribute("data-bot-filled", "1");
   return true;
@@ -612,14 +699,30 @@ export function resumeUploaded(group: Element): boolean {
 
   const label = group.querySelector(".custom-file-label");
   const text = (label?.textContent ?? "").replace(/\s+/g, " ").trim();
-  return text.length > 0 && !/^choose file$/i.test(text);
+  if (text.length > 0 && !/^choose file$/i.test(text)) return true;
+
+  const display =
+    group.querySelector<HTMLInputElement>('[data-testid="m-attachment-input"] input') ??
+    group.querySelector<HTMLInputElement>('input[readonly][placeholder*="attachment" i]');
+  return Boolean(display && (display.value ?? "").trim().length > 0);
 }
 
-export function attachResumeFile(dataBase64: string, filename: string): boolean {
-  const form = getForm();
-  if (!form) return false;
+function fileInputIn(root: ParentNode): HTMLInputElement | null {
+  return (
+    root.querySelector<HTMLInputElement>('input[data-testid="m-attachment-file-input"]') ??
+    root.querySelector<HTMLInputElement>('input[type="file"]')
+  );
+}
 
-  const input = form.querySelector<HTMLInputElement>('input[type="file"]');
+export function attachResumeFile(
+  dataBase64: string,
+  filename: string,
+  group?: Element
+): boolean {
+  const root: ParentNode | null = group ?? getForm();
+  if (!root) return false;
+
+  const input = fileInputIn(root);
   if (!(input instanceof HTMLInputElement)) return false;
 
   try {
@@ -628,8 +731,8 @@ export function attachResumeFile(dataBase64: string, filename: string): boolean 
     const dt = new DataTransfer();
     dt.items.add(file);
     input.files = dt.files;
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
 
     const label = input.closest(".custom-file")?.querySelector(".custom-file-label");
     if (label) label.textContent = filename || "resume.pdf";
@@ -639,20 +742,46 @@ export function attachResumeFile(dataBase64: string, filename: string): boolean 
   }
 }
 
+function termsToggle(): HTMLElement | null {
+  const form = getForm();
+  if (!form) return null;
+  return (
+    form.querySelector<HTMLElement>('button[role="checkbox"][data-testid="m-checkbox"]') ??
+    form.querySelector<HTMLElement>('input[type="checkbox"][name="terms_and_condition"]')
+  );
+}
+
 export function termsCheckbox(): HTMLInputElement | null {
   const form = getForm();
-  return form?.querySelector<HTMLInputElement>('input[type="checkbox"][name="terms_and_condition"]') ?? null;
+  if (!form) return null;
+  const classic = form.querySelector<HTMLInputElement>(
+    'input[type="checkbox"][name="terms_and_condition"]'
+  );
+  if (classic) return classic;
+  const btn = form.querySelector<HTMLElement>('button[role="checkbox"][data-testid="m-checkbox"]');
+  return btn?.parentElement?.querySelector<HTMLInputElement>('input[type="checkbox"]') ?? null;
 }
 
 export function termsAccepted(): boolean {
+  const form = getForm();
+  if (!form) return true;
+
+  const btn = form.querySelector<HTMLElement>('button[role="checkbox"][data-testid="m-checkbox"]');
+  if (btn) {
+    return (
+      btn.getAttribute("aria-checked") === "true" || btn.getAttribute("data-state") === "checked"
+    );
+  }
+
   const checkbox = termsCheckbox();
   if (!checkbox) return true;
   return checkbox.checked;
 }
 
 export function acceptTermsIfPresent(): void {
-  const checkbox = termsCheckbox();
-  if (checkbox && !checkbox.checked) checkbox.click();
+  if (termsAccepted()) return;
+  const toggle = termsToggle();
+  if (toggle) toggle.click();
 }
 
 export function groupIsFilled(group: Element): boolean {
@@ -683,7 +812,6 @@ export function groupIsFilled(group: Element): boolean {
 }
 
 export function isProfileGroup(group: Element): boolean {
-  if (controlType(group) === "file") return true;
   return isProfileFieldLabel(normalizedLabel(group));
 }
 
@@ -692,31 +820,59 @@ export function profileValueForGroup(
   profile: BotProfileDetail
 ): string {
   const label = normalizedLabel(group);
-  // Address + type=number → postal/zip code (Manatal reuses the Address label).
-  if (
-    normalizeLabelKey(label) === "address" &&
-    controlType(group) === "number"
-  ) {
+  // Classic Manatal reuses the exact label "Address" for postal/zip when type=number.
+  if (normalizeLabelKey(label) === "address" && controlType(group) === "number") {
     return profile.zipCode?.trim() ?? "";
   }
 
-  const values = buildProfileFormValues(profile);
-  if (values[label]) return values[label];
+  return profileValueForLabel(label, profile);
+}
 
-  const key = normalizeLabelKey(label);
-  for (const [k, v] of Object.entries(values)) {
-    if (normalizeLabelKey(k) === key) return v;
+function controlIsDisabled(el: HTMLElement): boolean {
+  if (el instanceof HTMLButtonElement || el instanceof HTMLInputElement) {
+    if (el.disabled) return true;
   }
-  return "";
+  if (el.getAttribute("disabled") != null) return true;
+  if (el.getAttribute("aria-disabled") === "true") return true;
+  return false;
+}
+
+export function submitButton(): HTMLElement | null {
+  const form = getForm();
+  const classic =
+    form?.querySelector<HTMLElement>("#submit-id-submit") ??
+    document.querySelector<HTMLElement>("#submit-id-submit");
+  if (classic) return classic;
+  if (!form) return null;
+
+  const buttons = Array.from(
+    form.querySelectorAll<HTMLButtonElement>('button[data-testid="mnkt-button"]')
+  );
+  return (
+    buttons.find((button) => button.getAttribute("data-type") === "primary") ??
+    buttons.find((button) =>
+      /^apply now$/i.test((button.textContent ?? "").replace(/\s+/g, " ").trim())
+    ) ??
+    Array.from(form.querySelectorAll("button")).find((button) =>
+      /^apply now$/i.test((button.textContent ?? "").replace(/\s+/g, " ").trim())
+    ) ??
+    null
+  );
 }
 
 export function hasSubmitButton(): boolean {
-  return document.querySelector("#submit-id-submit") != null;
+  return submitButton() != null;
+}
+
+export function submitButtonReady(): boolean {
+  const btn = submitButton();
+  if (!btn) return false;
+  return !controlIsDisabled(btn);
 }
 
 export function clickSubmit(): boolean {
-  const btn = document.querySelector<HTMLElement>("#submit-id-submit");
-  if (!btn) return false;
+  const btn = submitButton();
+  if (!btn || controlIsDisabled(btn)) return false;
   btn.click();
   return true;
 }

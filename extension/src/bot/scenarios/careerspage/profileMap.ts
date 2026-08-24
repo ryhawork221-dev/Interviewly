@@ -1,24 +1,40 @@
 import type { BotProfileDetail } from "../../types";
 
-/** Exact normalized labels treated as profile fields (IDs are random). */
-const PROFILE_LABELS = new Set([
-  "full name",
-  "email",
-  "phone",
-  "phone number",
-  "country",
-  "address",
-  "linkedin profile",
-  "linkedin",
-  "resume",
-]);
+/**
+ * Input `id`s are random UUIDs (e.g. `3b2beb9c-e108-4fb8-bb25-29c7da2daa86`),
+ * so profile vs question is decided by an exact full-label match only.
+ * Never treat a label as profile because it merely contains a keyword.
+ */
+type ProfileKind = "name" | "email" | "phone" | "country" | "address" | "linkedin" | "resume";
+
+const PROFILE_KIND_BY_LABEL: Record<string, ProfileKind> = {
+  "full name": "name",
+  "what is your full name?": "name",
+  email: "email",
+  "email address": "email",
+  "what is your email address?": "email",
+  phone: "phone",
+  "phone number": "phone",
+  "what is your phone number?": "phone",
+  country: "country",
+  address: "address",
+  "current address": "address",
+  "what is your current address?": "address",
+  "linkedin profile": "linkedin",
+  linkedin: "linkedin",
+  resume: "resume",
+};
 
 export function normalizeLabelKey(label: string): string {
   return label.replace(/:$/, "").replace(/\s+/g, " ").trim().toLowerCase();
 }
 
+function profileKindForLabel(label: string): ProfileKind | null {
+  return PROFILE_KIND_BY_LABEL[normalizeLabelKey(label)] ?? null;
+}
+
 export function isProfileFieldLabel(label: string): boolean {
-  return PROFILE_LABELS.has(normalizeLabelKey(label));
+  return profileKindForLabel(label) != null;
 }
 
 function formatFullName(profile: BotProfileDetail): string {
@@ -28,27 +44,22 @@ function formatFullName(profile: BotProfileDetail): string {
   return first || last;
 }
 
-/** Fill values keyed by cleaned visible labels. */
-export function buildProfileFormValues(profile: BotProfileDetail): Record<string, string> {
-  const values: Record<string, string> = {};
-
-  const name = formatFullName(profile);
-  if (name) values["Full Name"] = name;
-  if (profile.email?.trim()) values.Email = profile.email.trim();
-  if (profile.phone?.trim()) {
-    values.Phone = profile.phone.trim();
-    values["Phone Number"] = profile.phone.trim();
+/** Fill value for an exact full label; empty when the label is not a known profile field. */
+export function profileValueForLabel(label: string, profile: BotProfileDetail): string {
+  switch (profileKindForLabel(label)) {
+    case "name":
+      return formatFullName(profile);
+    case "email":
+      return profile.email?.trim() ?? "";
+    case "phone":
+      return profile.phone?.trim() ?? "";
+    case "country":
+      return "United States";
+    case "address":
+      return profile.addressLine1?.trim() ?? "";
+    case "linkedin":
+      return profile.linkedin?.trim() ?? "";
+    default:
+      return "";
   }
-  values.Country = "United States";
-
-  const address = profile.addressLine1?.trim();
-  if (address) values.Address = address;
-
-  const linkedin = profile.linkedin?.trim();
-  if (linkedin) {
-    values["Linkedin Profile"] = linkedin;
-    values.LinkedIn = linkedin;
-  }
-
-  return values;
 }

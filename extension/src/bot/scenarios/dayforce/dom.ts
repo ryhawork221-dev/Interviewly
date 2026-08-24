@@ -143,8 +143,35 @@ export function ensureApplyPath(): boolean {
 
 // --- Closed / success / unreachable ----------------------------------------
 
+/**
+ * Next.js `_error` / 500 on a job apply URL. Dayforce serves this for dead or
+ * unloadable postings ("Application error: a client-side exception…").
+ */
+export function isApplicationErrorPage(): boolean {
+  const text = bodyText();
+  if (/application error:\s*a client-side exception has occurred/i.test(text)) return true;
+
+  const raw = document.getElementById("__NEXT_DATA__")?.textContent;
+  if (!raw) return false;
+  try {
+    const data = JSON.parse(raw) as {
+      page?: string;
+      err?: { statusCode?: number; message?: string };
+    };
+    const status = data.err?.statusCode;
+    if (status === 404) return true;
+    if (data.page === "/_error" && (status === 500 || /internal server error/i.test(data.err?.message ?? ""))) {
+      return true;
+    }
+  } catch {
+    /* ignore */
+  }
+  return false;
+}
+
 export function isClosedPage(): boolean {
   if (byTestId("job-posting-deleted-indicator") != null) return true;
+  if (isApplicationErrorPage()) return true;
 
   const text = bodyText();
   return (
