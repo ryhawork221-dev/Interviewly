@@ -21,12 +21,38 @@ export function bodyText(): string {
   return document.body?.innerText ?? "";
 }
 
+type InputWithTracker = (HTMLInputElement | HTMLTextAreaElement) & {
+  _valueTracker?: { setValue(value: string): void };
+};
+
+type IntlTelInputInstance = {
+  setNumber: (number: string) => void;
+  getNumber: () => string;
+  isValidNumber?: () => boolean | null;
+};
+
 export function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
   const proto =
     el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-  const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
-  setter?.call(el, value);
-  el.dispatchEvent(new Event("input", { bubbles: true }));
+  const protoSetter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+  const ownSetter = Object.getOwnPropertyDescriptor(el, "value")?.set;
+
+  // Force React's value tracker to see a change (intl-tel-input + Recruiterflow state).
+  const tracker = (el as InputWithTracker)._valueTracker;
+  tracker?.setValue(el.value === value ? `${value}\u200b` : el.value);
+
+  if (ownSetter && ownSetter !== protoSetter) ownSetter.call(el, value);
+  else if (protoSetter) protoSetter.call(el, value);
+  else el.value = value;
+
+  el.dispatchEvent(
+    new InputEvent("input", {
+      bubbles: true,
+      cancelable: true,
+      inputType: "insertText",
+      data: value,
+    })
+  );
   el.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
@@ -139,18 +165,127 @@ export function nativeInputHasValue(name: string): boolean {
   return (input?.value ?? "").trim().length > 0;
 }
 
+function phoneDigits(value: string): string {
+  return value.replace(/\D/g, "");
+}
+
+function isPhoneField(input: HTMLInputElement | HTMLTextAreaElement): input is HTMLInputElement {
+  if (!(input instanceof HTMLInputElement)) return false;
+  return (
+    input.name === RECRUITERFLOW_PROFILE_FIELDS.phone ||
+    input.id === "user-phone" ||
+    input.classList.contains("phone-number-input") ||
+    input.closest(".iti, .phone-number-input-wrapper") != null
+  );
+}
+
+function intlTelInstance(input: HTMLInputElement): IntlTelInputInstance | null {
+  const win = window as Window & {
+    intlTelInput?: { getInstance?: (el: Element) => IntlTelInputInstance | null | undefined };
+    intlTelInputGlobals?: {
+      getInstance?: (el: Element) => IntlTelInputInstance | null | undefined;
+    };
+  };
+  return (
+    win.intlTelInput?.getInstance?.(input) ??
+    win.intlTelInputGlobals?.getInstance?.(input) ??
+    (input as HTMLInputElement & { iti?: IntlTelInputInstance }).iti ??
+    null
+  );
+}
+
+function toE164(nationalOrE164: string): string {
+  const trimmed = nationalOrE164.trim();
+  const digits = phoneDigits(trimmed);
+  if (!digits) return "";
+  if (trimmed.startsWith("+")) return `+${digits}`;
+  if (digits.length === 11 && digits.startsWith("1")) return `+${digits}`;
+  if (digits.length === 10) return `+1${digits}`;
+  return `+${digits}`;
+}
+
+/**
+ * Recruiterflow submit reads intl-tel-input.getNumber() / React state.
+ * A visible `#user-phone` value is not enough — the plugin can still report empty
+ * ("Phone number is required").
+ */
+function phoneHasCommittedValue(input: HTMLInputElement): boolean {
+  const iti = intlTelInstance(input);
+  const fromIti = phoneDigits(iti?.getNumber() ?? "");
+  if (fromIti.length >= 10) return true;
+  if (iti?.isValidNumber?.() === true) return true;
+
+  // Plugin present but not committed — Recruiterflow will still reject on submit.
+  if (iti) return false;
+
+  return phoneDigits(input.value).length >= 10;
+}
+
+function fillPhoneInput(input: HTMLInputElement, raw: string): boolean {
+  const national = phoneDigits(raw);
+  if (!national) return false;
+
+  const e164 = toE164(raw);
+  const iti = intlTelInstance(input);
+
+  input.focus();
+  input.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+
+  // Always re-commit. A leftover DOM value can still leave getNumber() empty.
+  try {
+    iti?.setNumber(e164);
+  } catch {
+    /* instance may reject an incomplete utils script */
+  }
+
+  if (phoneDigits(input.value).length < 10) {
+    setNativeValue(input, national);
+  } else {
+    // setNumber already formatted the field — still notify React.
+    const tracker = (input as InputWithTracker)._valueTracker;
+    tracker?.setValue("");
+    input.dispatchEvent(
+      new InputEvent("input", {
+        bubbles: true,
+        cancelable: true,
+        inputType: "insertText",
+        data: input.value,
+      })
+    );
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  const hidden = input
+    .closest(".iti, .phone-number-input-wrapper")
+    ?.querySelector<HTMLInputElement>('input[type="hidden"]');
+  if (hidden && e164) setNativeValue(hidden, e164);
+
+  input.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "0" }));
+  input.dispatchEvent(new Event("countrychange", { bubbles: true }));
+  input.blur();
+  input.dispatchEvent(new FocusEvent("blur", { bubbles: true }));
+  input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+
+  if (phoneHasCommittedValue(input)) return true;
+  return phoneDigits(input.value).length >= 10;
+}
+
 export function fillTextInputByName(name: string, value: string): boolean {
   if (!value.trim()) return false;
-  if (nativeInputHasValue(name)) return true;
 
   const input = inputByName(name);
   if (!input) return false;
 
+  if (isPhoneField(input)) return fillPhoneInput(input, value);
+
+  if (nativeInputHasValue(name)) return true;
   setNativeValue(input, value.trim());
   return nativeInputHasValue(name);
 }
 
 export function fieldIsFilledByName(name: string): boolean {
+  const input = inputByName(name);
+  if (input && isPhoneField(input)) return phoneHasCommittedValue(input);
   return nativeInputHasValue(name);
 }
 
