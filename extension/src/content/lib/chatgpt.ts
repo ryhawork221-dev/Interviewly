@@ -115,6 +115,75 @@ function getComposerHost(): HTMLElement | null {
   );
 }
 
+function getComposerForm(): HTMLElement | null {
+  return (
+    document.querySelector<HTMLElement>('form[data-type="unified-composer"]') ??
+    document.querySelector("form")
+  );
+}
+
+const PROMPT_FILE_NAME = "prompt.txt";
+const FILE_PROMPT_HINT = "Read and follow the attached prompt.txt.";
+const ADD_FILE_BTN_RE = /add (photos|files)|attach files|upload files/i;
+const REMOVE_FILE_BTN_RE = /remove (file|attachment)|remove prompt/i;
+
+function isTextCapableFileInput(input: HTMLInputElement): boolean {
+  const accept = (input.accept ?? "").toLowerCase();
+  if (!accept) return true;
+  if (accept.includes("*") || accept.includes("text") || accept.includes(".txt")) return true;
+  if (accept.includes("image/") && !accept.includes(".pdf") && !accept.includes("text")) {
+    return false;
+  }
+  return true;
+}
+
+function getComposerFileInputs(): HTMLInputElement[] {
+  const root: ParentNode = getComposerForm() ?? document;
+  const all = [...root.querySelectorAll<HTMLInputElement>('input[type="file"]')];
+  const capable = all.filter(isTextCapableFileInput);
+  return capable.length > 0 ? capable : all;
+}
+
+function getAddFileButton(): HTMLElement | null {
+  const root: ParentNode = getComposerForm() ?? document;
+  for (const btn of root.querySelectorAll("button")) {
+    if (!(btn instanceof HTMLElement) || !isVisible(btn)) continue;
+    const label = `${btn.getAttribute("aria-label") ?? ""} ${btn.textContent ?? ""}`;
+    if (ADD_FILE_BTN_RE.test(label)) return btn;
+  }
+  return null;
+}
+
+function hasPromptFileAttachment(): boolean {
+  const form = getComposerForm();
+  if (!form) return false;
+  if (form.querySelector(".cursor-wait")) return true;
+  if (form.querySelector('button[name="expand-file-tile"]')) return true;
+  const nodes = form.querySelectorAll<HTMLElement>(
+    '[role="group"], [class*="file-tile"], [data-testid*="file"]'
+  );
+  for (const node of nodes) {
+    const label = `${node.getAttribute("aria-label") ?? ""} ${node.innerText ?? ""}`.toLowerCase();
+    if (label.includes("prompt.txt") || (label.includes("prompt") && label.includes(".txt"))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isFileUploading(): boolean {
+  const form = getComposerForm();
+  if (!form) return false;
+  if (form.querySelector(".cursor-wait")) return true;
+  if (!hasPromptFileAttachment()) return false;
+  const send = getFirstElement<HTMLButtonElement>(SELECTORS.sendBtn);
+  return Boolean(send && !isSubmitEnabled(send));
+}
+
+function hasPromptFileReady(): boolean {
+  return hasPromptFileAttachment() && !isFileUploading();
+}
+
 export type ComposerSnapshot = {
   hasFocus: boolean;
   isIframe: boolean;
@@ -125,42 +194,9 @@ export type ComposerSnapshot = {
   sendFound: boolean;
   sendEnabled: boolean;
   promptChars: number;
-  pastedFile: boolean;
+  fileAttached: boolean;
   uploading: boolean;
 };
-
-function getComposerForm(): HTMLElement | null {
-  return document.querySelector('form[data-type="unified-composer"]');
-}
-
-function hasPastedFileAttachment(): boolean {
-  const form = getComposerForm();
-  if (!form) return false;
-  if (form.querySelector('button[name="expand-file-tile"]')) return true;
-  if (form.querySelector(".cursor-wait")) return true;
-  const tiles = form.querySelectorAll<HTMLElement>('[role="group"]');
-  for (const tile of tiles) {
-    const label = `${tile.getAttribute("aria-label") ?? ""} ${tile.innerText ?? ""}`.toLowerCase();
-    if (
-      label.includes("pasted text") ||
-      label.includes("too long to show") ||
-      label.includes("show in text field") ||
-      tile.className.includes("file-tile")
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function isPastedFileUploading(): boolean {
-  const form = getComposerForm();
-  if (!form) return false;
-  if (form.querySelector(".cursor-wait")) return true;
-  if (!hasPastedFileAttachment()) return false;
-  const send = getFirstElement<HTMLButtonElement>(SELECTORS.sendBtn);
-  return Boolean(send && !isSubmitEnabled(send));
-}
 
 export function getComposerSnapshot(): ComposerSnapshot {
   const input = getPromptInput();
@@ -178,8 +214,8 @@ export function getComposerSnapshot(): ComposerSnapshot {
     sendFound: Boolean(send),
     sendEnabled: Boolean(send && isSubmitEnabled(send)),
     promptChars: (input?.innerText ?? input?.textContent ?? "").trim().length,
-    pastedFile: hasPastedFileAttachment(),
-    uploading: isPastedFileUploading(),
+    fileAttached: hasPromptFileAttachment(),
+    uploading: isFileUploading(),
   };
 }
 
@@ -270,22 +306,6 @@ function clearContentEditable(root: HTMLElement): void {
   document.execCommand("delete", false);
 }
 
-function pastePlainText(target: HTMLElement, text: string): boolean {
-  try {
-    const dataTransfer = new DataTransfer();
-    dataTransfer.setData("text/plain", text);
-    return target.dispatchEvent(
-      new ClipboardEvent("paste", {
-        bubbles: true,
-        cancelable: true,
-        clipboardData: dataTransfer,
-      })
-    );
-  } catch {
-    return false;
-  }
-}
-
 function composerText(): string {
   const input = getPromptInput();
   if (!input) return "";
@@ -300,11 +320,119 @@ function promptLooksSet(prompt: string): boolean {
   return text.includes(head.slice(0, Math.min(head.length, 20)));
 }
 
-function promptIsReady(prompt: string): boolean {
-  return promptLooksSet(prompt) || hasPastedFileAttachment();
+const LOCAL_INSERT_MAX_CHARS = 400;
+
+function assignFileToInput(input: HTMLInputElement, file: File): boolean {
+  const dt = new DataTransfer();
+  dt.items.add(file);
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "files")?.set;
+  try {
+    setter?.call(input, dt.files);
+  } catch {
+    /* ignore */
+  }
+  if (!input.files?.length) {
+    try {
+      input.files = dt.files;
+    } catch {
+      return false;
+    }
+  }
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+  return [...(input.files ?? [])].some((entry) => entry.name === file.name);
 }
 
-const LOCAL_INSERT_MAX_CHARS = 400;
+async function clearComposerAttachments(): Promise<void> {
+  const form = getComposerForm();
+  if (!form) return;
+  for (let i = 0; i < 6; i++) {
+    const btn = [...form.querySelectorAll("button")].find((el) =>
+      REMOVE_FILE_BTN_RE.test(el.getAttribute("aria-label") ?? "")
+    );
+    if (!(btn instanceof HTMLElement) || !isVisible(btn)) break;
+    clickLikeUser(btn);
+    await sleep(150);
+  }
+}
+
+function pickComposerFileInput(): HTMLInputElement | null {
+  const inputs = getComposerFileInputs();
+  return inputs[inputs.length - 1] ?? null;
+}
+
+async function ensureComposerFileInput(): Promise<HTMLInputElement | null> {
+  const existing = pickComposerFileInput();
+  if (existing) return existing;
+  const addBtn = getAddFileButton();
+  if (addBtn) {
+    clickLikeUser(addBtn);
+    await sleep(250);
+  }
+  return pickComposerFileInput();
+}
+
+async function attachPromptFileInPageWorld(prompt: string): Promise<boolean> {
+  try {
+    const res = await chrome.runtime.sendMessage({
+      action: "chatgptAttachPromptFile",
+      text: prompt,
+      fileName: PROMPT_FILE_NAME,
+    });
+    return res?.ok === true;
+  } catch {
+    return false;
+  }
+}
+
+async function attachPromptAsFile(prompt: string): Promise<boolean> {
+  const started = Date.now();
+  await clearComposerAttachments();
+  const file = new File([prompt], PROMPT_FILE_NAME, { type: "text/plain" });
+  const input = await ensureComposerFileInput();
+  const isolated = input ? assignFileToInput(input, file) : false;
+  logChatGpt("fill-file:isolated", {
+    ms: Date.now() - started,
+    ok: isolated,
+    snapshot: getComposerSnapshot(),
+  });
+
+  let ready = await waitUntil(() => hasPromptFileReady(), {
+    timeoutMs: isolated ? 4000 : 800,
+    intervalMs: 150,
+    label: "file-attached",
+  });
+  for (let i = 0; i < 3 && !ready; i++) {
+    if (i > 0) await sleep(400);
+    const addBtn = getAddFileButton();
+    if (addBtn) {
+      clickLikeUser(addBtn);
+      await sleep(200);
+    }
+    const page = await attachPromptFileInPageWorld(prompt);
+    logChatGpt("fill-file:page-world", {
+      ms: Date.now() - started,
+      attempt: i,
+      ok: page,
+      snapshot: getComposerSnapshot(),
+    });
+    ready = await waitUntil(() => hasPromptFileReady(), {
+      timeoutMs: 8000,
+      intervalMs: 150,
+      label: "file-attached-main",
+    });
+  }
+
+  if (ready && !composerText().trim()) {
+    setPromptValueLocal(FILE_PROMPT_HINT);
+  }
+  logChatGpt("fill-file", {
+    ms: Date.now() - started,
+    ready,
+    snapshot: getComposerSnapshot(),
+  });
+  return ready || hasPromptFileReady();
+}
 
 function setPromptValueLocal(prompt: string): boolean {
   const inputEl = getPromptInput() ?? getComposerHost();
@@ -324,70 +452,31 @@ function setPromptValueLocal(prompt: string): boolean {
 
   const editableRoot = getContentEditableRoot(inputEl) ?? inputEl;
   clearContentEditable(editableRoot);
-
-  if (pastePlainText(editableRoot, prompt) && promptLooksSet(prompt)) {
+  if (document.execCommand("insertText", false, prompt) && promptLooksSet(prompt)) {
     dispatchInputEvents(editableRoot);
     return true;
-  }
-
-  // insertText is O(n) and freezes ChatGPT on large prompts — only for tiny ones.
-  if (prompt.length <= LOCAL_INSERT_MAX_CHARS) {
-    clearContentEditable(editableRoot);
-    if (document.execCommand("insertText", false, prompt) && promptLooksSet(prompt)) {
-      dispatchInputEvents(editableRoot);
-      return true;
-    }
   }
 
   return promptLooksSet(prompt);
 }
 
-async function copyPromptToClipboard(prompt: string): Promise<boolean> {
-  const ta = document.createElement("textarea");
-  ta.value = prompt;
-  ta.setAttribute("readonly", "");
-  ta.style.position = "fixed";
-  ta.style.left = "-9999px";
-  ta.style.top = "0";
-  document.body.appendChild(ta);
-  ta.focus();
-  ta.select();
-  ta.setSelectionRange(0, prompt.length);
-  let ok = false;
-  try {
-    ok = document.execCommand("copy");
-  } catch {
-    ok = false;
-  }
-  ta.remove();
-  if (ok) return true;
-  try {
-    await navigator.clipboard.writeText(prompt);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function cdpPastePrompt(prompt: string): Promise<boolean> {
+async function cdpInsertPrompt(prompt: string): Promise<boolean> {
   const logicalFrameId = getLogicalFrameId();
   const started = Date.now();
   const host = getPromptInput() ?? getComposerHost();
   if (host) clickLikeUser(host);
-  const paste = await chrome.runtime
-    .sendMessage({ action: "chatgptCdpPaste", logicalFrameId })
+  const insert = await chrome.runtime
+    .sendMessage({ action: "chatgptCdpInsertText", logicalFrameId, text: prompt })
     .catch((error: unknown) => ({ ok: false, error: String(error) }));
-  const landed = await waitUntil(() => promptIsReady(prompt), {
+  const landed = await waitUntil(() => promptLooksSet(prompt), {
     timeoutMs: 8000,
     intervalMs: 150,
-    label: "paste-landed",
+    label: "insert-landed",
   });
-  logChatGpt("cdp-paste", {
+  logChatGpt("cdp-insertText", {
     ms: Date.now() - started,
-    paste,
+    insert,
     looksSet: landed,
-    pastedFile: hasPastedFileAttachment(),
-    uploading: isPastedFileUploading(),
     snapshot: getComposerSnapshot(),
   });
   return landed;
@@ -395,42 +484,24 @@ async function cdpPastePrompt(prompt: string): Promise<boolean> {
 
 async function fillComposer(prompt: string): Promise<void> {
   const started = Date.now();
-  if (promptIsReady(prompt)) {
-    logChatGpt("fill:already-set", {
-      ms: 0,
-      pastedFile: hasPastedFileAttachment(),
-      snapshot: getComposerSnapshot(),
-    });
+  if (prompt.length <= LOCAL_INSERT_MAX_CHARS && promptLooksSet(prompt)) {
+    logChatGpt("fill:already-set", { ms: 0, snapshot: getComposerSnapshot() });
     return;
   }
 
   if (prompt.length <= LOCAL_INSERT_MAX_CHARS) {
     const local = setPromptValueLocal(prompt);
     logChatGpt("fill-local", { ms: Date.now() - started, ok: local, snapshot: getComposerSnapshot() });
-    if (local || promptIsReady(prompt)) return;
+    if (local || promptLooksSet(prompt)) return;
+    const inserted = await cdpInsertPrompt(prompt);
+    if (inserted || promptLooksSet(prompt)) return;
+    throw new Error("Unable to set prompt text (composer not accepting input).");
   }
 
-  const copyStarted = Date.now();
-  const copied = await copyPromptToClipboard(prompt);
-  logChatGpt("clipboard-copy", { ms: Date.now() - copyStarted, ok: copied, chars: prompt.length });
-  const pasted = await cdpPastePrompt(prompt);
-  if (pasted || promptIsReady(prompt)) return;
+  const attached = await attachPromptAsFile(prompt);
+  if (attached || hasPromptFileReady()) return;
 
-  // ChatGPT turned the paste into a file tile — do not paste again.
-  if (hasPastedFileAttachment() || isPastedFileUploading()) {
-    logChatGpt("fill:pasted-file", { ms: Date.now() - started, snapshot: getComposerSnapshot() });
-    return;
-  }
-
-  const eventPaste = setPromptValueLocal(prompt);
-  logChatGpt("fill-paste-event", {
-    ms: Date.now() - started,
-    ok: eventPaste,
-    snapshot: getComposerSnapshot(),
-  });
-  if (eventPaste || promptIsReady(prompt)) return;
-
-  throw new Error("Unable to set prompt text (composer not accepting input).");
+  throw new Error("Unable to attach prompt file (composer not accepting input).");
 }
 
 function clickSendPrompt(): boolean {
@@ -698,10 +769,8 @@ async function waitForAnswerSettle(
 }
 
 async function sendFilledPrompt(timeoutMs: number): Promise<void> {
-  const waitMs = 20_000;
+  const waitMs = hasPromptFileAttachment() ? 30_000 : 20_000;
   logChatGpt("wait-send", {
-    pastedFile: hasPastedFileAttachment(),
-    uploading: isPastedFileUploading(),
     timeoutMs: waitMs,
     snapshot: getComposerSnapshot(),
   });
@@ -777,8 +846,6 @@ export async function submitPromptAndGetResult(
   logChatGpt("submit:filled", {
     ms: Date.now() - started,
     looksSet: promptLooksSet(prompt),
-    pastedFile: hasPastedFileAttachment(),
-    uploading: isPastedFileUploading(),
     snapshot: getComposerSnapshot(),
   });
 

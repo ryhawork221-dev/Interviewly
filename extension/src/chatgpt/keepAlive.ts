@@ -136,43 +136,51 @@ async function findChatGptFrameDebuggee(
   return { tabId };
 }
 
-function pasteModifiers(): number {
+function accelModifiers(): number {
   const platform = `${navigator.platform ?? ""} ${navigator.userAgent ?? ""}`;
   return /Mac|iPhone|iPad/i.test(platform) ? 4 : 2;
 }
 
-async function dispatchKeyChord(
-  debuggee: chrome.debugger.Debuggee,
-  key: string,
-  code: string,
-  vk: number
-): Promise<void> {
-  const modifiers = pasteModifiers();
+async function selectAllInComposer(debuggee: chrome.debugger.Debuggee): Promise<void> {
+  const modifiers = accelModifiers();
   await sendCommandOn(debuggee, "Input.dispatchKeyEvent", {
     type: "keyDown",
     modifiers,
-    key,
-    code,
-    windowsVirtualKeyCode: vk,
+    key: "a",
+    code: "KeyA",
+    windowsVirtualKeyCode: 65,
   });
   await sendCommandOn(debuggee, "Input.dispatchKeyEvent", {
     type: "keyUp",
     modifiers,
-    key,
-    code,
-    windowsVirtualKeyCode: vk,
+    key: "a",
+    code: "KeyA",
+    windowsVirtualKeyCode: 65,
   });
 }
 
-/** Select-all + paste into the focused ChatGPT composer (clipboard must already hold the prompt). */
-export async function cdpPasteChatGpt(tabId: number, logicalFrameId?: string): Promise<void> {
+/**
+ * Select-all + trusted insert into the focused ChatGPT composer.
+ * Only used for short prompts; large text freezes ProseMirror.
+ */
+export async function cdpInsertTextChatGpt(
+  tabId: number,
+  text: string,
+  logicalFrameId?: string
+): Promise<void> {
   const started = Date.now();
   await keepChatGptTabAlive(tabId);
   const debuggee = await findChatGptFrameDebuggee(tabId, logicalFrameId);
-  await dispatchKeyChord(debuggee, "a", "KeyA", 65);
-  await sleep(40);
-  await dispatchKeyChord(debuggee, "v", "KeyV", 86);
-  logCdp("paste", { tabId, logicalFrameId, ms: Date.now() - started, debuggee });
+  await selectAllInComposer(debuggee);
+  await sleep(20);
+  await sendCommandOn(debuggee, "Input.insertText", { text });
+  logCdp("insertText", {
+    tabId,
+    logicalFrameId,
+    chars: text.length,
+    ms: Date.now() - started,
+    debuggee,
+  });
 }
 
 export async function releaseChatGptTabKeepAlive(tabId: number): Promise<void> {

@@ -1,10 +1,11 @@
 import { dispatchRealMouseClick } from "./bot/dispatchRealMouseClick";
 import {
-  cdpPasteChatGpt,
+  cdpInsertTextChatGpt,
   keepChatGptTabAlive,
   releaseAllChatGptTabKeepAlives,
   releaseChatGptTabKeepAlive,
 } from "./chatgpt/keepAlive";
+import { execAttachPromptFile } from "./chatgpt/attachPromptFileMain";
 import { execReadAssistantCode } from "./chatgpt/readAssistantCodeMain";
 import {
   CHATGPT_PAGE_PORT,
@@ -246,6 +247,26 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg?.action === "chatgptAttachPromptFile") {
+    const tabId = sender.tab?.id;
+    const frameId = sender.frameId;
+    const text = typeof msg.text === "string" ? msg.text : "";
+    const fileName = typeof msg.fileName === "string" ? msg.fileName : "prompt.txt";
+    if (tabId == null || typeof frameId !== "number" || !text) {
+      sendResponse({ ok: false });
+      return true;
+    }
+    void execAttachPromptFile(tabId, frameId, text, fileName)
+      .then((ok) => sendResponse({ ok }))
+      .catch((error) =>
+        sendResponse({
+          ok: false,
+          error: error instanceof Error ? error.message : "MAIN-world file attach failed",
+        })
+      );
+    return true;
+  }
+
   if (msg?.action === "chatgptReadAssistantCodeMain") {
     const tabId = sender.tab?.id;
     const frameId = sender.frameId;
@@ -265,19 +286,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
-  if (msg?.action === "chatgptCdpPaste") {
+  if (msg?.action === "chatgptCdpInsertText") {
     const tabId = typeof msg.tabId === "number" ? msg.tabId : sender.tab?.id;
     const logicalFrameId = typeof msg.logicalFrameId === "string" ? msg.logicalFrameId : undefined;
-    if (tabId == null) {
-      sendResponse({ ok: false, error: "Invalid ChatGPT CDP paste" });
+    const text = typeof msg.text === "string" ? msg.text : "";
+    if (tabId == null || !text) {
+      sendResponse({ ok: false, error: "Invalid ChatGPT CDP insertText" });
       return true;
     }
-    void cdpPasteChatGpt(tabId, logicalFrameId)
+    void cdpInsertTextChatGpt(tabId, text, logicalFrameId)
       .then(() => sendResponse({ ok: true }))
       .catch((error) =>
         sendResponse({
           ok: false,
-          error: error instanceof Error ? error.message : "CDP paste failed",
+          error: error instanceof Error ? error.message : "CDP insertText failed",
         })
       );
     return true;

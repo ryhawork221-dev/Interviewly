@@ -194,30 +194,6 @@ export async function sendToChatGptIframeElement<T = Record<string, unknown>>(
     findMs: Date.now() - findStarted,
   });
 
-  if (action === "chatgptSubmitPrompt" || action === "chatgptNewChat") {
-    const prompt =
-      message && typeof message === "object" && "prompt" in message
-        ? String((message as { prompt?: unknown }).prompt ?? "")
-        : message && typeof message === "object" && "initialPrompt" in message
-          ? String((message as { initialPrompt?: unknown }).initialPrompt ?? "")
-          : "";
-    if (prompt) {
-      const copyStarted = Date.now();
-      try {
-        await navigator.clipboard.writeText(prompt);
-        console.log("[chatgpt-iframe] clipboard-write", {
-          chars: prompt.length,
-          ms: Date.now() - copyStarted,
-        });
-      } catch (error) {
-        console.warn("[chatgpt-iframe] clipboard-write failed", {
-          error,
-          ms: Date.now() - copyStarted,
-        });
-      }
-    }
-  }
-
   const sendStarted = Date.now();
   try {
     const result = await sendToChatGptScript<T>(tabId, message, { frameId });
