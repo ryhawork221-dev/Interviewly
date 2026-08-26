@@ -154,34 +154,57 @@ function getAddFileButton(): HTMLElement | null {
   return null;
 }
 
-function hasPromptFileAttachment(): boolean {
+function isPromptFileLabel(label: string): boolean {
+  return /prompt(?:\([^)]*\))?\.txt/i.test(label);
+}
+
+function promptFileTiles(): HTMLElement[] {
   const form = getComposerForm();
-  if (!form) return false;
-  if (form.querySelector(".cursor-wait")) return true;
-  if (form.querySelector('button[name="expand-file-tile"]')) return true;
+  if (!form) return [];
   const nodes = form.querySelectorAll<HTMLElement>(
     '[role="group"], [class*="file-tile"], [data-testid*="file"]'
   );
+  const tiles: HTMLElement[] = [];
   for (const node of nodes) {
-    const label = `${node.getAttribute("aria-label") ?? ""} ${node.innerText ?? ""}`.toLowerCase();
-    if (label.includes("prompt.txt") || (label.includes("prompt") && label.includes(".txt"))) {
-      return true;
-    }
+    const label = `${node.getAttribute("aria-label") ?? ""} ${node.innerText ?? ""}`;
+    if (isPromptFileLabel(label)) tiles.push(node);
   }
-  return false;
+  return tiles;
+}
+
+function hasPromptFileAttachment(): boolean {
+  const form = getComposerForm();
+  if (!form) return false;
+  if (form.querySelector('button[name="expand-file-tile"]')) return true;
+  return promptFileTiles().length > 0;
+}
+
+function isVisibleIndicator(el: Element | null): boolean {
+  return el instanceof HTMLElement && isVisible(el);
 }
 
 function isFileUploading(): boolean {
   const form = getComposerForm();
   if (!form) return false;
-  if (form.querySelector(".cursor-wait")) return true;
-  if (!hasPromptFileAttachment()) return false;
-  const send = getFirstElement<HTMLButtonElement>(SELECTORS.sendBtn);
-  return Boolean(send && !isSubmitEnabled(send));
+  if (isVisibleIndicator(form.querySelector(".cursor-wait"))) return true;
+  if (isVisibleIndicator(form.querySelector('[aria-busy="true"]'))) return true;
+  for (const tile of promptFileTiles()) {
+    const spinners = tile.querySelectorAll(".cursor-wait, [aria-busy='true'], [class*='animate-spin']");
+    for (const spinner of spinners) {
+      if (isVisibleIndicator(spinner)) return true;
+    }
+  }
+  return false;
+}
+
+function hasPromptFilePending(): boolean {
+  return hasPromptFileAttachment() || isFileUploading();
 }
 
 function hasPromptFileReady(): boolean {
-  return hasPromptFileAttachment() && !isFileUploading();
+  if (!hasPromptFileAttachment()) return false;
+  if (isSendButtonAvailable()) return true;
+  return !isFileUploading();
 }
 
 export type ComposerSnapshot = {
@@ -338,7 +361,6 @@ function assignFileToInput(input: HTMLInputElement, file: File): boolean {
       return false;
     }
   }
-  input.dispatchEvent(new Event("input", { bubbles: true }));
   input.dispatchEvent(new Event("change", { bubbles: true }));
   return [...(input.files ?? [])].some((entry) => entry.name === file.name);
 }
@@ -385,6 +407,41 @@ async function attachPromptFileInPageWorld(prompt: string): Promise<boolean> {
   }
 }
 
+async function removeExtraPromptFiles(): Promise<void> {
+  for (let i = 0; i < 4 && promptFileTiles().length > 1; i++) {
+    const tiles = promptFileTiles();
+    const extra = tiles[tiles.length - 1];
+    const btn = extra
+      ? [...extra.querySelectorAll("button")].find((el) =>
+          REMOVE_FILE_BTN_RE.test(el.getAttribute("aria-label") ?? "")
+        )
+      : undefined;
+    if (!(btn instanceof HTMLElement)) break;
+    clickLikeUser(btn);
+    await sleep(200);
+  }
+}
+
+async function finishPromptFileFill(): Promise<void> {
+  await removeExtraPromptFiles();
+  if (isSendButtonAvailable()) return;
+  if (!composerText().trim()) setPromptValueLocal(FILE_PROMPT_HINT);
+}
+
+async function waitForAttachedPromptFile(timeoutMs: number): Promise<boolean> {
+  const pending = await waitUntil(() => hasPromptFilePending(), {
+    timeoutMs: Math.min(timeoutMs, 4000),
+    intervalMs: 100,
+    label: "file-pending",
+  });
+  if (!pending) return false;
+  return waitUntil(() => hasPromptFileReady(), {
+    timeoutMs,
+    intervalMs: 150,
+    label: "file-ready",
+  });
+}
+
 async function attachPromptAsFile(prompt: string): Promise<boolean> {
   const started = Date.now();
   await clearComposerAttachments();
@@ -397,35 +454,36 @@ async function attachPromptAsFile(prompt: string): Promise<boolean> {
     snapshot: getComposerSnapshot(),
   });
 
-  let ready = await waitUntil(() => hasPromptFileReady(), {
-    timeoutMs: isolated ? 4000 : 800,
-    intervalMs: 150,
-    label: "file-attached",
-  });
-  for (let i = 0; i < 3 && !ready; i++) {
-    if (i > 0) await sleep(400);
-    const addBtn = getAddFileButton();
-    if (addBtn) {
-      clickLikeUser(addBtn);
-      await sleep(200);
-    }
-    const page = await attachPromptFileInPageWorld(prompt);
-    logChatGpt("fill-file:page-world", {
-      ms: Date.now() - started,
-      attempt: i,
-      ok: page,
-      snapshot: getComposerSnapshot(),
-    });
-    ready = await waitUntil(() => hasPromptFileReady(), {
-      timeoutMs: 8000,
-      intervalMs: 150,
-      label: "file-attached-main",
-    });
+  if (await waitForAttachedPromptFile(isolated ? 30000 : 2500)) {
+    await finishPromptFileFill();
+    logChatGpt("fill-file", { ms: Date.now() - started, ready: true, via: "isolated" });
+    return true;
   }
 
-  if (ready && !composerText().trim()) {
-    setPromptValueLocal(FILE_PROMPT_HINT);
+  if (hasPromptFilePending() || hasPromptFileAttachment()) {
+    await waitUntil(() => hasPromptFileReady(), {
+      timeoutMs: 30000,
+      intervalMs: 150,
+      label: "file-ready-hold",
+    });
+    await finishPromptFileFill();
+    logChatGpt("fill-file", {
+      ms: Date.now() - started,
+      ready: hasPromptFileReady(),
+      via: "isolated-pending",
+    });
+    return hasPromptFileAttachment();
   }
+
+  // Isolated assign did not start an upload — try the page-world input once.
+  const page = await attachPromptFileInPageWorld(prompt);
+  logChatGpt("fill-file:page-world", {
+    ms: Date.now() - started,
+    ok: page,
+    snapshot: getComposerSnapshot(),
+  });
+  const ready = await waitForAttachedPromptFile(30000);
+  if (ready) await finishPromptFileFill();
   logChatGpt("fill-file", {
     ms: Date.now() - started,
     ready,
@@ -769,7 +827,7 @@ async function waitForAnswerSettle(
 }
 
 async function sendFilledPrompt(timeoutMs: number): Promise<void> {
-  const waitMs = hasPromptFileAttachment() ? 30_000 : 20_000;
+  const waitMs = 10_000;
   logChatGpt("wait-send", {
     timeoutMs: waitMs,
     snapshot: getComposerSnapshot(),
@@ -783,6 +841,7 @@ async function sendFilledPrompt(timeoutMs: number): Promise<void> {
     throw new Error("Send button not available after setting prompt.");
   }
 
+  if (hasPromptFileAttachment()) await sleep(1000);
   if (!clickSendPrompt()) throw new Error("Send button not available.");
 }
 
