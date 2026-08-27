@@ -11,6 +11,7 @@ import {
   SearchIcon,
 } from "lucide-react";
 import type { ApplicationInterviewListRow } from "@/components/applicationDetailTypes";
+import { JobTitleLink } from "@/components/JobTitleLink";
 import { ProfileNameLink } from "@/components/ProfileNameLink";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -394,6 +395,7 @@ export function InterviewCalendarSearch({
                     {applications.map((app) => {
                       const company = app.associatedJob?.company?.trim() || "—";
                       const title = app.associatedJob?.title?.trim() || "—";
+                      const jobLink = app.associatedJob?.link?.trim() || null;
                       const profileId = app.associatedProfile;
                       const profileName =
                         profileMap[profileId] || profileId || "—";
@@ -405,6 +407,7 @@ export function InterviewCalendarSearch({
                           applicationId={app._id}
                           company={company}
                           title={title}
+                          jobLink={jobLink}
                           profileId={profileId}
                           profileName={profileName}
                           profileColor={
@@ -472,6 +475,7 @@ function AppResultRows({
   applicationId,
   company,
   title,
+  jobLink,
   profileId,
   profileName,
   profileColor,
@@ -492,6 +496,7 @@ function AppResultRows({
   applicationId: string;
   company: string;
   title: string;
+  jobLink?: string | null;
   profileId: string;
   profileName: string;
   profileColor?: string | null;
@@ -515,8 +520,14 @@ function AppResultRows({
         <td className="min-w-40 max-w-56 truncate px-2 py-2 font-medium text-foreground" title={company}>
           {company}
         </td>
-        <td className="max-w-44 truncate px-2 py-2 text-foreground" title={title}>
-          {title}
+        <td className="max-w-44 px-2 py-2">
+          <JobTitleLink
+            title={title}
+            link={jobLink}
+            className="text-foreground"
+            linkClassName="py-px underline-offset-2 hover:underline"
+            onLinkClick={(e) => e.stopPropagation()}
+          />
         </td>
         <td className="w-0 max-w-32 px-1.5 py-2">
           <ProfileNameLink
