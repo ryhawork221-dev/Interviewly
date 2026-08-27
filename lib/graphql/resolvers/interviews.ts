@@ -3,7 +3,7 @@ import { collections } from "@/lib/db";
 import { todayDayKey } from "@/lib/appTimezone";
 import { nextInterviewRoundForNewRow } from "@/lib/interviewHistory";
 import { interviewDetailSlug, parseInterviewDetailSlug } from "@/lib/interviewSlug";
-import { interviewScheduledAtMs, isInterviewPast } from "@/lib/interviewScheduledAt";
+import { interviewScheduledAtMs, isInterviewPast, type InterviewScheduleFields } from "@/lib/interviewScheduledAt";
 import { normalizeInterviewForStorage } from "@/lib/interviewNormalize";
 import { serializeInterviewForClient } from "@/lib/interviewSerialize";
 import {
@@ -425,13 +425,26 @@ export const interviewMutationResolvers = {
         };
       }
 
-      await ivColl.updateMany(
-        {
+      const previous = await ivColl
+        .find({
           associatedApplication: appOid,
           status: { $in: ["scheduled", "waiting_feedback"] as InterviewWorkflowStatus[] },
-        },
-        { $set: { status: "pass" as InterviewWorkflowStatus, updatedAt: now } }
-      );
+        })
+        .project({ _id: 1, interview: 1, status: 1 })
+        .toArray();
+      const nowMs = now.getTime();
+      const passIds = previous
+        .filter((doc) => {
+          if (doc.status !== "scheduled") return true;
+          return isInterviewPast(doc.interview as InterviewScheduleFields | null | undefined, nowMs);
+        })
+        .map((doc) => doc._id as ObjectId);
+      if (passIds.length) {
+        await ivColl.updateMany(
+          { _id: { $in: passIds } },
+          { $set: { status: "pass" as InterviewWorkflowStatus, updatedAt: now } }
+        );
+      }
 
       const siblings = await ivColl
         .find({ associatedApplication: appOid })
