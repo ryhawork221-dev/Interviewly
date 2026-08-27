@@ -8,6 +8,7 @@ import {
   EllipsisVertical,
   Eye,
   Loader2Icon,
+  RotateCcw,
   SearchIcon,
 } from "lucide-react";
 import type { ApplicationInterviewListRow } from "@/components/applicationDetailTypes";
@@ -38,8 +39,11 @@ import {
   loadApplications,
   loadInterviews,
   updateApplicationsStatus,
+  updateInterview,
 } from "@/lib/graphql/api";
 import { interviewDayKey } from "@/lib/appTimezone";
+import { interviewScheduledAtMs } from "@/lib/interviewScheduledAt";
+import { interviewDetailSlug } from "@/lib/interviewSlug";
 import { resolveProfileColor } from "@/lib/profileTimelineColor";
 import { toastPromise } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -118,6 +122,36 @@ function sortInterviewRows(list: ApplicationInterviewListRow[]) {
     const tb = b.interview?.time ?? "";
     return tb.localeCompare(ta);
   });
+}
+
+function latestInterviewForApp(
+  interviews: ApplicationInterviewListRow[]
+): ApplicationInterviewListRow | null {
+  if (interviews.length === 0) return null;
+  let best: ApplicationInterviewListRow | null = null;
+  let bestStart = -Infinity;
+  let bestRound = -Infinity;
+  for (const row of interviews) {
+    const start = interviewScheduledAtMs(row.interview);
+    if (start === null) continue;
+    const roundRaw = (row.interview as { round?: number | string | null } | null | undefined)?.round;
+    const round =
+      roundRaw === undefined || roundRaw === null || `${roundRaw}`.trim() === ""
+        ? 0
+        : Number(roundRaw);
+    const roundN = Number.isFinite(round) ? round : 0;
+    if (roundN > bestRound || (roundN === bestRound && start >= bestStart)) {
+      bestStart = start;
+      bestRound = roundN;
+      best = row;
+    }
+  }
+  if (best) return best;
+  return [...interviews].sort((a, b) => {
+    const ua = Date.parse(a.updatedAt ?? "") || 0;
+    const ub = Date.parse(b.updatedAt ?? "") || 0;
+    return ub - ua;
+  })[0] ?? null;
 }
 
 async function loadInterviewsForApplicationIds(
@@ -298,6 +332,33 @@ export function InterviewCalendarSearch({
     [onScheduleCreated, schedulingId]
   );
 
+  const handleReschedule = useCallback(
+    async (applicationId: string, interviewId: string) => {
+      if (schedulingId) return;
+      setSchedulingId(applicationId);
+      try {
+        await toastPromise(
+          updateInterview({
+            slug: interviewDetailSlug(applicationId, interviewId),
+            reschedule: true,
+          }),
+          {
+            loading: "Rescheduling…",
+            success: "Interview rescheduled",
+            error: (e) => (e instanceof Error ? e.message : "Reschedule failed"),
+          }
+        );
+        setOpen(false);
+        onScheduleCreated();
+      } catch {
+        // toastPromise surfaced the error
+      } finally {
+        setSchedulingId(null);
+      }
+    },
+    [onScheduleCreated, schedulingId]
+  );
+
   const handleChangeStatus = useCallback(
     async (applicationId: string, status: string) => {
       const prev = applications.find((a) => a._id === applicationId)?.status;
@@ -423,8 +484,14 @@ export function InterviewCalendarSearch({
                           interviews={interviews}
                           menuDisabled={Boolean(schedulingId)}
                           scheduleBusy={busy}
+                          canReschedule={Boolean(latestInterviewForApp(interviews))}
                           onSchedule={() => {
                             void handleSchedule(app._id);
+                          }}
+                          onReschedule={() => {
+                            const last = latestInterviewForApp(interviews);
+                            if (!last) return;
+                            void handleReschedule(app._id, last._id);
                           }}
                           onChangeStatus={(status) => {
                             void handleChangeStatus(app._id, status);
@@ -488,7 +555,9 @@ function AppResultRows({
   interviews,
   menuDisabled,
   scheduleBusy,
+  canReschedule,
   onSchedule,
+  onReschedule,
   onChangeStatus,
   onClose,
   onSelectInterview,
@@ -509,7 +578,9 @@ function AppResultRows({
   interviews: ApplicationInterviewListRow[];
   menuDisabled: boolean;
   scheduleBusy: boolean;
+  canReschedule: boolean;
   onSchedule: () => void;
+  onReschedule: () => void;
   onChangeStatus: (status: string) => void;
   onClose: () => void;
   onSelectInterview: (interview: ApplicationInterviewListRow) => void;
@@ -586,6 +657,13 @@ function AppResultRows({
               >
                 <CalendarPlus />
                 Schedule
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={menuDisabled || !canReschedule}
+                onClick={() => onReschedule()}
+              >
+                <RotateCcw />
+                Reschedule
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuSub>

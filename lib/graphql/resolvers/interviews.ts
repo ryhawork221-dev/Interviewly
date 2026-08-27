@@ -516,12 +516,10 @@ export const interviewMutationResolvers = {
       const now = new Date();
 
       if (args.reschedule === true) {
-        if (existing.status !== "scheduled") {
-          throw badRequest("Only scheduled interviews can be rescheduled");
-        }
         const otherScheduling = await ivColl.findOne({
           associatedApplication: applicationOid,
           status: "scheduling" as InterviewWorkflowStatus,
+          _id: { $ne: interviewOid },
         });
         if (otherScheduling) {
           throw badRequest(
@@ -552,7 +550,7 @@ export const interviewMutationResolvers = {
         const newId = insertResult.insertedId;
 
         const markPrev = await ivColl.updateOne(
-          { _id: interviewOid, status: "scheduled" as InterviewWorkflowStatus },
+          { _id: interviewOid },
           {
             $set: {
               status: "rescheduled" as InterviewWorkflowStatus,

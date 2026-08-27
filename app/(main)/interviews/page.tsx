@@ -1050,6 +1050,11 @@ function InterviewsPageContent() {
     setPlacementMovingId((id) => (id === interviewId ? null : id));
   }, []);
 
+  const handleScheduleCreated = useCallback(() => {
+    setSidePanel("schedule");
+    void loadScheduleRows({ silent: true });
+  }, [loadScheduleRows, setSidePanel]);
+
   const handleDeleteDraggedSchedule = useCallback(async (row: SchedulePanelRow) => {
     if (
       !confirm(
@@ -1637,6 +1642,7 @@ function InterviewsPageContent() {
                   fillHeight
                   {...timelinePlacementProps}
                   onSelectHistoryInterview={focusInterviewOnCalendar}
+                  onScheduleCreated={handleScheduleCreated}
                 />
               ) : null}
               {calendarView === "day" ? (
@@ -1667,6 +1673,7 @@ function InterviewsPageContent() {
                   fillHeight
                   {...timelinePlacementProps}
                   onSelectHistoryInterview={focusInterviewOnCalendar}
+                  onScheduleCreated={handleScheduleCreated}
                 />
               ) : null}
             </div>

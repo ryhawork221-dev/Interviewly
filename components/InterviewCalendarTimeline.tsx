@@ -54,7 +54,7 @@ import {
   calendarDayDropId,
   isScheduleDragData,
 } from "@/lib/scheduleDrag";
-import { isInterviewPast, isInterviewStartInPast } from "@/lib/interviewScheduledAt";
+import { interviewScheduledAtMs, isInterviewPast, isInterviewStartInPast } from "@/lib/interviewScheduledAt";
 import type { AvailabilityDay } from "@/lib/interviewAvailability";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
 import {
@@ -62,7 +62,7 @@ import {
   profileSlotStyle,
   resolveProfileColor,
 } from "@/lib/profileTimelineColor";
-import { deleteInterview, updateInterview } from "@/lib/graphql/api";
+import { createInterview, deleteInterview, updateInterview } from "@/lib/graphql/api";
 import { toastPromise } from "@/lib/toast";
 import { InterviewCalendarSlotHoverCard } from "@/components/InterviewCalendarSlotHoverCard";
 import { InterviewDescriptionSheet } from "@/components/InterviewDescriptionSheet";
@@ -71,7 +71,15 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { BubbleReactions } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
-import { CircleDot, Eye, Trash2, User, Video } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { CalendarPlus, CircleDot, Eye, RotateCcw, Trash2, User, Video } from "lucide-react";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -284,6 +292,38 @@ function slotRoundLabel(iv: InterviewDetails | null | undefined): string | null 
   return String(r).trim();
 }
 
+/** Latest interview slot for an application: highest round, then latest start. */
+function latestTimeSlotId(
+  rows: {
+    _id: string;
+    interview?: {
+      date?: string;
+      time?: string;
+      round?: number | string | null;
+    } | null;
+  }[]
+): string | null {
+  let bestId: string | null = null;
+  let bestStart = -Infinity;
+  let bestRound = -Infinity;
+  for (const row of rows) {
+    const start = interviewScheduledAtMs(row.interview);
+    if (start === null) continue;
+    const roundRaw = row.interview?.round;
+    const round =
+      roundRaw === undefined || roundRaw === null || `${roundRaw}`.trim() === ""
+        ? 0
+        : Number(roundRaw);
+    const roundN = Number.isFinite(round) ? round : 0;
+    if (roundN > bestRound || (roundN === bestRound && start >= bestStart)) {
+      bestStart = start;
+      bestRound = roundN;
+      bestId = row._id;
+    }
+  }
+  return bestId;
+}
+
 function SlotRoundBadge({
   round,
   variant,
@@ -349,6 +389,8 @@ function InterviewTimelineSlot({
   onGeometryCommit,
   resolveDropPoint,
   onSelectHistoryInterview,
+  isLatestInterview,
+  onScheduleCreated,
 }: {
   row: TimelineInterviewRow;
   headline: string;
@@ -394,6 +436,8 @@ function InterviewTimelineSlot({
     durationMinutes: number
   ) => { date: string; time: string; startMinutes: number } | null;
   onSelectHistoryInterview?: (interview: ApplicationInterviewListRow) => void;
+  isLatestInterview?: boolean;
+  onScheduleCreated?: () => void;
 }) {
   const st = row.status;
   const isRescheduled = st === "rescheduled";
@@ -422,6 +466,8 @@ function InterviewTimelineSlot({
     move: (e: PointerEvent) => void;
     up: (e: PointerEvent) => void;
   } | null>(null);
+  const [queueBusy, setQueueBusy] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<"schedule" | "reschedule" | null>(null);
 
   let slotClass: string;
   let headlineClass: string;
@@ -555,6 +601,49 @@ function InterviewTimelineSlot({
       onDeleted(row._id);
     } catch {
       // toastPromise surfaced the error
+    }
+  };
+
+  const showQueueActions = Boolean(isLatestInterview) && !placementEditable;
+
+  const handleSchedule = async () => {
+    const appId = row.associatedApplication?.trim();
+    if (!appId || queueBusy) return;
+    setQueueBusy(true);
+    try {
+      await toastPromise(createInterview(appId), {
+        loading: "Adding to schedule…",
+        success: "Added to schedule queue",
+        error: (e) => (e instanceof Error ? e.message : "Failed to schedule"),
+      });
+      if (isPast && (st === "scheduled" || st === "waiting_feedback")) {
+        onStatusChanged(row._id, "pass");
+      }
+      setConfirmAction(null);
+      onScheduleCreated?.();
+    } catch {
+      // toastPromise surfaced the error
+    } finally {
+      setQueueBusy(false);
+    }
+  };
+
+  const handleReschedule = async () => {
+    if (queueBusy) return;
+    setQueueBusy(true);
+    try {
+      await toastPromise(updateInterview({ slug, reschedule: true }), {
+        loading: "Rescheduling…",
+        success: "Interview rescheduled",
+        error: (e) => (e instanceof Error ? e.message : "Reschedule failed"),
+      });
+      onStatusChanged(row._id, "rescheduled");
+      setConfirmAction(null);
+      onScheduleCreated?.();
+    } catch {
+      // toastPromise surfaced the error
+    } finally {
+      setQueueBusy(false);
     }
   };
 
@@ -717,6 +806,7 @@ function InterviewTimelineSlot({
   }, []);
 
   return (
+    <>
     <ContextMenu>
       <InterviewCalendarSlotHoverCard
         row={row}
@@ -850,6 +940,24 @@ function InterviewTimelineSlot({
           <Eye />
           View
         </ContextMenuItem>
+        {showQueueActions ? (
+          <>
+            <ContextMenuItem
+              disabled={queueBusy}
+              onClick={() => setConfirmAction("schedule")}
+            >
+              <CalendarPlus />
+              Schedule
+            </ContextMenuItem>
+            <ContextMenuItem
+              disabled={queueBusy}
+              onClick={() => setConfirmAction("reschedule")}
+            >
+              <RotateCcw />
+              Reschedule
+            </ContextMenuItem>
+          </>
+        ) : null}
         <ContextMenuSub>
           <ContextMenuSubTrigger>
             <CircleDot />
@@ -922,6 +1030,55 @@ function InterviewTimelineSlot({
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
+    <Dialog
+      open={confirmAction != null}
+      onOpenChange={(open) => {
+        if (!open && !queueBusy) setConfirmAction(null);
+      }}
+    >
+      <DialogContent className="sm:max-w-md" showCloseButton={!queueBusy}>
+        <DialogHeader>
+          <DialogTitle>
+            {confirmAction === "reschedule"
+              ? "Reschedule interview?"
+              : "Schedule new interview?"}
+          </DialogTitle>
+          <DialogDescription>
+            {confirmAction === "reschedule"
+              ? "This interview will stay on file as “Rescheduled” with the same details, and a new scheduling row will appear on the Schedule tab for a new slot."
+              : "A new row will appear on the Schedule tab so you can pick a date and time."}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={queueBusy}
+            onClick={() => setConfirmAction(null)}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            disabled={queueBusy}
+            onClick={() => {
+              void (confirmAction === "reschedule"
+                ? handleReschedule()
+                : handleSchedule());
+            }}
+          >
+            {queueBusy
+              ? confirmAction === "reschedule"
+                ? "Rescheduling…"
+                : "Scheduling…"
+              : confirmAction === "reschedule"
+                ? "Reschedule"
+                : "Schedule"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    </>
   );
 }
 
@@ -961,6 +1118,7 @@ export function InterviewCalendarTimeline({
   onPlacementMoveEnd,
   onSlotGeometryCommit,
   onSelectHistoryInterview,
+  onScheduleCreated,
 }: {
   mode: "week" | "day";
   columnDays: Date[];
@@ -1018,6 +1176,8 @@ export function InterviewCalendarTimeline({
   ) => void;
   /** Jump calendar to another interview from the slot hover history list. */
   onSelectHistoryInterview?: (interview: ApplicationInterviewListRow) => void;
+  /** After Schedule / Reschedule, e.g. open the schedule panel and refresh the queue. */
+  onScheduleCreated?: () => void;
 }) {
   const now = useNowTick(60_000);
   const tz = useMemo(() => appTzAbbrev(), []);
@@ -1033,6 +1193,26 @@ export function InterviewCalendarTimeline({
     () => eventsForColumns(columnDays, interviews, placementSlotIds),
     [columnDays, interviews, placementSlotIds]
   );
+
+  const latestSlotIdByApplication = useMemo(() => {
+    const byApp: Record<string, Parameters<typeof latestTimeSlotId>[0]> = {};
+    for (const row of interviews) {
+      const appId = row.associatedApplication;
+      if (!appId) continue;
+      (byApp[appId] ??= []).push(row);
+    }
+    if (historyByApplication) {
+      for (const [appId, rows] of Object.entries(historyByApplication)) {
+        if (rows.length) byApp[appId] = rows;
+      }
+    }
+    const latest: Record<string, string> = {};
+    for (const [appId, rows] of Object.entries(byApp)) {
+      const id = latestTimeSlotId(rows);
+      if (id) latest[appId] = id;
+    }
+    return latest;
+  }, [historyByApplication, interviews]);
 
   const resolveDropPoint = useCallback(
     (clientX: number, clientY: number, durationMinutes: number) => {
@@ -1450,6 +1630,11 @@ export function InterviewCalendarTimeline({
                               placementEditable ? resolveDropPoint : undefined
                             }
                             onSelectHistoryInterview={onSelectHistoryInterview}
+                            isLatestInterview={
+                              latestSlotIdByApplication[ev.row.associatedApplication] ===
+                              ev.row._id
+                            }
+                            onScheduleCreated={onScheduleCreated}
                           />
                         );
                       })}
