@@ -145,15 +145,15 @@ function CopyableValue({ value, singleLine }: { value: string; singleLine?: bool
       onClick={() => void handleCopy()}
       title={copied ? "Copied" : "Copy"}
       className={cn(
-        "group/copy max-w-full cursor-pointer items-start gap-0.5 text-left font-medium",
+        "group/copy max-w-full cursor-pointer items-center gap-0.5 text-left font-medium",
         singleLine ? "flex min-w-0" : "inline-flex"
       )}
     >
       <span className={singleLine ? "min-w-0 truncate" : "min-w-0 wrap-break-word"}>{value}</span>
       {copied ? (
-        <CheckIcon className="mt-0.5 size-2.5 shrink-0 text-emerald-600" />
+        <CheckIcon className="size-2.5 shrink-0 text-emerald-600" />
       ) : (
-        <CopyIcon className="mt-0.5 size-2.5 shrink-0 opacity-0 group-hover/copy:opacity-100" />
+        <CopyIcon className="size-2.5 shrink-0 opacity-0 group-hover/copy:opacity-100" />
       )}
     </button>
   );
@@ -942,9 +942,12 @@ export default function ApplyBatchSection({ hideQuestions = false }: { hideQuest
     <div className="space-y-3">
       <div className="flex items-end gap-2">
         <Field className="min-w-0 flex-1 gap-1">
-          <WithHelp help="Loads the 5 earliest applying (non-bot) applications for the selected profile, opens their job tabs, replaces 1.pdf–5.pdf in Downloads (same order), and use the menu on each row to download again, mark applied, or delete.">
-            <FieldLabel>Profile</FieldLabel>
-          </WithHelp>
+          <div className="flex items-center gap-2">
+            <WithHelp help="Loads the 5 earliest applying (non-bot) applications for the selected profile, opens their job tabs, replaces 1.pdf–5.pdf in Downloads (same order), and use the menu on each row to download again, mark applied, or delete.">
+              <FieldLabel>Profile</FieldLabel>
+            </WithHelp>
+            <CopyableValue value="W:Xy7B7-DaYw5xZ#" singleLine />
+          </div>
           <DropdownMenu>
             <DropdownMenuTrigger
               disabled={loading || profiles.length === 0}
