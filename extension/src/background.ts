@@ -257,7 +257,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return true;
     }
     void execAttachPromptFile(tabId, frameId, text, fileName)
-      .then((ok) => sendResponse({ ok }))
+      .then((result) => sendResponse(result))
       .catch((error) =>
         sendResponse({
           ok: false,

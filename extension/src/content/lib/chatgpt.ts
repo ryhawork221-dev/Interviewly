@@ -124,7 +124,7 @@ function getComposerForm(): HTMLElement | null {
 
 const PROMPT_FILE_NAME = "prompt.txt";
 const FILE_PROMPT_HINT = "Read and follow the attached prompt.txt.";
-const ADD_FILE_BTN_RE = /add (photos|files)|attach files|upload files/i;
+const ADD_FILE_BTN_RE = /add (photos|files)|attach files|upload files|files and more/i;
 const REMOVE_FILE_BTN_RE = /remove (file|attachment)|remove prompt/i;
 
 function isTextCapableFileInput(input: HTMLInputElement): boolean {
@@ -145,6 +145,11 @@ function getComposerFileInputs(): HTMLInputElement[] {
 }
 
 function getAddFileButton(): HTMLElement | null {
+  const byTestId = document.querySelector<HTMLElement>(
+    '[data-testid="composer-plus-btn"], #composer-plus-btn'
+  );
+  if (byTestId && isVisible(byTestId)) return byTestId;
+
   const root: ParentNode = getComposerForm() ?? document;
   for (const btn of root.querySelectorAll("button")) {
     if (!(btn instanceof HTMLElement) || !isVisible(btn)) continue;
@@ -154,8 +159,9 @@ function getAddFileButton(): HTMLElement | null {
   return null;
 }
 
+/** Match ChatGPT's renamed chips: prompt.txt, prompt(20260825-203846).txt, etc. */
 function isPromptFileLabel(label: string): boolean {
-  return /prompt(?:\([^)]*\))?\.txt/i.test(label);
+  return /prompt(?:\([^)]*\))?\.txt/i.test(label) || (/\.txt\b/i.test(label) && /document/i.test(label));
 }
 
 function promptFileTiles(): HTMLElement[] {
@@ -167,7 +173,7 @@ function promptFileTiles(): HTMLElement[] {
   const tiles: HTMLElement[] = [];
   for (const node of nodes) {
     const label = `${node.getAttribute("aria-label") ?? ""} ${node.innerText ?? ""}`;
-    if (isPromptFileLabel(label)) tiles.push(node);
+    if (isPromptFileLabel(label) || /\.txt\b/i.test(label)) tiles.push(node);
   }
   return tiles;
 }
@@ -176,7 +182,11 @@ function hasPromptFileAttachment(): boolean {
   const form = getComposerForm();
   if (!form) return false;
   if (form.querySelector('button[name="expand-file-tile"]')) return true;
-  return promptFileTiles().length > 0;
+  if (promptFileTiles().length > 0) return true;
+  // Any composer file chip with a document icon (ChatGPT may rename the file).
+  return Boolean(
+    form.querySelector('[data-testid="library-file-icon"], [data-library-file-icon-kind="document"]')
+  );
 }
 
 function isVisibleIndicator(el: Element | null): boolean {
@@ -383,27 +393,32 @@ function pickComposerFileInput(): HTMLInputElement | null {
   return inputs[inputs.length - 1] ?? null;
 }
 
-async function ensureComposerFileInput(): Promise<HTMLInputElement | null> {
-  const existing = pickComposerFileInput();
-  if (existing) return existing;
+/** Click "+" so ChatGPT mounts a live file input. Do not open the OS file dialog. */
+async function openComposerFilePicker(): Promise<HTMLInputElement | null> {
+  const before = new Set(getComposerFileInputs());
   const addBtn = getAddFileButton();
   if (addBtn) {
     clickLikeUser(addBtn);
-    await sleep(250);
+    await sleep(400);
   }
-  return pickComposerFileInput();
+
+  const after = getComposerFileInputs();
+  const fresh = after.find((el) => !before.has(el));
+  return fresh ?? pickComposerFileInput();
 }
 
-async function attachPromptFileInPageWorld(prompt: string): Promise<boolean> {
+async function attachPromptFileInPageWorld(
+  prompt: string
+): Promise<{ ok: boolean; method?: string }> {
   try {
-    const res = await chrome.runtime.sendMessage({
+    const res = (await chrome.runtime.sendMessage({
       action: "chatgptAttachPromptFile",
       text: prompt,
       fileName: PROMPT_FILE_NAME,
-    });
-    return res?.ok === true;
+    })) as { ok?: boolean; method?: string } | undefined;
+    return { ok: res?.ok === true, method: res?.method };
   } catch {
-    return false;
+    return { ok: false };
   }
 }
 
@@ -430,7 +445,7 @@ async function finishPromptFileFill(): Promise<void> {
 
 async function waitForAttachedPromptFile(timeoutMs: number): Promise<boolean> {
   const pending = await waitUntil(() => hasPromptFilePending(), {
-    timeoutMs: Math.min(timeoutMs, 4000),
+    timeoutMs: Math.min(timeoutMs, 6000),
     intervalMs: 100,
     label: "file-pending",
   });
@@ -445,51 +460,71 @@ async function waitForAttachedPromptFile(timeoutMs: number): Promise<boolean> {
 async function attachPromptAsFile(prompt: string): Promise<boolean> {
   const started = Date.now();
   await clearComposerAttachments();
-  const file = new File([prompt], PROMPT_FILE_NAME, { type: "text/plain" });
-  const input = await ensureComposerFileInput();
-  const isolated = input ? assignFileToInput(input, file) : false;
-  logChatGpt("fill-file:isolated", {
+
+  const tryPageWorld = async (via: string): Promise<boolean> => {
+    const page = await attachPromptFileInPageWorld(prompt);
+    logChatGpt("fill-file:page-world", {
+      ms: Date.now() - started,
+      via,
+      ok: page.ok,
+      method: page.method,
+      snapshot: getComposerSnapshot(),
+    });
+    if (await waitForAttachedPromptFile(15000)) {
+      await finishPromptFileFill();
+      logChatGpt("fill-file", { ms: Date.now() - started, ready: true, via });
+      return true;
+    }
+    return false;
+  };
+
+  // 1) Drop / React attach without opening the OS picker menu.
+  if (await tryPageWorld("page-world")) return true;
+
+  // 2) Open "+" so ChatGPT mounts a wired file input, then retry MAIN attach.
+  const input = await openComposerFilePicker();
+  logChatGpt("fill-file:picker", {
     ms: Date.now() - started,
-    ok: isolated,
+    hasInput: Boolean(input),
+    inputCount: getComposerFileInputs().length,
     snapshot: getComposerSnapshot(),
   });
+  if (await tryPageWorld("page-world-after-plus")) return true;
 
-  if (await waitForAttachedPromptFile(isolated ? 30000 : 2500)) {
-    await finishPromptFileFill();
-    logChatGpt("fill-file", { ms: Date.now() - started, ready: true, via: "isolated" });
-    return true;
+  // 3) Isolated-world FileList assign as last file attempt.
+  if (!hasPromptFilePending() && input) {
+    const file = new File([prompt], PROMPT_FILE_NAME, { type: "text/plain" });
+    const isolated = assignFileToInput(input, file);
+    logChatGpt("fill-file:isolated", {
+      ms: Date.now() - started,
+      ok: isolated,
+      snapshot: getComposerSnapshot(),
+    });
+    if (await waitForAttachedPromptFile(12000)) {
+      await finishPromptFileFill();
+      logChatGpt("fill-file", { ms: Date.now() - started, ready: true, via: "isolated" });
+      return true;
+    }
   }
 
   if (hasPromptFilePending() || hasPromptFileAttachment()) {
     await waitUntil(() => hasPromptFileReady(), {
-      timeoutMs: 30000,
+      timeoutMs: 20000,
       intervalMs: 150,
       label: "file-ready-hold",
     });
     await finishPromptFileFill();
-    logChatGpt("fill-file", {
-      ms: Date.now() - started,
-      ready: hasPromptFileReady(),
-      via: "isolated-pending",
-    });
-    return hasPromptFileAttachment();
+    const ready = hasPromptFileAttachment();
+    logChatGpt("fill-file", { ms: Date.now() - started, ready, via: "pending-hold" });
+    return ready;
   }
 
-  // Isolated assign did not start an upload — try the page-world input once.
-  const page = await attachPromptFileInPageWorld(prompt);
-  logChatGpt("fill-file:page-world", {
-    ms: Date.now() - started,
-    ok: page,
-    snapshot: getComposerSnapshot(),
-  });
-  const ready = await waitForAttachedPromptFile(30000);
-  if (ready) await finishPromptFileFill();
   logChatGpt("fill-file", {
     ms: Date.now() - started,
-    ready,
+    ready: false,
     snapshot: getComposerSnapshot(),
   });
-  return ready || hasPromptFileReady();
+  return false;
 }
 
 function setPromptValueLocal(prompt: string): boolean {
@@ -558,6 +593,11 @@ async function fillComposer(prompt: string): Promise<void> {
 
   const attached = await attachPromptAsFile(prompt);
   if (attached || hasPromptFileReady()) return;
+
+  // Last resort: CDP insert (can freeze ProseMirror on huge prompts, but better than stuck).
+  logChatGpt("fill-file:fallback-cdp", { ms: Date.now() - started, chars: prompt.length });
+  const inserted = await cdpInsertPrompt(prompt);
+  if (inserted || promptLooksSet(prompt)) return;
 
   throw new Error("Unable to attach prompt file (composer not accepting input).");
 }
