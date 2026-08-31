@@ -737,26 +737,39 @@ export async function fillSourceButtonListbox(
   return filled;
 }
 
-export function pickSourceFirstStep(options: string[]): string {
-  for (const term of ["job board", "job site", "glassdoor", "indeed", "linkedin"]) {
-    const found = options.find((o) => o.toLowerCase().includes(term));
+const SOURCE_EXCLUDE_TERMS = ["internal", "referral", "recruiter"];
+const SOURCE_FIRST_TERMS = [
+  "job board",
+  "job site",
+  "glassdoor",
+  "indeed",
+  "linkedin",
+  "job posting",
+];
+const SOURCE_SECOND_TERMS = ["glassdoor", "indeed", "linkedin", "job posting"];
+
+function isExcludedSourceOption(option: string): boolean {
+  const lower = option.toLowerCase();
+  return SOURCE_EXCLUDE_TERMS.some((term) => lower.includes(term));
+}
+
+function pickSourceByKeywords(options: string[], terms: string[]): string {
+  const allowed = options.filter((option) => !isExcludedSourceOption(option));
+  const pool = allowed.length > 0 ? allowed : options;
+
+  for (const term of terms) {
+    const found = pool.find((option) => option.toLowerCase().includes(term));
     if (found) return found;
   }
-  // Some tenants end with Referral (employee/agency) — prefer the prior category
-  // (e.g. External Application) so the second step can pick a job board.
-  const last = options[options.length - 1] ?? "";
-  if (/^referral$/i.test(last.trim()) && options.length >= 2) {
-    return options[options.length - 2] ?? last;
-  }
-  return last;
+  return pool[pool.length - 1] ?? "";
+}
+
+export function pickSourceFirstStep(options: string[]): string {
+  return pickSourceByKeywords(options, SOURCE_FIRST_TERMS);
 }
 
 export function pickSourceSecondStep(options: string[]): string {
-  for (const term of ["glassdoor", "indeed", "linkedin"]) {
-    const found = options.find((o) => o.toLowerCase().includes(term));
-    if (found) return found;
-  }
-  return options[options.length - 1] ?? "";
+  return pickSourceByKeywords(options, SOURCE_SECOND_TERMS);
 }
 
 export function pickCountryOption(options: string[]): string {
