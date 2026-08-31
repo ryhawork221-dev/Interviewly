@@ -154,12 +154,10 @@ export const applicationQueryResolvers = {
         parts.push({ status: { $in: statusList } });
       }
 
-      if (ctx.isAdmin) {
-        if (args.bot === true) {
-          parts.push({ bot: true });
-        } else if (args.bot === false) {
-          parts.push({ bot: { $ne: true } });
-        }
+      if (args.bot === true) {
+        parts.push({ bot: true });
+      } else if (args.bot === false) {
+        parts.push({ bot: { $ne: true } });
       }
 
       const createdFrom = args.createdFrom ? new Date(args.createdFrom) : null;
