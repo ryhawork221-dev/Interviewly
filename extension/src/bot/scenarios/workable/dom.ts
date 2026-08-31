@@ -1460,11 +1460,96 @@ export function isSubmitButtonEnabled(): boolean {
   return btn != null && !btn.disabled;
 }
 
+/** True after the apply button has been clicked — label becomes "Submitting…". */
+export function isSubmitPending(): boolean {
+  const btn = submitButton();
+  if (!btn) return false;
+  const text = (btn.textContent ?? "").replace(/\s+/g, " ").trim();
+  return /submitting/i.test(text);
+}
+
 export function clickSubmit(): boolean {
   const btn = submitButton();
   if (!btn || btn.disabled) return false;
   btn.click();
   return true;
+}
+
+// --- Cloudflare Turnstile --------------------------------------------------
+// Widget lives in a closed shadow root under `#turnstile-container-{id}`, so
+// the iframe is not queryable. Click by container coordinates via CDP.
+
+const TURNSTILE_WIDGET_MIN_WIDTH = 200;
+const TURNSTILE_WIDGET_MIN_HEIGHT = 50;
+
+export function getTurnstileContainer(): HTMLElement | null {
+  const byId = document.querySelector<HTMLElement>('[id^="turnstile-container"]');
+  if (byId) return byId;
+
+  const response = document.querySelector<HTMLInputElement>(
+    'input[name="cf-turnstile-response"], textarea[name="cf-turnstile-response"]'
+  );
+  if (response?.parentElement) return response.parentElement;
+
+  return document.querySelector<HTMLIFrameElement>(
+    'iframe[src*="challenges.cloudflare.com"], iframe[title*="Cloudflare security challenge" i]'
+  );
+}
+
+/** Innermost sized host — the closed-shadow wrapper around the 300×65 widget. */
+function turnstileClickHost(): HTMLElement | null {
+  const container = getTurnstileContainer();
+  if (!container) return null;
+
+  let host: HTMLElement = container;
+  let current: Element | null = container;
+  while (current instanceof HTMLElement && current.childElementCount === 1) {
+    const child: Element | null = current.firstElementChild;
+    if (!(child instanceof HTMLElement)) break;
+    const rect = child.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) break;
+    host = child;
+    current = child;
+  }
+  return host;
+}
+
+/** True when the Turnstile widget is rendered with checkbox-like dimensions. */
+export function hasTurnstileCaptcha(): boolean {
+  const host = turnstileClickHost();
+  if (!host) return false;
+
+  const rect = host.getBoundingClientRect();
+  return rect.width >= TURNSTILE_WIDGET_MIN_WIDTH && rect.height >= TURNSTILE_WIDGET_MIN_HEIGHT;
+}
+
+/** Viewport click point: 30px right of the widget's left edge, vertically centered. */
+export function turnstileClickPoint(): { x: number; y: number } | null {
+  const host = turnstileClickHost();
+  if (!host) return null;
+
+  host.scrollIntoView({ block: "center", inline: "nearest" });
+  if (!host.hasAttribute("tabindex")) {
+    host.setAttribute("tabindex", "-1");
+  }
+  host.focus();
+
+  const rect = host.getBoundingClientRect();
+  if (rect.width < TURNSTILE_WIDGET_MIN_WIDTH || rect.height < TURNSTILE_WIDGET_MIN_HEIGHT) {
+    return null;
+  }
+
+  const x = rect.left + 30;
+  const y = rect.top + rect.height / 2;
+
+  const hit = document.elementFromPoint(x, y);
+  console.log("[bot] turnstile click target", {
+    x,
+    y,
+    hit: hit ? `${hit.tagName}${hit.id ? `#${hit.id}` : ""}` : null,
+  });
+
+  return { x, y };
 }
 
 export function fillProfileFields(profile: BotProfileDetail): void {

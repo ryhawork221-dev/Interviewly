@@ -1,7 +1,8 @@
 import { assertQuestionAnswers } from "../../../answers";
 import { WithheldError } from "../../../errors";
-import { requestAnswers } from "../../../contentRequests";
+import { requestAnswers, requestRealMouseClick } from "../../../contentRequests";
 import { loadPageAnswers, loadPageConfig, loadPageResume } from "../../../pageSession";
+import { sleep } from "../../../util";
 import type { BotSceneHandler } from "../../base";
 import {
   attachResumeFile,
@@ -13,9 +14,12 @@ import {
   hasApplySuccess,
   hasRequiredAvatar,
   hasResumeField,
+  hasTurnstileCaptcha,
   isSubmitButtonEnabled,
+  isSubmitPending,
   resumeUploadComplete,
   resumeUploadPending,
+  turnstileClickPoint,
 } from "../dom";
 import { extractForm, fillForm, validateForm } from "../form";
 
@@ -118,7 +122,13 @@ export class WorkableFormScene implements BotSceneHandler {
       return false;
     }
 
+    if (isSubmitPending()) return true;
+
     if (!isSubmitButtonEnabled()) {
+      if (hasTurnstileCaptcha()) {
+        console.log("[bot] form valid — submit blocked by turnstile");
+        return true;
+      }
       console.log("[bot] form not yet valid — submit button disabled");
       return false;
     }
@@ -128,6 +138,24 @@ export class WorkableFormScene implements BotSceneHandler {
 
   async next(): Promise<void> {
     if (hasApplySuccess()) return;
+
+    // Captcha may gate the submit button. Click it before submit; the captcha
+    // scene handles the post-submit "Submitting…" widget.
+    if (hasTurnstileCaptcha() && !isSubmitButtonEnabled() && !isSubmitPending()) {
+      const point = turnstileClickPoint();
+      if (!point) throw new Error("Turnstile click point not found");
+      console.log("[bot] turnstile trusted click (pre-submit)", point);
+      await requestRealMouseClick(point.x, point.y);
+
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        if (hasApplySuccess() || isSubmitPending() || isSubmitButtonEnabled()) break;
+        await sleep(200);
+      }
+    }
+
+    if (hasApplySuccess() || isSubmitPending()) return;
+
     if (!clickSubmit()) {
       throw new Error("Workable submit button not found or disabled");
     }

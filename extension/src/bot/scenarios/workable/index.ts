@@ -2,6 +2,7 @@ import type { Scene } from "../../types";
 import { BotScenario, runScene } from "../base";
 import { detectScene } from "./scenes";
 import { WORKABLE_SCENES } from "./scenes/constants";
+import { workableCaptchaScene } from "./scenes/captchaScene";
 import { workableDescriptionScene } from "./scenes/descriptionScene";
 import { workableFormScene } from "./scenes/formScene";
 
@@ -37,6 +38,9 @@ export class WorkableScenario extends BotScenario {
         break;
       case WORKABLE_SCENES.form:
         await runScene(workableFormScene);
+        break;
+      case WORKABLE_SCENES.captcha:
+        await runScene(workableCaptchaScene);
         break;
     }
   }

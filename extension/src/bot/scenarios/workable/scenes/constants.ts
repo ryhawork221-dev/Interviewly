@@ -2,4 +2,5 @@
 export const WORKABLE_SCENES = {
   description: "description",
   form: "form",
+  captcha: "captcha",
 } as const;
