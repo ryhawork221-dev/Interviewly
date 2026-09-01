@@ -215,6 +215,8 @@ export function getComposerSnapshot(): ComposerSnapshot {
 function isSubmitEnabled(btn: HTMLButtonElement): boolean {
   if (btn.disabled) return false;
   if (btn.getAttribute("aria-disabled") === "true") return false;
+  if (btn.getAttribute("data-disabled") === "true") return false;
+  if (btn.classList.contains("disabled")) return false;
   return true;
 }
 
@@ -460,13 +462,40 @@ async function fillComposer(prompt: string): Promise<void> {
 function clickSendPrompt(): boolean {
   const btn = getFirstElement<HTMLButtonElement>(SELECTORS.sendBtn);
   if (!btn || !isSubmitEnabled(btn)) return false;
-  btn.click();
+  clickLikeUser(btn);
   return true;
 }
 
 function isSendButtonAvailable(): boolean {
   const btn = getFirstElement<HTMLButtonElement>(SELECTORS.sendBtn);
   return Boolean(btn && isSubmitEnabled(btn));
+}
+
+function sendViaEnterKey(): boolean {
+  const input = getPromptInput() ?? getComposerHost();
+  if (!input) return false;
+  clickLikeUser(input);
+  input.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "Enter",
+      code: "Enter",
+      keyCode: 13,
+      which: 13,
+      bubbles: true,
+      cancelable: true,
+    })
+  );
+  input.dispatchEvent(
+    new KeyboardEvent("keyup", {
+      key: "Enter",
+      code: "Enter",
+      keyCode: 13,
+      which: 13,
+      bubbles: true,
+      cancelable: true,
+    })
+  );
+  return true;
 }
 
 async function waitForSendButton({
@@ -722,22 +751,46 @@ async function waitForAnswerSettle(
 }
 
 async function sendFilledPrompt(timeoutMs: number): Promise<void> {
-  const waitMs = 10_000;
+  const filePending = hasPromptFileAttachment() || isFileUploading();
+  // Paste-as-file chips often keep Send disabled until upload finishes — allow longer.
+  const waitMs = filePending ? Math.min(timeoutMs, 60_000) : Math.min(timeoutMs, 20_000);
   logChatGpt("wait-send", {
     timeoutMs: waitMs,
+    filePending,
     snapshot: getComposerSnapshot(),
   });
+
+  if (filePending) {
+    await waitUntil(() => hasPromptFileAttachment() && !isFileUploading(), {
+      timeoutMs: waitMs,
+      intervalMs: 200,
+      label: "file-upload-done",
+    });
+  }
+
   const sendReady = await waitForSendButton({
-    timeoutMs: Math.min(timeoutMs, waitMs),
-    minDelayMs: 200,
+    timeoutMs: waitMs,
+    minDelayMs: filePending ? 400 : 200,
   });
   if (!sendReady) {
     logChatGpt("wait-send:timeout", { snapshot: getComposerSnapshot() });
     throw new Error("Send button not available after setting prompt.");
   }
 
-  if (hasPromptFileAttachment()) await sleep(1000);
-  if (!clickSendPrompt()) throw new Error("Send button not available.");
+  if (hasPromptFileAttachment()) await sleep(500);
+
+  if (clickSendPrompt()) return;
+
+  // Fallback when the button is found but click is ignored.
+  logChatGpt("wait-send:enter-fallback", { snapshot: getComposerSnapshot() });
+  sendViaEnterKey();
+  const started = await waitUntil(
+    () => isStreaming() || !isSendButtonAvailable(),
+    { timeoutMs: 3000, intervalMs: 150, label: "enter-sent" }
+  );
+  if (!started && !clickSendPrompt()) {
+    throw new Error("Send button not available.");
+  }
 }
 
 export async function createNewChat(

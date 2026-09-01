@@ -49,6 +49,15 @@ function isFrameConnectionError(error: unknown): boolean {
   );
 }
 
+function isSendButtonError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error ?? "");
+  return /Send button not available/i.test(msg);
+}
+
+function isRecoverableSubmitError(error: unknown): boolean {
+  return isFrameConnectionError(error) || isSendButtonError(error);
+}
+
 async function waitForFrameReady(frameId: string, attempts = 60): Promise<void> {
   for (let i = 0; i < attempts; i++) {
     const ping = await chatgptPagePing(frameId).catch(() => null);
@@ -268,10 +277,19 @@ export default function RelayListener() {
       try {
         return await tryOnce();
       } catch (err) {
-        if (!isFrameConnectionError(err)) throw err;
-        setStatus(`Connection lost on ${frame.path} — reseeding…`);
+        if (!isRecoverableSubmitError(err)) throw err;
+        const sendBtn = isSendButtonError(err);
+        setStatus(
+          sendBtn
+            ? `Send failed on ${frame.path} — refreshing chat…`
+            : `Connection lost on ${frame.path} — reseeding…`
+        );
         mastersRef.current.delete(frame.id);
-        await seedFrame(frame.id, frame.path, await loadMasterForFrame(frame));
+        if (sendBtn) {
+          await refreshChatWithMaster(frame.id, await loadMasterForFrame(frame));
+        } else {
+          await seedFrame(frame.id, frame.path, await loadMasterForFrame(frame));
+        }
         return tryOnce();
       }
     },
