@@ -17,6 +17,7 @@ type ChatGptMessage =
       delayMsBeforePoll?: number;
       delayMsAfterDone?: number;
       timeoutMs?: number;
+      seedOnly?: boolean;
     };
 
 const CHATGPT_ACTIONS = new Set(["chatgptPing", "chatgptNewChat", "chatgptSubmitPrompt"]);
@@ -67,7 +68,8 @@ runOnce("__interviewlyChatgptContent", () => {
           msg.prompt,
           msg.timeoutMs,
           msg.delayMsBeforePoll,
-          msg.delayMsAfterDone
+          msg.delayMsAfterDone,
+          { seedOnly: msg.seedOnly === true }
         );
         sendResponse({ ok: true, code, text });
         return;

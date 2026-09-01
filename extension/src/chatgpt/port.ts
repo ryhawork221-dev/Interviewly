@@ -39,6 +39,7 @@ export type ChatGptPageRpcMessage =
       delayMsBeforePoll?: number;
       delayMsAfterDone?: number;
       timeoutMs?: number;
+      seedOnly?: boolean;
     };
 
 export type ChatGptPageRpcResult = {

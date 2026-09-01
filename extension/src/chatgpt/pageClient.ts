@@ -171,6 +171,8 @@ export async function chatgptPageSubmitPrompt(args: {
   delayMsBeforePoll?: number;
   delayMsAfterDone?: number;
   timeoutMs?: number;
+  /** Skip answer scrape/settle — for master prompt seeding only. */
+  seedOnly?: boolean;
 }): Promise<ChatGptPageResult> {
   return sendToChatGptPage({ action: "chatgptPageSubmitPrompt", ...args }, 12, {
     createPage: true,

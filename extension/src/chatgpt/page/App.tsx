@@ -70,6 +70,7 @@ async function handleFrameMessage(
       delayMsBeforePoll: msg.delayMsBeforePoll,
       delayMsAfterDone: msg.delayMsAfterDone,
       timeoutMs: msg.timeoutMs,
+      seedOnly: msg.seedOnly,
     });
     console.log("[chatgpt-page] submit:done", {
       frameId: msg.frameId,

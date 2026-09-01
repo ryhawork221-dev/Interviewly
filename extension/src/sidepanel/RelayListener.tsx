@@ -63,8 +63,9 @@ async function submitMasterPrompt(frameId: string, master: string): Promise<void
     frameId,
     prompt: master,
     delayMsBeforePoll: 400,
-    delayMsAfterDone: 400,
+    delayMsAfterDone: 200,
     timeoutMs: 240000,
+    seedOnly: true,
   });
   if (!res.ok) throw new Error(res.error ?? "Failed to seed master prompt");
 }
@@ -82,7 +83,7 @@ async function seedFrame(frameId: string, path: string, master: string): Promise
   if (!added.ok) throw new Error(added.error ?? "Failed to add ChatGPT frame");
 
   await waitForFrameReady(frameId);
-  await sleep(1500);
+  await sleep(500);
   await submitMasterPrompt(frameId, master);
 }
 
@@ -121,8 +122,7 @@ async function refreshChatWithMaster(frameId: string, master: string): Promise<v
   });
   if (!newChat.ok) throw new Error(newChat.error ?? "Failed to create new chat");
   await sleep(1000);
-  const seeded = await submitOnFrame(frameId, master);
-  if (!seeded.ok) throw new Error(seeded.error ?? "Failed to re-seed master prompt");
+  await submitMasterPrompt(frameId, master);
 }
 
 /**

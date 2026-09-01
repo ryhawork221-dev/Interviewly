@@ -122,46 +122,17 @@ function getComposerForm(): HTMLElement | null {
   );
 }
 
-const PROMPT_FILE_NAME = "prompt.txt";
-const FILE_PROMPT_HINT = "Read and follow the attached prompt.txt.";
-const ADD_FILE_BTN_RE = /add (photos|files)|attach files|upload files|files and more/i;
-const REMOVE_FILE_BTN_RE = /remove (file|attachment)|remove prompt/i;
+const REMOVE_FILE_BTN_RE = /remove (file|attachment)|remove prompt|pasted text/i;
 
-function isTextCapableFileInput(input: HTMLInputElement): boolean {
-  const accept = (input.accept ?? "").toLowerCase();
-  if (!accept) return true;
-  if (accept.includes("*") || accept.includes("text") || accept.includes(".txt")) return true;
-  if (accept.includes("image/") && !accept.includes(".pdf") && !accept.includes("text")) {
-    return false;
-  }
-  return true;
-}
-
-function getComposerFileInputs(): HTMLInputElement[] {
-  const root: ParentNode = getComposerForm() ?? document;
-  const all = [...root.querySelectorAll<HTMLInputElement>('input[type="file"]')];
-  const capable = all.filter(isTextCapableFileInput);
-  return capable.length > 0 ? capable : all;
-}
-
-function getAddFileButton(): HTMLElement | null {
-  const byTestId = document.querySelector<HTMLElement>(
-    '[data-testid="composer-plus-btn"], #composer-plus-btn'
-  );
-  if (byTestId && isVisible(byTestId)) return byTestId;
-
-  const root: ParentNode = getComposerForm() ?? document;
-  for (const btn of root.querySelectorAll("button")) {
-    if (!(btn instanceof HTMLElement) || !isVisible(btn)) continue;
-    const label = `${btn.getAttribute("aria-label") ?? ""} ${btn.textContent ?? ""}`;
-    if (ADD_FILE_BTN_RE.test(label)) return btn;
-  }
-  return null;
-}
-
-/** Match ChatGPT's renamed chips: prompt.txt, prompt(20260825-203846).txt, etc. */
+/** Match ChatGPT paste-as-file chips: prompt.txt, pasted.txt, prompt(…).txt, etc. */
 function isPromptFileLabel(label: string): boolean {
-  return /prompt(?:\([^)]*\))?\.txt/i.test(label) || (/\.txt\b/i.test(label) && /document/i.test(label));
+  const value = label.toLowerCase();
+  return (
+    /prompt(?:\([^)]*\))?\.txt/i.test(label) ||
+    value.includes("pasted text") ||
+    value.includes("pasted.txt") ||
+    (/\.txt\b/i.test(label) && /document/i.test(label))
+  );
 }
 
 function promptFileTiles(): HTMLElement[] {
@@ -183,7 +154,6 @@ function hasPromptFileAttachment(): boolean {
   if (!form) return false;
   if (form.querySelector('button[name="expand-file-tile"]')) return true;
   if (promptFileTiles().length > 0) return true;
-  // Any composer file chip with a document icon (ChatGPT may rename the file).
   return Boolean(
     form.querySelector('[data-testid="library-file-icon"], [data-library-file-icon-kind="document"]')
   );
@@ -205,16 +175,6 @@ function isFileUploading(): boolean {
     }
   }
   return false;
-}
-
-function hasPromptFilePending(): boolean {
-  return hasPromptFileAttachment() || isFileUploading();
-}
-
-function hasPromptFileReady(): boolean {
-  if (!hasPromptFileAttachment()) return false;
-  if (isSendButtonAvailable()) return true;
-  return !isFileUploading();
 }
 
 export type ComposerSnapshot = {
@@ -355,24 +315,25 @@ function promptLooksSet(prompt: string): boolean {
 
 const LOCAL_INSERT_MAX_CHARS = 400;
 
-function assignFileToInput(input: HTMLInputElement, file: File): boolean {
-  const dt = new DataTransfer();
-  dt.items.add(file);
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "files")?.set;
+function pastePlainText(target: HTMLElement, text: string): boolean {
   try {
-    setter?.call(input, dt.files);
+    const dataTransfer = new DataTransfer();
+    dataTransfer.setData("text/plain", text);
+    return target.dispatchEvent(
+      new ClipboardEvent("paste", {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: dataTransfer,
+      })
+    );
   } catch {
-    /* ignore */
+    return false;
   }
-  if (!input.files?.length) {
-    try {
-      input.files = dt.files;
-    } catch {
-      return false;
-    }
-  }
-  input.dispatchEvent(new Event("change", { bubbles: true }));
-  return [...(input.files ?? [])].some((entry) => entry.name === file.name);
+}
+
+function promptIsReady(prompt: string): boolean {
+  // ChatGPT may keep text in the composer or convert a long paste into a file chip.
+  return promptLooksSet(prompt) || hasPromptFileAttachment() || isFileUploading();
 }
 
 async function clearComposerAttachments(): Promise<void> {
@@ -386,145 +347,6 @@ async function clearComposerAttachments(): Promise<void> {
     clickLikeUser(btn);
     await sleep(150);
   }
-}
-
-function pickComposerFileInput(): HTMLInputElement | null {
-  const inputs = getComposerFileInputs();
-  return inputs[inputs.length - 1] ?? null;
-}
-
-/** Click "+" so ChatGPT mounts a live file input. Do not open the OS file dialog. */
-async function openComposerFilePicker(): Promise<HTMLInputElement | null> {
-  const before = new Set(getComposerFileInputs());
-  const addBtn = getAddFileButton();
-  if (addBtn) {
-    clickLikeUser(addBtn);
-    await sleep(400);
-  }
-
-  const after = getComposerFileInputs();
-  const fresh = after.find((el) => !before.has(el));
-  return fresh ?? pickComposerFileInput();
-}
-
-async function attachPromptFileInPageWorld(
-  prompt: string
-): Promise<{ ok: boolean; method?: string }> {
-  try {
-    const res = (await chrome.runtime.sendMessage({
-      action: "chatgptAttachPromptFile",
-      text: prompt,
-      fileName: PROMPT_FILE_NAME,
-    })) as { ok?: boolean; method?: string } | undefined;
-    return { ok: res?.ok === true, method: res?.method };
-  } catch {
-    return { ok: false };
-  }
-}
-
-async function removeExtraPromptFiles(): Promise<void> {
-  for (let i = 0; i < 4 && promptFileTiles().length > 1; i++) {
-    const tiles = promptFileTiles();
-    const extra = tiles[tiles.length - 1];
-    const btn = extra
-      ? [...extra.querySelectorAll("button")].find((el) =>
-          REMOVE_FILE_BTN_RE.test(el.getAttribute("aria-label") ?? "")
-        )
-      : undefined;
-    if (!(btn instanceof HTMLElement)) break;
-    clickLikeUser(btn);
-    await sleep(200);
-  }
-}
-
-async function finishPromptFileFill(): Promise<void> {
-  await removeExtraPromptFiles();
-  if (isSendButtonAvailable()) return;
-  if (!composerText().trim()) setPromptValueLocal(FILE_PROMPT_HINT);
-}
-
-async function waitForAttachedPromptFile(timeoutMs: number): Promise<boolean> {
-  const pending = await waitUntil(() => hasPromptFilePending(), {
-    timeoutMs: Math.min(timeoutMs, 6000),
-    intervalMs: 100,
-    label: "file-pending",
-  });
-  if (!pending) return false;
-  return waitUntil(() => hasPromptFileReady(), {
-    timeoutMs,
-    intervalMs: 150,
-    label: "file-ready",
-  });
-}
-
-async function attachPromptAsFile(prompt: string): Promise<boolean> {
-  const started = Date.now();
-  await clearComposerAttachments();
-
-  const tryPageWorld = async (via: string): Promise<boolean> => {
-    const page = await attachPromptFileInPageWorld(prompt);
-    logChatGpt("fill-file:page-world", {
-      ms: Date.now() - started,
-      via,
-      ok: page.ok,
-      method: page.method,
-      snapshot: getComposerSnapshot(),
-    });
-    if (await waitForAttachedPromptFile(15000)) {
-      await finishPromptFileFill();
-      logChatGpt("fill-file", { ms: Date.now() - started, ready: true, via });
-      return true;
-    }
-    return false;
-  };
-
-  // 1) Drop / React attach without opening the OS picker menu.
-  if (await tryPageWorld("page-world")) return true;
-
-  // 2) Open "+" so ChatGPT mounts a wired file input, then retry MAIN attach.
-  const input = await openComposerFilePicker();
-  logChatGpt("fill-file:picker", {
-    ms: Date.now() - started,
-    hasInput: Boolean(input),
-    inputCount: getComposerFileInputs().length,
-    snapshot: getComposerSnapshot(),
-  });
-  if (await tryPageWorld("page-world-after-plus")) return true;
-
-  // 3) Isolated-world FileList assign as last file attempt.
-  if (!hasPromptFilePending() && input) {
-    const file = new File([prompt], PROMPT_FILE_NAME, { type: "text/plain" });
-    const isolated = assignFileToInput(input, file);
-    logChatGpt("fill-file:isolated", {
-      ms: Date.now() - started,
-      ok: isolated,
-      snapshot: getComposerSnapshot(),
-    });
-    if (await waitForAttachedPromptFile(12000)) {
-      await finishPromptFileFill();
-      logChatGpt("fill-file", { ms: Date.now() - started, ready: true, via: "isolated" });
-      return true;
-    }
-  }
-
-  if (hasPromptFilePending() || hasPromptFileAttachment()) {
-    await waitUntil(() => hasPromptFileReady(), {
-      timeoutMs: 20000,
-      intervalMs: 150,
-      label: "file-ready-hold",
-    });
-    await finishPromptFileFill();
-    const ready = hasPromptFileAttachment();
-    logChatGpt("fill-file", { ms: Date.now() - started, ready, via: "pending-hold" });
-    return ready;
-  }
-
-  logChatGpt("fill-file", {
-    ms: Date.now() - started,
-    ready: false,
-    snapshot: getComposerSnapshot(),
-  });
-  return false;
 }
 
 function setPromptValueLocal(prompt: string): boolean {
@@ -545,12 +367,18 @@ function setPromptValueLocal(prompt: string): boolean {
 
   const editableRoot = getContentEditableRoot(inputEl) ?? inputEl;
   clearContentEditable(editableRoot);
-  if (document.execCommand("insertText", false, prompt) && promptLooksSet(prompt)) {
+  if (pastePlainText(editableRoot, prompt) && promptIsReady(prompt)) {
     dispatchInputEvents(editableRoot);
     return true;
   }
-
-  return promptLooksSet(prompt);
+  if (prompt.length <= LOCAL_INSERT_MAX_CHARS) {
+    clearContentEditable(editableRoot);
+    if (document.execCommand("insertText", false, prompt) && promptLooksSet(prompt)) {
+      dispatchInputEvents(editableRoot);
+      return true;
+    }
+  }
+  return promptIsReady(prompt);
 }
 
 async function cdpInsertPrompt(prompt: string): Promise<boolean> {
@@ -561,7 +389,7 @@ async function cdpInsertPrompt(prompt: string): Promise<boolean> {
   const insert = await chrome.runtime
     .sendMessage({ action: "chatgptCdpInsertText", logicalFrameId, text: prompt })
     .catch((error: unknown) => ({ ok: false, error: String(error) }));
-  const landed = await waitUntil(() => promptLooksSet(prompt), {
+  const landed = await waitUntil(() => promptIsReady(prompt), {
     timeoutMs: 8000,
     intervalMs: 150,
     label: "insert-landed",
@@ -577,29 +405,56 @@ async function cdpInsertPrompt(prompt: string): Promise<boolean> {
 
 async function fillComposer(prompt: string): Promise<void> {
   const started = Date.now();
-  if (prompt.length <= LOCAL_INSERT_MAX_CHARS && promptLooksSet(prompt)) {
+  if (promptIsReady(prompt)) {
     logChatGpt("fill:already-set", { ms: 0, snapshot: getComposerSnapshot() });
     return;
+  }
+
+  await clearComposerAttachments();
+
+  const inputEl = getPromptInput() ?? getComposerHost();
+  if (!inputEl) throw new Error("Prompt input not found.");
+
+  clickLikeUser(inputEl);
+
+  if (inputEl instanceof HTMLTextAreaElement) {
+    const nativeInputValueSetter = Object.getOwnPropertyDescriptor(
+      window.HTMLTextAreaElement.prototype,
+      "value"
+    )?.set;
+    nativeInputValueSetter?.call(inputEl, prompt);
+    dispatchInputEvents(inputEl);
+    if (await waitUntil(() => promptIsReady(prompt), { timeoutMs: 3000, intervalMs: 100, label: "textarea-set" })) {
+      logChatGpt("fill-textarea", { ms: Date.now() - started, snapshot: getComposerSnapshot() });
+      return;
+    }
+  } else {
+    const editableRoot = getContentEditableRoot(inputEl) ?? inputEl;
+    clearContentEditable(editableRoot);
+    pastePlainText(editableRoot, prompt);
+    dispatchInputEvents(editableRoot);
+    logChatGpt("fill-paste", { ms: Date.now() - started, snapshot: getComposerSnapshot() });
+
+    if (
+      await waitUntil(() => promptIsReady(prompt), {
+        timeoutMs: 8000,
+        intervalMs: 150,
+        label: "paste-landed",
+      })
+    ) {
+      return;
+    }
   }
 
   if (prompt.length <= LOCAL_INSERT_MAX_CHARS) {
     const local = setPromptValueLocal(prompt);
     logChatGpt("fill-local", { ms: Date.now() - started, ok: local, snapshot: getComposerSnapshot() });
-    if (local || promptLooksSet(prompt)) return;
+    if (local || promptIsReady(prompt)) return;
     const inserted = await cdpInsertPrompt(prompt);
-    if (inserted || promptLooksSet(prompt)) return;
-    throw new Error("Unable to set prompt text (composer not accepting input).");
+    if (inserted || promptIsReady(prompt)) return;
   }
 
-  const attached = await attachPromptAsFile(prompt);
-  if (attached || hasPromptFileReady()) return;
-
-  // Last resort: CDP insert (can freeze ProseMirror on huge prompts, but better than stuck).
-  logChatGpt("fill-file:fallback-cdp", { ms: Date.now() - started, chars: prompt.length });
-  const inserted = await cdpInsertPrompt(prompt);
-  if (inserted || promptLooksSet(prompt)) return;
-
-  throw new Error("Unable to attach prompt file (composer not accepting input).");
+  throw new Error("Unable to set prompt text (composer not accepting input).");
 }
 
 function clickSendPrompt(): boolean {
@@ -919,12 +774,15 @@ export async function submitPromptAndGetResult(
   prompt: string,
   timeoutMs = 180000,
   delayMsBeforePoll = 400,
-  delayMsAfterDone = 400
+  delayMsAfterDone = 400,
+  options?: { seedOnly?: boolean }
 ): Promise<{ code: string; text: string }> {
   const started = Date.now();
+  const seedOnly = options?.seedOnly === true;
   logChatGpt("submit:start", {
     chars: prompt.length,
     timeoutMs,
+    seedOnly,
     snapshot: getComposerSnapshot(),
   });
 
@@ -945,6 +803,7 @@ export async function submitPromptAndGetResult(
   logChatGpt("submit:filled", {
     ms: Date.now() - started,
     looksSet: promptLooksSet(prompt),
+    fileAttached: hasPromptFileAttachment(),
     snapshot: getComposerSnapshot(),
   });
 
@@ -966,6 +825,13 @@ export async function submitPromptAndGetResult(
     label: "stream-end",
   });
   if (!finished) throw new Error("Timed out waiting for response to finish.");
+
+  // Master/seed submits only need the chat primed — skip long answer settle.
+  if (seedOnly) {
+    await sleep(Math.min(delayMsAfterDone, 200));
+    logChatGpt("submit:done-seed", { ms: Date.now() - started });
+    return { code: "", text: "" };
+  }
 
   const result = await waitForAnswerSettle(beforeText, Math.min(timeoutMs, 45000));
   await sleep(delayMsAfterDone);

@@ -54,12 +54,13 @@ async function seedAutoFrame(frameId: string, master: string): Promise<void> {
   if (!added.ok) throw new Error(added.error ?? "Failed to add auto script frame");
 
   await waitForFrameReady(frameId);
-  await sleep(1500);
+  await sleep(500);
 
   const seeded = await chatgptPageSubmitPrompt({
     frameId,
     prompt: master,
     timeoutMs: 240000,
+    seedOnly: true,
   });
   if (!seeded.ok) throw new Error(seeded.error ?? "Failed to seed auto script master prompt");
 }
@@ -76,6 +77,7 @@ async function refreshAutoChat(frameId: string, master: string): Promise<void> {
     frameId,
     prompt: master,
     timeoutMs: 240000,
+    seedOnly: true,
   });
   if (!seeded.ok) throw new Error(seeded.error ?? "Failed to re-seed master prompt");
 }
