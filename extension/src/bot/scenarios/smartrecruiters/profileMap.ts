@@ -184,7 +184,7 @@ export function buildProfileValuesById(profile: BotProfileDetail): Record<string
   const linkedin = profile.linkedin?.trim();
   if (linkedin) values[SMARTRECRUITERS_PROFILE_FIELDS.linkedin] = linkedin;
 
-  const website = profile.link?.trim();
+  const website = profile.website?.trim() || profile.github?.trim();
   if (website) values[SMARTRECRUITERS_PROFILE_FIELDS.website] = website;
 
   return values;

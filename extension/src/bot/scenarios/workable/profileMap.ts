@@ -73,10 +73,8 @@ export function buildQuestionValuesByLabel(profile: BotProfileDetail): Record<st
   const linkedin = profile.linkedin?.trim();
   if (linkedin) values["LinkedIn URL"] = linkedin;
 
-  const link = profile.link?.trim();
-  if (link) {
-    if (/github\.com/i.test(link)) values["GitHub URL"] = link;
-  }
+  const github = profile.github?.trim();
+  if (github) values["GitHub URL"] = github;
 
   return values;
 }

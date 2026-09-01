@@ -101,7 +101,7 @@ export function buildProfileValuesByName(profile: BotProfileDetail): Record<stri
     values[RECRUITERFLOW_PROFILE_FIELDS.postalCode] = profile.zipCode.trim();
   }
 
-  const linkedin = profile.linkedin?.trim() || profile.link?.trim();
+  const linkedin = profile.linkedin?.trim();
   if (linkedin) values[RECRUITERFLOW_PROFILE_FIELDS.linkedin] = linkedin;
 
   return values;

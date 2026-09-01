@@ -36,8 +36,8 @@ export function buildProfileFormValues(profile: BotProfileDetail): Record<string
   const linkedin = profile.linkedin?.trim();
   if (linkedin) values.linkedinUrl = linkedin;
 
-  // Required website/portfolio: prefer profile.link, fall back to LinkedIn.
-  const website = profile.link?.trim() || linkedin || "";
+  // Required website/portfolio: prefer stored website, then github, then LinkedIn.
+  const website = profile.website?.trim() || profile.github?.trim() || linkedin || "";
   if (website) values.websiteUrl = website;
 
   return values;

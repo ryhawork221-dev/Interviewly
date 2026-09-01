@@ -65,7 +65,6 @@ export interface ProfileDetailData {
   county: string;
   phone: string;
   email: string;
-  link?: string;
   linkedin?: string;
   github?: string;
   website?: string;

@@ -70,13 +70,13 @@ function formatFullName(profile: BotProfileDetail): string {
   return first || last;
 }
 
-/** LinkedIn / portfolio (link) URLs available on the profile. */
+/** LinkedIn / website / GitHub URLs available on the profile. */
 function availableProfileLinks(profile: BotProfileDetail): string[] {
   const links: string[] = [];
-  const linkedin = profile.linkedin?.trim();
-  const portfolio = profile.link?.trim();
-  if (linkedin) links.push(linkedin);
-  if (portfolio && !links.includes(portfolio)) links.push(portfolio);
+  for (const url of [profile.linkedin, profile.website, profile.github]) {
+    const trimmed = url?.trim();
+    if (trimmed && !links.includes(trimmed)) links.push(trimmed);
+  }
   return links;
 }
 
@@ -114,10 +114,10 @@ export function profileUrlValueFor(name: string, profile: BotProfileDetail): str
     return resolveProfileUrl(profile.linkedin, links, "linkedin");
   }
   if (name === LEVER_PROFILE_FIELDS.portfolio) {
-    return resolveProfileUrl(profile.link, links, "portfolio");
+    return resolveProfileUrl(profile.website, links, "portfolio");
   }
   if (name === LEVER_PROFILE_FIELDS.github) {
-    return resolveProfileUrl(undefined, links, "github");
+    return resolveProfileUrl(profile.github, links, "github");
   }
   return "";
 }
@@ -134,8 +134,10 @@ export function buildProfileValuesByName(profile: BotProfileDetail): Record<stri
   // Preferred URLs only — fallbacks applied when filling required URL fields.
   const linkedin = profile.linkedin?.trim();
   if (linkedin) values[LEVER_PROFILE_FIELDS.linkedin] = linkedin;
-  const portfolio = profile.link?.trim();
+  const portfolio = profile.website?.trim();
   if (portfolio) values[LEVER_PROFILE_FIELDS.portfolio] = portfolio;
+  const github = profile.github?.trim();
+  if (github) values[LEVER_PROFILE_FIELDS.github] = github;
 
   const location = formatLocation(profile);
   if (location) values[LEVER_PROFILE_FIELDS.location] = location;

@@ -103,7 +103,7 @@ export function valuesFromDetail(detail: BotProfileDetailResult): Record<Profile
     state: str(detail.state),
     zipCode: str(detail.zipCode),
     county: str(detail.county),
-    linkedin: str(detail.linkedin ?? detail.link),
+    linkedin: str(detail.linkedin),
     github: str(detail.github),
     website: str(detail.website),
     references: referencesValue(detail),

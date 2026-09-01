@@ -51,8 +51,9 @@ export function buildProfileValuesByDataInput(profile: BotProfileDetail): Record
   const linkedin = profile.linkedin?.trim();
   if (linkedin) values[RIPPLING_PROFILE_FIELDS.linkedin_link] = linkedin;
 
-  const link = profile.link?.trim();
-  if (link) values[RIPPLING_PROFILE_FIELDS.website_link] = link;
+  // Website link is often required. Prefer stored website, then github, then LinkedIn.
+  const website = profile.website?.trim() || profile.github?.trim() || linkedin || "";
+  if (website) values[RIPPLING_PROFILE_FIELDS.website_link] = website;
 
   const location = formatLocation(profile);
   if (location) values[RIPPLING_PROFILE_FIELDS.location] = location;

@@ -306,7 +306,7 @@ export function fillPersonalInformation(profile: BotProfileDetail): void {
     }
   }
 
-  const linkedin = formatLinkedInUrl(profile.linkedin ?? profile.link ?? "");
+  const linkedin = formatLinkedInUrl(profile.linkedin ?? "");
   if (linkedin) {
     fillInputByTestId("personal-information-linked-in-profile-url-field", linkedin);
   }

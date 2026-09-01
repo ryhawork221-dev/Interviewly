@@ -822,7 +822,6 @@ export interface BotProfileDetailResult {
   county?: string;
   phone?: string;
   email?: string;
-  link?: string;
   linkedin?: string;
   github?: string;
   website?: string;

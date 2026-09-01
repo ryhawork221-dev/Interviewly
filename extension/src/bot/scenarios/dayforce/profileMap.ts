@@ -267,7 +267,7 @@ export function buildCandidateInfoValues(profile: BotProfileDetail): Record<stri
   if (profile.firstName?.trim()) values[DAYFORCE_FIELDS.firstName] = profile.firstName.trim();
   if (profile.lastName?.trim()) values[DAYFORCE_FIELDS.lastName] = profile.lastName.trim();
 
-  const linkedin = profile.linkedin?.trim() || profile.link?.trim();
+  const linkedin = profile.linkedin?.trim();
   if (linkedin) values[DAYFORCE_FIELDS.linkedin] = linkedin;
 
   if (phone) {
