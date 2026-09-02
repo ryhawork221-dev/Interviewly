@@ -33,7 +33,7 @@ import {
   InputGroupTextarea,
 } from "@/components/ui/input-group";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
-import { WithHelp } from "./HelpTip";
+import { HelpTip, WithHelp } from "./HelpTip";
 import { Bubble, BubbleContent, BubbleReactions } from "@/components/ui/bubble";
 import { Message, MessageContent } from "@/components/ui/message";
 import {
@@ -1048,10 +1048,24 @@ export default function ApplyBatchSection({ hideQuestions = false }: { hideQuest
       {profileId && detailsByProfileId[profileId] ? (
         <div className="@container">
           <Collapsible defaultOpen className="group/details overflow-hidden rounded-lg border bg-card text-[11px]">
-            <CollapsibleTrigger className="flex w-full items-center justify-between gap-1 border-b px-2 py-1.5 text-left text-muted-foreground hover:bg-muted/50 hover:text-foreground">
-              <span className="min-w-0 truncate">Profile details ({selectedProfileName})</span>
-              <ChevronDownIcon className="size-3.5 shrink-0 transition-transform group-data-open/details:rotate-180" />
-            </CollapsibleTrigger>
+            <div className="flex w-full items-center gap-1 border-b px-2 py-1.5 text-left text-muted-foreground hover:bg-muted/50 hover:text-foreground">
+              <CollapsibleTrigger className="min-w-0 truncate">
+                Profile details ({selectedProfileName})
+              </CollapsibleTrigger>
+              <HelpTip>
+                <div className="space-y-0.5">
+                  <div>U.S Citizen</div>
+                  <div>Sponsorship: NO</div>
+                  <div>Veteran: NO</div>
+                  <div>Disability: NO</div>
+                  <div>Race: White</div>
+                  <div>Hispanic/Latino: NO</div>
+                </div>
+              </HelpTip>
+              <CollapsibleTrigger className="ml-auto flex min-h-0 flex-1 items-center justify-end self-stretch">
+                <ChevronDownIcon className="size-3.5 shrink-0 transition-transform group-data-open/details:rotate-180" />
+              </CollapsibleTrigger>
+            </div>
             <CollapsibleContent>
               <dl className="grid grid-cols-1 gap-x-3 gap-y-1.5 p-2 @min-[280px]:grid-cols-2 @min-[460px]:grid-cols-3 @min-[640px]:grid-cols-4">
           {PROFILE_DETAIL_FIELDS.map(({ key, label }) => {
