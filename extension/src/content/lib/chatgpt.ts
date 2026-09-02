@@ -660,6 +660,20 @@ function isStubAnswer(code: string, text: string): boolean {
   return false;
 }
 
+/** ChatGPT soft-block / abuse banner (Retry button + error copy). */
+function hasChatGptSystemBlockError(): boolean {
+  if (document.querySelector('[data-testid="regenerate-thread-error-button"]')) return true;
+  const text = getLastAssistantText();
+  return /unusual activity coming from your system/i.test(text);
+}
+
+function assertNoChatGptSystemBlock(): void {
+  if (!hasChatGptSystemBlockError()) return;
+  throw new Error(
+    "ChatGPT unusual activity detected. Please try again later."
+  );
+}
+
 function looksLikeIncompleteJson(code: string, text: string): boolean {
   const raw = (code || text).trim();
   if (!raw) return false;
@@ -701,6 +715,7 @@ async function waitForAnswerSettle(
   };
 
   while (Date.now() - start < timeoutMs) {
+    assertNoChatGptSystemBlock();
     const { code, text, cmGap } = await capture();
     const sig = `${code.length}:${text.length}:${code.slice(-48)}:${text.slice(-48)}`;
 
@@ -879,6 +894,8 @@ export async function submitPromptAndGetResult(
   });
   if (!finished) throw new Error("Timed out waiting for response to finish.");
 
+  assertNoChatGptSystemBlock();
+
   // Master/seed submits only need the chat primed — skip long answer settle.
   if (seedOnly) {
     await sleep(Math.min(delayMsAfterDone, 200));
@@ -887,6 +904,7 @@ export async function submitPromptAndGetResult(
   }
 
   const result = await waitForAnswerSettle(beforeText, Math.min(timeoutMs, 45000));
+  assertNoChatGptSystemBlock();
   await sleep(delayMsAfterDone);
   logChatGpt("submit:done", {
     ms: Date.now() - started,

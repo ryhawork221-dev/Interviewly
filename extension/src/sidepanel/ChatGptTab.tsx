@@ -36,6 +36,11 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function isChatGptUnusualActivityError(error: unknown, responseText = ""): boolean {
+  const msg = error instanceof Error ? error.message : String(error ?? "");
+  return /unusual activity/i.test(`${msg}\n${responseText}`);
+}
+
 async function waitForFrameReady(frameId: string, attempts = 60): Promise<void> {
   for (let i = 0; i < attempts; i++) {
     const ping = await chatgptPagePing(frameId).catch(() => null);
@@ -169,6 +174,16 @@ export default function ChatGptTab() {
     []
   );
 
+  /** Tear down the iframe (full chatgpt.com reload) and prepare a fresh seeded frame. */
+  const reloadAutoFrame = useCallback(
+    async (promptId: string, promptName: string, master: string): Promise<string> => {
+      await cleanupAutoFrame();
+      await sleep(1500);
+      return ensureAutoFrame(promptId, promptName, master);
+    },
+    [cleanupAutoFrame, ensureAutoFrame]
+  );
+
   const toggleAutoRun = useCallback(async () => {
     if (autoRunningRef.current) {
       autoRunningRef.current = false;
@@ -271,6 +286,9 @@ export default function ChatGptTab() {
 
         const codeText = (submitRes.code || submitRes.text || "").trim();
         setAutoLastCodePreview(codeText.slice(0, 300));
+        if (isChatGptUnusualActivityError(null, codeText)) {
+          throw new Error("ChatGPT unusual activity detected. Please try again later.");
+        }
         if (!codeText) {
           setAutoStatus("No resume returned, skipping import...");
           await sleep(500);
@@ -279,6 +297,9 @@ export default function ChatGptTab() {
 
         const validated = parseAndValidateResumeFromCode(codeText);
         if ("error" in validated) {
+          if (isChatGptUnusualActivityError(validated.error, codeText)) {
+            throw new Error("ChatGPT unusual activity detected. Please try again later.");
+          }
           setAutoLastError(validated.error);
           setAutoStatus(`Invalid resume · ${validated.error}`);
           await sleep(800);
@@ -304,7 +325,32 @@ export default function ChatGptTab() {
         });
       } catch (err) {
         if (!autoRunningRef.current) break;
-        setAutoLastError(err instanceof Error ? err.message : "Auto run failed");
+        const message = err instanceof Error ? err.message : "Auto run failed";
+        setAutoLastError(message);
+
+        if (isChatGptUnusualActivityError(err)) {
+          setAutoStatus("Unusual activity — reloading ChatGPT frame…");
+          processedInCurrentChat = 0;
+          try {
+            frameId = await reloadAutoFrame(
+              autoPromptId,
+              promptName,
+              autoInitialPromptRef.current
+            );
+            setAutoStatus("Frame reloaded — retrying…");
+          } catch (reloadErr) {
+            frameId = null;
+            autoFrameIdRef.current = null;
+            setAutoFrameId(null);
+            setAutoLastError(
+              reloadErr instanceof Error ? reloadErr.message : "Failed to reload frame"
+            );
+            setAutoStatus("Reload failed — retrying…");
+            await sleep(pollMs);
+          }
+          continue;
+        }
+
         setAutoStatus("Error - retrying...");
         frameId = null;
         autoFrameIdRef.current = null;
@@ -324,6 +370,7 @@ export default function ChatGptTab() {
     autoPromptOptions,
     cleanupAutoFrame,
     ensureAutoFrame,
+    reloadAutoFrame,
   ]);
 
   return (
