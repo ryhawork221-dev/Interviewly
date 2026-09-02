@@ -42,6 +42,8 @@ function customQuestionFieldType(question: CustomQuestion): BotFormField["type"]
       return "textarea";
     case "select":
       return "select";
+    case "video":
+      return "file";
     default:
       return "text";
   }
@@ -171,6 +173,12 @@ export async function fillForm(
       const question = findCustomQuestionById(field.id);
       if (!question) {
         if (field.required) missingRequired.push(field.id);
+        continue;
+      }
+
+      if (question.control === "video") {
+        if (customQuestionHasValue(question)) filled.push(field.id);
+        else if (field.required) missingRequired.push(field.id);
         continue;
       }
 

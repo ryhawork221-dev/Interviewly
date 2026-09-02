@@ -390,7 +390,16 @@ const PROFILE_NAMES_IN_ORDER = [
   BREEZY_PROFILE_FIELDS.address,
 ] as const;
 
-export type CustomQuestionControl = "radio" | "checkbox" | "textarea" | "text" | "select";
+export type CustomQuestionControl = "radio" | "checkbox" | "textarea" | "text" | "select" | "video";
+
+const VIDEO_WIDGET_SELECTOR = [
+  "ziggeo",
+  ".video-response",
+  '[data-selector="video-recorder-container"]',
+  ".ba-videorecorder-container",
+  "ba-videorecorder-chooser",
+  "ba-ziggeorecorder",
+].join(", ");
 
 export interface CustomQuestion {
   id: string;
@@ -410,7 +419,13 @@ function questionRootRequired(root: Element): boolean {
   ).some((el) => el.required || el.getAttribute("required") != null);
 }
 
+function isVideoQuestionBlock(container: Element): boolean {
+  if (container.matches(VIDEO_WIDGET_SELECTOR)) return true;
+  return container.querySelector(VIDEO_WIDGET_SELECTOR) != null;
+}
+
 function detectControl(container: Element): CustomQuestionControl | null {
+  if (isVideoQuestionBlock(container)) return "video";
   if (container.querySelector('input[type="radio"]')) return "radio";
   if (container.querySelector('input[type="checkbox"]')) return "checkbox";
   if (container.querySelector("select")) return "select";
@@ -436,6 +451,73 @@ function primaryControlName(container: Element): string | null {
 function questionLabel(root: Element): string {
   const heading = root.querySelector("h3, h2");
   return cleanLabelText(heading?.textContent ?? "");
+}
+
+interface BreezyQuestionnaireQuestion {
+  text?: string;
+  required?: boolean;
+  type?: { id?: string };
+}
+
+interface BreezyQuestionnaireSection {
+  questions?: BreezyQuestionnaireQuestion[];
+}
+
+/** Required Ziggeo / video questions from `#questions` JSON (covers widgets not yet classified). */
+function requiredVideoLabelsFromQuestionnaireJson(): string[] {
+  const el = document.querySelector<HTMLInputElement>("#questions");
+  if (!el?.value?.trim()) return [];
+
+  try {
+    const sections = JSON.parse(el.value) as BreezyQuestionnaireSection[];
+    if (!Array.isArray(sections)) return [];
+
+    const labels: string[] = [];
+    for (const section of sections) {
+      for (const question of section.questions ?? []) {
+        if (question.type?.id !== "video" || question.required !== true) continue;
+        const label = cleanLabelText(question.text ?? "");
+        if (label) labels.push(label);
+      }
+    }
+    return labels;
+  } catch {
+    return [];
+  }
+}
+
+/** Required video questions the bot cannot satisfy. */
+export function requiredVideoQuestionLabels(form: HTMLFormElement): string[] {
+  const labels: string[] = [];
+  const seen = new Set<string>();
+
+  const add = (label: string) => {
+    const cleaned = cleanLabelText(label);
+    if (!cleaned || seen.has(cleaned)) return;
+    seen.add(cleaned);
+    labels.push(cleaned);
+  };
+
+  for (const question of customQuestions(form)) {
+    if (question.control === "video") add(question.label);
+  }
+  for (const label of requiredVideoLabelsFromQuestionnaireJson()) {
+    add(label);
+  }
+
+  return labels;
+}
+
+function videoQuestionHasValue(block: Element): boolean {
+  const response = block.classList.contains("video-response")
+    ? block
+    : block.querySelector(".video-response");
+  if (response?.classList.contains("good")) return true;
+
+  const player = block.querySelector("ba-ziggeoplayer");
+  if (player && player.getAttribute("ba-if") === "true") return true;
+
+  return false;
 }
 
 /** Required custom/posting questions (not profile, resume, or EEOC). */
@@ -597,6 +679,8 @@ export function customQuestionHasValue(question: CustomQuestion): boolean {
       return textareaHasValue(question.element);
     case "select":
       return selectHasValue(question.element);
+    case "video":
+      return videoQuestionHasValue(question.element);
     default:
       return textInputHasValue(question.element);
   }

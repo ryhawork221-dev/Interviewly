@@ -1,3 +1,4 @@
+import { WithheldError } from "../../../errors";
 import { assertQuestionAnswers } from "../../../answers";
 import { requestAnswers } from "../../../contentRequests";
 import { loadPageAnswers, loadPageConfig, loadPageResume } from "../../../pageSession";
@@ -12,6 +13,7 @@ import {
   fillWorkAndEducationFromResume,
   getForm,
   isSubmitButtonEnabled,
+  requiredVideoQuestionLabels,
   resumeIsSatisfied,
 } from "../dom";
 import { extractForm, fillForm, validateForm, applyTemplateAnswers } from "../form";
@@ -42,6 +44,13 @@ export class BreezyFormScene implements BotSceneHandler {
     await fillWorkAndEducationFromResume(config.applicationResume);
     fillEeocSection();
 
+    const videoLabels = requiredVideoQuestionLabels(form);
+    if (videoLabels.length > 0) {
+      throw new WithheldError(
+        `Breezy form requires a video response (cannot auto-fill): ${videoLabels[0]}`
+      );
+    }
+
     let answers = { ...loadPageAnswers() };
 
     const fields = await extractForm({ onlyInvalid: true, loadSelectOptions: true });
@@ -56,7 +65,10 @@ export class BreezyFormScene implements BotSceneHandler {
     answers = applyTemplateAnswers(fields, config.profileDetail, answers);
 
     const questionFields = fields.filter(
-      (field) => field.source === "question" && answers[field.id] == null
+      (field) =>
+        field.source === "question" &&
+        field.type !== "file" &&
+        answers[field.id] == null
     );
     if (questionFields.length > 0) {
       if (!config.qaPath) throw new Error("Q&A path missing — form has questions to answer");
