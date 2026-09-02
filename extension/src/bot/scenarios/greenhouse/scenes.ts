@@ -22,13 +22,30 @@ function isSuccessPage(): boolean {
   );
 }
 
+/** Inactive board redirect: /embed/job_board?for=…&error=true */
+function isClosedUrl(): boolean {
+  try {
+    return new URL(location.href).searchParams.get("error") === "true";
+  } catch {
+    return /[?&]error=true(?:&|$|#)/i.test(location.href);
+  }
+}
+
 /** Job removed / posting no longer available (Greenhouse 404 or explicit closed copy). */
 function isClosedPage(): boolean {
+  if (isClosedUrl()) return true;
+
+  const errorMessage = document.querySelector(".error-message");
+  if (errorMessage && /page not found|no longer active/i.test(errorMessage.textContent ?? "")) {
+    return true;
+  }
+
   const text = bodyText();
   return (
     /no longer accepting applications|this (job|posting) is closed|position (has been )?closed/i.test(text) ||
     /sorry,\s*but we can['']?t find that page/i.test(text) ||
-    /can['']?t find that page/i.test(text)
+    /can['']?t find that page/i.test(text) ||
+    /job board you were viewing is no longer active/i.test(text)
   );
 }
 
