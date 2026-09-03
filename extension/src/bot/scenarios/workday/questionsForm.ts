@@ -13,6 +13,7 @@ import {
   radioGroupSelected,
   selectRadioByNameValue,
   sleep,
+  typingText,
   workdayFileUploadComplete,
 } from "./dom";
 import {
@@ -68,6 +69,59 @@ function isRequiredQuestionField(fieldEl: Element): boolean {
     if (label.querySelector("abbr")?.textContent?.includes("*")) return true;
   }
   return Boolean(fieldEl.querySelector('[aria-required="true"]'));
+}
+
+const PLAIN_INPUT_TYPES = new Set(["text", "tel", "number", "email", "url", "search"]);
+
+/** Hidden listbox value next to `button[aria-haspopup="listbox"]` (often no id). */
+function isListboxValueCompanion(input: HTMLInputElement): boolean {
+  if (input.closest('[data-automation-id="multiSelectContainer"]')) return true;
+  if (input.getAttribute("aria-haspopup") === "listbox") return true;
+  const parent = input.parentElement;
+  if (!parent?.querySelector('button[aria-haspopup="listbox"]')) return false;
+  return (
+    !input.id ||
+    input.previousElementSibling instanceof HTMLButtonElement ||
+    input.nextElementSibling?.classList.contains("menu-icon") === true
+  );
+}
+
+/**
+ * Workday text/number questions are often `<input id>` with no type attribute.
+ * `input[type="text"]` does not match those, so salary-style fields were skipped.
+ */
+function questionPlainInput(fieldEl: Element): HTMLInputElement | null {
+  for (const el of fieldEl.querySelectorAll("input")) {
+    if (!(el instanceof HTMLInputElement) || !el.id) continue;
+    if (el.closest('[data-automation-id="dateInputWrapper"]')) continue;
+    if (el.closest('[data-automation-id="multiSelectContainer"]')) continue;
+    if (!PLAIN_INPUT_TYPES.has(el.type.toLowerCase())) continue;
+    if (isListboxValueCompanion(el)) continue;
+    return el;
+  }
+  return null;
+}
+
+function questionPlainInputType(input: HTMLInputElement, label: string): BotFormField["type"] {
+  const htmlType = input.type.toLowerCase();
+  if (htmlType === "email") return "email";
+  if (htmlType === "tel") return "tel";
+  if (htmlType === "url") return "url";
+  if (htmlType === "number") return "number";
+  const mode = (input.getAttribute("inputmode") ?? "").toLowerCase();
+  if (mode === "numeric" || mode === "decimal") return "number";
+  if (
+    /\b(salary|compensation|wage|hourly rate|pay rate|annual pay|current pay)\b/i.test(label) ||
+    /how much|annual salary|desired salary|expected salary|current salary/i.test(label)
+  ) {
+    return "number";
+  }
+  return "text";
+}
+
+function numericAnswer(answer: string): string {
+  const cleaned = answer.replace(/[^0-9.]/g, "");
+  return cleaned || answer.trim();
 }
 
 function radioOptionLabel(input: HTMLInputElement, scope: ParentNode = document): string {
@@ -247,6 +301,10 @@ export function isQuestionFieldFilled(field: BotFormField): boolean {
     case "file":
       return isFileUploadFilled(field.id);
     case "textarea":
+    case "number":
+    case "email":
+    case "url":
+    case "tel":
       return inputByIdHasValue(field.id);
     case "text":
       if (isWorkdayMultiselectInput(field.id)) return multiselectHasValue(field.id);
@@ -292,24 +350,26 @@ export async function extractQuestionsForm(options: {
     }
 
     const selectBtn = fieldEl.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]');
+    const textInput = questionPlainInput(fieldEl);
     if (selectBtn?.id) {
-      if (onlyInvalid && isSelectFilled(selectBtn.id)) continue;
-      let selectOptions: string[] | undefined;
-      if (loadSelectOptions) {
-        selectOptions = await extractButtonListboxOptions(selectBtn.id, {
-          field: label,
-          buttonId: selectBtn.id,
+      if (!(onlyInvalid && isSelectFilled(selectBtn.id))) {
+        let selectOptions: string[] | undefined;
+        if (loadSelectOptions) {
+          selectOptions = await extractButtonListboxOptions(selectBtn.id, {
+            field: label,
+            buttonId: selectBtn.id,
+          });
+        }
+        fields.push({
+          id: selectBtn.id,
+          label,
+          type: "select",
+          required: true,
+          source: "question",
+          options: selectOptions?.length ? selectOptions : undefined,
         });
       }
-      fields.push({
-        id: selectBtn.id,
-        label,
-        type: "select",
-        required: true,
-        source: "question",
-        options: selectOptions?.length ? selectOptions : undefined,
-      });
-      continue;
+      if (!textInput) continue;
     }
 
     const multiselectInput = fieldEl.querySelector<HTMLInputElement>(
@@ -413,13 +473,12 @@ export async function extractQuestionsForm(options: {
       continue;
     }
 
-    const textInput = fieldEl.querySelector<HTMLInputElement>('input[type="text"][id]');
     if (textInput?.id) {
       if (onlyInvalid && inputByIdHasValue(textInput.id)) continue;
       fields.push({
         id: textInput.id,
         label,
-        type: "text",
+        type: questionPlainInputType(textInput, label),
         required: true,
         source: "question",
       });
@@ -458,12 +517,20 @@ async function fillMultiselectAnswer(
   return multiselectHasValue(inputId);
 }
 
-async function fillTextAnswer(inputId: string, answer: string, label: string): Promise<void> {
+async function fillTextAnswer(
+  inputId: string,
+  answer: string,
+  label: string,
+  asNumber = false
+): Promise<void> {
   if (isWorkdayMultiselectInput(inputId)) {
     await fillSearchableMultiselect(inputId, answer, { field: label, inputId });
     return;
   }
-  fillInputById(inputId, answer);
+  const value = asNumber ? numericAnswer(answer) : answer;
+  if (fillInputById(inputId, value)) return;
+  const el = document.getElementById(inputId);
+  if (el instanceof HTMLInputElement) await typingText(el, value);
 }
 
 function fillRadioAnswer(
@@ -665,6 +732,12 @@ export async function fillQuestionsForm(
       case "textarea":
         fillInputById(field.id, answer);
         break;
+      case "number":
+        await fillTextAnswer(field.id, answer, field.label, true);
+        break;
+      case "email":
+      case "url":
+      case "tel":
       case "text":
         await fillTextAnswer(field.id, answer, field.label);
         break;
