@@ -125,13 +125,14 @@ export function buildJobrightJd(job: JobResult): string {
   return parts.join("\n\n").trim();
 }
 
-/** Skip LinkedIn, Ceipal, and Personio apply URLs. */
+/** Skip LinkedIn, Ceipal, ZipRecruiter, and Personio apply URLs. */
 export function isInvalidUrl(url: string): boolean {
   if (!url) return false;
   try {
     const host = new URL(url.trim()).hostname.toLowerCase();
     if (host.includes("linkedin.com")) return true;
     if (host.includes("ceipal.com")) return true;
+    if (host.includes("ziprecruiter.com")) return true;
     if (host === "jobs.personio.com" || host.endsWith(".jobs.personio.com")) return true;
     return false;
   } catch {
