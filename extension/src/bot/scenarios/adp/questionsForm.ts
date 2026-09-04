@@ -50,6 +50,29 @@ function amountInputInRow(row: Element): HTMLInputElement | null {
   return null;
 }
 
+/** ADP years/count questions use type=text with class `question__number`. */
+function isNumberQuestionInput(input: HTMLInputElement): boolean {
+  if (input.classList.contains("question__number")) return true;
+  const mode = (input.getAttribute("inputmode") ?? "").toLowerCase();
+  return mode === "numeric" || mode === "decimal";
+}
+
+const NUMBER_FORMAT_DESCRIPTION =
+  "Answer with a single number as digits only (e.g. 5). Do not include words, '+', ranges, 'years', or punctuation.";
+
+/** Pull a numeric token out of ChatGPT answers like "5+ years" / "5 years". */
+function numericAnswer(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (/^\d+(\.\d+)?$/.test(trimmed)) return trimmed;
+  const match = trimmed.match(/(\d+(?:\.\d+)?)/);
+  return match?.[1] ?? null;
+}
+
+function validationMessageForRow(row: Element): string {
+  const el = row.querySelector(".vdl-validation-error.error-color");
+  return (el?.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
 /** Companion currency MDF select (e.g. question_currency_type_0). */
 function currencySelectIdInRow(row: Element): string | null {
   const byId = row.querySelector<HTMLInputElement>('input[id^="question_currency_type_"]');
@@ -96,7 +119,8 @@ function rowControlType(row: Element): BotFormField["type"] | null {
   if (row.querySelector("sdf-radio-group, wfn-radio-button")) return "radio";
   if (row.querySelector(".vdl-date-time-picker input[type='text']")) return "date";
   if (row.querySelector("textarea")) return "textarea";
-  if (amountInputInRow(row)) return "text";
+  const amount = amountInputInRow(row);
+  if (amount) return isNumberQuestionInput(amount) ? "number" : "text";
   return null;
 }
 
@@ -142,6 +166,18 @@ function datePlaceholderForRow(row: Element): string {
 
 function rowHasValidationError(row: Element): boolean {
   return row.querySelector(".question-error, .vdl-validation-error.error-color:not(:empty)") != null;
+}
+
+/** Field id → visible ADP validation message (e.g. "Invalid data."). */
+export function questionValidationErrors(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const row of questionRows()) {
+    if (isDesiredSalaryRow(row)) continue;
+    if (!rowHasValidationError(row)) continue;
+    const id = fieldIdForRow(row);
+    out[id] = validationMessageForRow(row) || "Invalid data.";
+  }
+  return out;
 }
 
 function focusRowPrimaryControl(row: Element): void {
@@ -287,6 +323,10 @@ export async function extractQuestionsForm(options: {
       if (placeholder) field.description = `Answer format: ${placeholder}`;
     }
 
+    if (type === "number") {
+      field.description = NUMBER_FORMAT_DESCRIPTION;
+    }
+
     if (type === "radio") {
       const options: string[] = [];
       for (const rb of row.querySelectorAll("sdf-radio-button")) {
@@ -365,7 +405,9 @@ async function fillQuestionRow(row: Element, answer: string): Promise<boolean> {
 
   const input = amountInputInRow(row);
   if (input instanceof HTMLInputElement) {
-    await typeTextIncrementally(input, answer);
+    const value =
+      isNumberQuestionInput(input) ? (numericAnswer(answer) ?? answer) : answer;
+    await typeTextIncrementally(input, value);
     const amountOk = Boolean(input.id && inputHasValue(input.id));
     const currencyOk = await fillCurrencySelectInRow(row);
     return amountOk && currencyOk;
