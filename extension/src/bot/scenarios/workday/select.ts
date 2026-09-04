@@ -737,7 +737,7 @@ export async function fillSourceButtonListbox(
   return filled;
 }
 
-const SOURCE_EXCLUDE_TERMS = ["internal", "referral", "recruiter"];
+const SOURCE_EXCLUDE_TERMS = ["internal", "referral", "referred", "recruiter"];
 const SOURCE_FIRST_TERMS = [
   "job board",
   "job site",
