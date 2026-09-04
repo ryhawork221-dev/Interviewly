@@ -21,18 +21,31 @@ export function isConsentFieldName(name: string): boolean {
   return /^consent\[/.test(name);
 }
 
+export type LeverUrlFieldKind = "linkedin" | "portfolio" | "github";
+
+/**
+ * Lever URL inputs are `urls[{label}]` where `{label}` is the employer-configured
+ * link name. Spacing and suffixes vary (`urls[LinkedIn]`, `urls[LinkedIn ]`).
+ */
+export function urlFieldKind(name: string): LeverUrlFieldKind | null {
+  const match = /^urls\[([\s\S]*)\]$/.exec(name);
+  if (!match) return null;
+  const key = match[1].replace(/\s+/g, " ").trim().toLowerCase();
+  if (!key) return null;
+  if (key.includes("linkedin")) return "linkedin";
+  if (key.includes("github")) return "github";
+  if (key.includes("portfolio") || key.includes("website") || key.includes("personal site")) {
+    return "portfolio";
+  }
+  return null;
+}
+
 const PROFILE_INPUT_NAMES = new Set<string>([
   LEVER_PROFILE_FIELDS.name,
   LEVER_PROFILE_FIELDS.email,
   LEVER_PROFILE_FIELDS.phone,
   LEVER_PROFILE_FIELDS.location,
   LEVER_PROFILE_FIELDS.org,
-  LEVER_PROFILE_FIELDS.linkedin,
-  LEVER_PROFILE_FIELDS.portfolio,
-  LEVER_PROFILE_FIELDS.github,
-]);
-
-const URL_PROFILE_FIELDS = new Set<string>([
   LEVER_PROFILE_FIELDS.linkedin,
   LEVER_PROFILE_FIELDS.portfolio,
   LEVER_PROFILE_FIELDS.github,
@@ -45,11 +58,11 @@ const EEO_INPUT_NAMES = new Set<string>([
 ]);
 
 export function isProfileInputName(name: string): boolean {
-  return PROFILE_INPUT_NAMES.has(name);
+  return PROFILE_INPUT_NAMES.has(name) || urlFieldKind(name) != null;
 }
 
 export function isUrlProfileField(name: string): boolean {
-  return URL_PROFILE_FIELDS.has(name);
+  return urlFieldKind(name) != null;
 }
 
 export function isEeoInputName(name: string): boolean {
@@ -109,17 +122,12 @@ function resolveProfileUrl(
 
 /** URL for a Lever urls[*] field, with fallback across available profile links. */
 export function profileUrlValueFor(name: string, profile: BotProfileDetail): string {
+  const kind = urlFieldKind(name);
+  if (!kind) return "";
   const links = availableProfileLinks(profile);
-  if (name === LEVER_PROFILE_FIELDS.linkedin) {
-    return resolveProfileUrl(profile.linkedin, links, "linkedin");
-  }
-  if (name === LEVER_PROFILE_FIELDS.portfolio) {
-    return resolveProfileUrl(profile.website, links, "portfolio");
-  }
-  if (name === LEVER_PROFILE_FIELDS.github) {
-    return resolveProfileUrl(profile.github, links, "github");
-  }
-  return "";
+  if (kind === "linkedin") return resolveProfileUrl(profile.linkedin, links, "linkedin");
+  if (kind === "portfolio") return resolveProfileUrl(profile.website, links, "portfolio");
+  return resolveProfileUrl(profile.github, links, "github");
 }
 
 /** Fill values keyed by Lever input `name` attribute. */

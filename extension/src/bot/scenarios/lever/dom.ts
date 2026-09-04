@@ -9,6 +9,7 @@ import {
   isUrlProfileField,
   LEVER_PROFILE_FIELDS,
   profileUrlValueFor,
+  urlFieldKind,
 } from "./profileMap";
 
 export { isLeverExternalSuccessUrl } from "./leverUrls";
@@ -146,10 +147,21 @@ export function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value
   el.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+function urlProfileInputs(form: HTMLFormElement): HTMLInputElement[] {
+  return Array.from(form.querySelectorAll<HTMLInputElement>("input[name]")).filter((input) =>
+    isUrlProfileField(input.name)
+  );
+}
+
 function inputByName(name: string): HTMLInputElement | null {
   const form = getForm();
   if (!form) return null;
-  return form.querySelector<HTMLInputElement>(`input[name="${CSS.escape(name)}"]`);
+  const exact = form.querySelector<HTMLInputElement>(`input[name="${CSS.escape(name)}"]`);
+  if (exact) return exact;
+
+  const kind = urlFieldKind(name);
+  if (!kind) return null;
+  return urlProfileInputs(form).find((input) => urlFieldKind(input.name) === kind) ?? null;
 }
 
 function selectByName(name: string): HTMLSelectElement | null {
@@ -375,6 +387,12 @@ function isSkippableQuestion(question: Element): boolean {
     return true;
   }
   if (question.querySelector(".location-input")) return true;
+
+  const named = question.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
+    "input[name], textarea[name], select[name]"
+  );
+  if (named?.name && isProfileInputName(named.name)) return true;
+
   return false;
 }
 
@@ -656,11 +674,17 @@ export function requiredProfileFieldNames(_form: HTMLFormElement): string[] {
     LEVER_PROFILE_FIELDS.phone,
     LEVER_PROFILE_FIELDS.location,
     LEVER_PROFILE_FIELDS.org,
-    LEVER_PROFILE_FIELDS.linkedin,
-    LEVER_PROFILE_FIELDS.portfolio,
-    LEVER_PROFILE_FIELDS.github,
   ]) {
     if (isRequiredProfileInput(name)) names.push(name);
+  }
+
+  const form = getForm();
+  if (form) {
+    for (const input of urlProfileInputs(form)) {
+      if (isRequiredProfileInput(input.name) && !names.includes(input.name)) {
+        names.push(input.name);
+      }
+    }
   }
 
   return names;
@@ -754,14 +778,14 @@ export function fillProfileFields(profile: BotProfileDetail): void {
   }
 
   // LinkedIn / Portfolio / GitHub — fill only when required; fall back across profile links.
-  for (const name of [
-    LEVER_PROFILE_FIELDS.linkedin,
-    LEVER_PROFILE_FIELDS.portfolio,
-    LEVER_PROFILE_FIELDS.github,
-  ]) {
-    if (!isRequiredProfileInput(name) || fieldIsFilledByName(name)) continue;
-    const url = profileUrlValueFor(name, profile);
-    if (url) fillTextInputByName(name, url);
+  // Match live `urls[...]` names; employers often add trailing spaces or suffixes.
+  if (form) {
+    for (const input of urlProfileInputs(form)) {
+      const name = input.name;
+      if (!isRequiredProfileInput(name) || fieldIsFilledByName(name)) continue;
+      const url = profileUrlValueFor(name, profile);
+      if (url) fillTextInputByName(name, url);
+    }
   }
 
   if (form) fillRequiredConsents(form);

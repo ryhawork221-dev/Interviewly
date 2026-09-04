@@ -33,7 +33,7 @@ import {
   requiredProfileFieldNames,
   resumeUploadComplete,
 } from "./dom";
-import { buildProfileValuesByName, isConsentFieldName, isEeoInputName, isProfileInputName, isUrlProfileField, LEVER_PROFILE_FIELDS, profileUrlValueFor } from "./profileMap";
+import { buildProfileValuesByName, isConsentFieldName, isEeoInputName, isProfileInputName, isUrlProfileField, LEVER_PROFILE_FIELDS, profileUrlValueFor, urlFieldKind } from "./profileMap";
 
 const COVER_LETTER_FILE_DESCRIPTION =
   "Provide the full cover letter body as plain text (paragraphs separated by blank lines). It will be converted to PDF and uploaded.";
@@ -87,6 +87,7 @@ export async function extractForm(options: {
   for (const name of requiredProfileFieldNames(form)) {
     if (name === LEVER_PROFILE_FIELDS.resume) continue;
 
+    const urlKind = urlFieldKind(name);
     const label =
       name === LEVER_PROFILE_FIELDS.name
         ? "Full name"
@@ -100,11 +101,11 @@ export async function extractForm(options: {
                 ? "Which location are you applying for?"
                 : name === LEVER_PROFILE_FIELDS.org
                   ? "Current company"
-                  : name === LEVER_PROFILE_FIELDS.linkedin
+                  : urlKind === "linkedin"
                     ? "LinkedIn URL"
-                    : name === LEVER_PROFILE_FIELDS.portfolio
+                    : urlKind === "portfolio"
                       ? "Portfolio URL"
-                      : name === LEVER_PROFILE_FIELDS.github
+                      : urlKind === "github"
                         ? "GitHub URL"
                         : name;
 
