@@ -8,6 +8,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableFooter,
   TableHead,
   TableHeader,
   TableRow,
@@ -143,6 +144,19 @@ export function DataTable<TData>({
   const getWidthStyle = (column: Column<TData>) =>
     getColumnWidthStyle(column, layoutContext, tableWidth);
 
+  const rows = table.getRowModel().rows;
+  const leafColumns = table.getVisibleLeafColumns();
+  const showFooter =
+    !loading &&
+    rows.length > 0 &&
+    leafColumns.some((column) => column.columnDef.footer != null);
+  const footerHeaderByColumnId = new Map(
+    (table.getFooterGroups()[0]?.headers ?? []).map((header) => [
+      header.column.id,
+      header,
+    ]),
+  );
+
   return (
     <div
       className={cn(
@@ -240,8 +254,8 @@ export function DataTable<TData>({
                     ))}
                   </TableRow>
                 ))
-              : table.getRowModel().rows?.length
-                ? table.getRowModel().rows.map((row) => (
+              : rows.length
+                ? rows.map((row) => (
                     <TableRow
                       key={row.id}
                       data-state={row.getIsSelected() && "selected"}
@@ -294,6 +308,36 @@ export function DataTable<TData>({
                     </TableRow>
                   )}
           </TableBody>
+          {showFooter ? (
+            <TableFooter>
+              <TableRow className="hover:bg-transparent">
+                {leafColumns.map((column) => {
+                  const header = footerHeaderByColumnId.get(column.id);
+                  return (
+                    <TableCell
+                      key={column.id}
+                      className={getDataTableCellClassName(column)}
+                      style={{
+                        ...getWidthStyle(column),
+                        ...getColumnPinningStyle({ column }),
+                      }}
+                    >
+                    {column.columnDef.footer
+                        ? flexRender(
+                            column.columnDef.footer,
+                            header?.getContext() ?? {
+                              table,
+                              column,
+                              header: header as never,
+                            },
+                          )
+                        : null}
+                    </TableCell>
+                  );
+                })}
+              </TableRow>
+            </TableFooter>
+          ) : null}
         </Table>
       </div>
       {showPagination || actionBar ? (

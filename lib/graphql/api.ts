@@ -1260,8 +1260,8 @@ export async function loadDashboardStats(vars: {
   from?: string;
   to?: string;
   period?: string;
-  interviewee?: string;
-  interviewTiming?: string;
+  profile?: string;
+  bidder?: string;
 }) {
   const data = await runQuery<{ dashboardStats: Record<string, unknown> }>(
     gql`
@@ -1269,15 +1269,15 @@ export async function loadDashboardStats(vars: {
         $from: String
         $to: String
         $period: String
-        $interviewee: String
-        $interviewTiming: String
+        $profile: ID
+        $bidder: String
       ) {
         dashboardStats(
           from: $from
           to: $to
           period: $period
-          interviewee: $interviewee
-          interviewTiming: $interviewTiming
+          profile: $profile
+          bidder: $bidder
         )
       }
     `,
@@ -1302,6 +1302,11 @@ export type BidderStats = {
   total: number;
   profiles: BidderStatsProfile[];
   points: BidderStatsPoint[];
+};
+
+export type BidderOption = {
+  _id: string;
+  name: string;
 };
 
 export async function loadBidderStats(vars?: { from?: string; to?: string }): Promise<BidderStats> {
@@ -1329,6 +1334,22 @@ export async function loadBidderStats(vars?: { from?: string; to?: string }): Pr
     vars ?? {}
   );
   return data.bidderStats;
+}
+
+export async function loadBidderOptions(): Promise<BidderOption[]> {
+  const data = await runQuery<{ bidderOptions: BidderOption[] }>(
+    gql`
+      query BidderOptions {
+        bidderOptions {
+          _id
+          name
+        }
+      }
+    `,
+    undefined,
+    "cache-first"
+  );
+  return data.bidderOptions;
 }
 
 // ----- Banned companies -----

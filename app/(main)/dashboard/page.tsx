@@ -2,25 +2,21 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
-import { format, startOfMonth, subMonths } from "date-fns";
+import { format, isSameDay, startOfDay, subDays, subMonths } from "date-fns";
 import { CalendarIcon } from "lucide-react";
 import type { DateRange } from "react-day-picker";
 import {
   Bar,
   BarChart,
   CartesianGrid,
-  Pie,
-  PieChart,
   XAxis,
 } from "recharts";
 import {
   APPLICATION_STATUSES,
   APPLICATION_STATUS_LABELS,
   DASHBOARD_INTERVIEW_WORKFLOW_STATUSES,
-  INTERVIEW_TIMING_FILTER_LABELS,
   INTERVIEW_WORKFLOW_LABELS,
   type ApplicationStatus,
-  type InterviewTimingFilter,
 } from "@/types";
 import { ProfileNameLink } from "@/components/ProfileNameLink";
 import { DataTable } from "@/components/data-table/data-table";
@@ -49,9 +45,16 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
-import { loadDashboardStats, loadIntervieweeOptions } from "@/lib/graphql/api";
+import {
+  loadBidderOptions,
+  loadDashboardStats,
+  loadProfileOptions,
+  type BidderOption,
+  type ProfileOption,
+} from "@/lib/graphql/api";
 import { formatDate } from "@/lib/format";
 import { isAdminRole } from "@/lib/userRole";
+import { cn } from "@/lib/utils";
 import {
   type ColumnDef,
   getCoreRowModel,
@@ -130,58 +133,50 @@ const APPLICATION_CHART_STACKS = [
   "declinedCancelled",
 ] as const;
 
+const RANGE_PRESETS = [
+  { id: "week", label: "A week", days: 7 },
+  { id: "twoWeeks", label: "2 weeks", days: 14 },
+  { id: "month", label: "A month", months: 1 },
+  { id: "twoMonths", label: "2 months", months: 2 },
+  { id: "threeMonths", label: "3 months", months: 3 },
+] as const;
+
+function rangeFromPreset(preset: (typeof RANGE_PRESETS)[number]): DateRange {
+  const to = startOfDay(new Date());
+  if ("months" in preset) {
+    return { from: subMonths(to, preset.months), to };
+  }
+  return { from: subDays(to, preset.days - 1), to };
+}
+
 function defaultDateRange(): DateRange {
-  const to = new Date();
-  return { from: startOfMonth(subMonths(to, 1)), to };
+  return rangeFromPreset(RANGE_PRESETS.find((preset) => preset.id === "month")!);
 }
 
 function toDateParam(date: Date): string {
   return format(date, "yyyy-MM-dd");
 }
 
+function rangesMatch(a?: DateRange, b?: DateRange) {
+  return Boolean(
+    a?.from && a.to && b?.from && b.to && isSameDay(a.from, b.from) && isSameDay(a.to, b.to),
+  );
+}
+
 function interviewRoundColumnLabel(n: number): string {
   const s = ["th", "st", "nd", "rd"];
   const v = n % 100;
   const suffix = s[(v - 20) % 10] || s[v] || s[0];
-  return `${n}${suffix} round`;
+  return `${n}${suffix}`;
 }
 
-const profileStatusChartConfig = {
-  count: { label: "Applications" },
-  applying: { label: "Applying", color: "#f59e0b" },
-  applied: { label: "Applied", color: "#3b82f6" },
-  withheld: { label: "Withheld", color: "#a855f7" },
-  accepted: { label: "Accepted", color: "#22c55e" },
-  declined: { label: "Declined", color: "#ef4444" },
-  cancelled: { label: "Cancelled", color: "#a1a1aa" },
-  other: { label: "Other", color: "#71717a" },
-} satisfies ChartConfig;
+const ROUND_GROUP_SEPARATOR = "border-l border-border";
 
-function pieSlicesFromProfile(row: ProfileBreakdown) {
-  type Slice = {
-    status: ApplicationStatus | "other";
-    count: number;
-    fill: string;
+function sumNumericFooter<T>(accessor: (row: T) => number) {
+  return ({ table }: { table: { getRowModel: () => { rows: { original: T }[] } } }) => {
+    const total = table.getRowModel().rows.reduce((sum, row) => sum + accessor(row.original), 0);
+    return <span className="tabular-nums font-medium text-foreground">{total}</span>;
   };
-  const slices: Slice[] = [];
-  for (const status of APPLICATION_STATUSES) {
-    const count = row.counts[status] ?? 0;
-    if (count > 0) {
-      slices.push({
-        status,
-        count,
-        fill: `var(--color-${status})`,
-      });
-    }
-  }
-  if (row.other > 0) {
-    slices.push({
-      status: "other",
-      count: row.other,
-      fill: "var(--color-other)",
-    });
-  }
-  return slices;
 }
 
 export default function DashboardPage() {
@@ -190,43 +185,55 @@ export default function DashboardPage() {
 
   const [stats, setStats] = useState<Stats | null>(null);
   const [dateRange, setDateRange] = useState<DateRange | undefined>(defaultDateRange);
-  const [intervieweeFilter, setIntervieweeFilter] = useState("");
-  const [timingFilter, setTimingFilter] = useState<InterviewTimingFilter>("both");
-  const [interviewees, setInterviewees] = useState<{ _id: string; name: string }[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
+  const [profileFilter, setProfileFilter] = useState("");
+  const [bidderFilter, setBidderFilter] = useState("");
+  const [profiles, setProfiles] = useState<ProfileOption[]>([]);
+  const [bidders, setBidders] = useState<BidderOption[]>([]);
 
   const from = dateRange?.from ? toDateParam(dateRange.from) : "";
   const to = dateRange?.to ? toDateParam(dateRange.to) : "";
+  const activePreset = RANGE_PRESETS.find((preset) => rangesMatch(dateRange, rangeFromPreset(preset)));
   const rangeLabel =
-    dateRange?.from && dateRange?.to
+    activePreset?.label ??
+    (dateRange?.from && dateRange?.to
       ? `${formatDate(dateRange.from)} – ${formatDate(dateRange.to)}`
       : dateRange?.from
         ? formatDate(dateRange.from)
-        : "Select a date range";
+        : "Select a date range");
 
   useEffect(() => {
-    loadIntervieweeOptions()
+    if (!isAdmin) return;
+    loadProfileOptions()
       .then((data) => {
-        if (Array.isArray(data)) setInterviewees(data);
+        if (Array.isArray(data)) setProfiles(data);
       })
       .catch(() => {});
-  }, []);
+    loadBidderOptions()
+      .then((data) => {
+        if (Array.isArray(data)) setBidders(data);
+      })
+      .catch(() => {});
+  }, [isAdmin]);
 
   useEffect(() => {
-    if (!from || !to) return;
-    setLoading(true);
+    if (sessionStatus === "loading") return;
+    if (isAdmin && (!from || !to)) return;
+    let cancelled = false;
     loadDashboardStats({
-      from,
-      to,
-      ...(intervieweeFilter ? { interviewee: intervieweeFilter } : {}),
-      ...(timingFilter !== "both" ? { interviewTiming: timingFilter } : {}),
+      ...(isAdmin ? { from, to } : {}),
+      ...(isAdmin && profileFilter ? { profile: profileFilter } : {}),
+      ...(isAdmin && bidderFilter ? { bidder: bidderFilter } : {}),
     })
       .then((data) => {
+        if (cancelled) return;
         setStats(data as unknown as Stats);
-        setLoading(false);
       })
-      .catch(() => setLoading(false));
-  }, [from, to, intervieweeFilter, timingFilter]);
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionStatus, isAdmin, from, to, profileFilter, bidderFilter]);
 
   const breakdown = stats?.profileStatusBreakdown ?? [];
   const showOtherColumn = breakdown.some((r) => r.other > 0);
@@ -245,38 +252,44 @@ export default function DashboardPage() {
       DASHBOARD_INTERVIEW_WORKFLOW_STATUSES.map((s) => ({
         id: s,
         accessorFn: (row) => row[s],
+        meta: { className: "text-right" },
         header: () => (
-          <span className="text-center text-xs">{INTERVIEW_WORKFLOW_LABELS[s]}</span>
+          <span className="text-xs">{INTERVIEW_WORKFLOW_LABELS[s]}</span>
         ),
         cell: ({ getValue }) => (
-          <span className="text-center tabular-nums text-muted-foreground">
+          <span className="tabular-nums text-muted-foreground">
             {getValue() as number}
           </span>
         ),
+        footer: sumNumericFooter<IntervieweeMetricRow>((row) => row[s]),
       }));
 
     if (showIvOtherWorkflow) {
       workflowColumns.push({
         id: "otherWorkflow",
         accessorKey: "otherWorkflow",
-        header: () => <span className="text-center text-xs">Other</span>,
+        meta: { className: "text-right" },
+        header: () => <span className="text-xs">Other</span>,
         cell: ({ getValue }) => (
-          <span className="text-center tabular-nums text-muted-foreground">
+          <span className="tabular-nums text-muted-foreground">
             {getValue() as number}
           </span>
         ),
+        footer: sumNumericFooter<IntervieweeMetricRow>((row) => row.otherWorkflow),
       });
     }
 
     workflowColumns.push({
       id: "total",
       accessorKey: "total",
-      header: () => <span className="text-right text-xs">Total</span>,
+      meta: { className: "text-right" },
+      header: () => <span className="text-xs">Total</span>,
       cell: ({ getValue }) => (
-        <span className="text-right tabular-nums font-medium text-foreground">
+        <span className="tabular-nums font-medium text-foreground">
           {getValue() as number}
         </span>
       ),
+      footer: sumNumericFooter<IntervieweeMetricRow>((row) => row.total),
     });
 
     const roundColumns: ColumnDef<IntervieweeMetricRow>[] = Array.from(
@@ -284,14 +297,16 @@ export default function DashboardPage() {
       (_, i) => ({
         id: `round-${i + 1}`,
         accessorFn: (row) => row.roundCounts[i] ?? 0,
+        meta: { className: cn("text-right", i === 0 && ROUND_GROUP_SEPARATOR) },
         header: () => (
-          <span className="text-center text-xs">{interviewRoundColumnLabel(i + 1)}</span>
+          <span className="text-xs">{interviewRoundColumnLabel(i + 1)}</span>
         ),
         cell: ({ getValue }) => (
-          <span className="border-l text-center tabular-nums text-muted-foreground">
+          <span className="tabular-nums text-muted-foreground">
             {getValue() as number}
           </span>
         ),
+        footer: sumNumericFooter<IntervieweeMetricRow>((row) => row.roundCounts[i] ?? 0),
       })
     );
 
@@ -299,14 +314,16 @@ export default function DashboardPage() {
       roundColumns.push({
         id: "roundOther",
         accessorKey: "roundOther",
-        header: () => (
-          <span className="border-l text-center text-xs">Other</span>
-        ),
+        meta: {
+          className: cn("text-right", maxIvRound === 0 && ROUND_GROUP_SEPARATOR),
+        },
+        header: () => <span className="text-xs">Other</span>,
         cell: ({ getValue }) => (
-          <span className="border-l text-center tabular-nums text-muted-foreground">
+          <span className="tabular-nums text-muted-foreground">
             {getValue() as number}
           </span>
         ),
+        footer: sumNumericFooter<IntervieweeMetricRow>((row) => row.roundOther),
       });
     }
 
@@ -315,6 +332,7 @@ export default function DashboardPage() {
         id: "interviewee",
         accessorKey: "name",
         header: "Interviewee",
+        footer: () => <span className="font-medium text-foreground">Total</span>,
         cell: ({ row }) => (
           <span className="font-medium text-foreground">{row.original.name}</span>
         ),
@@ -333,8 +351,9 @@ export default function DashboardPage() {
     if (ivRoundColCount > 0) {
       cols.push({
         id: "roundGroup",
+        meta: { className: ROUND_GROUP_SEPARATOR },
         header: () => (
-          <span className="border-l text-center text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <span className="text-center text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Interview round
           </span>
         ),
@@ -351,6 +370,7 @@ export default function DashboardPage() {
         id: "profile",
         accessorKey: "name",
         header: "Profile",
+        footer: () => <span className="font-medium text-foreground">Total</span>,
         cell: ({ row }) => (
           <ProfileNameLink
             profileId={row.original.profileId}
@@ -364,14 +384,14 @@ export default function DashboardPage() {
       ...APPLICATION_STATUSES.map((s) => ({
         id: s,
         accessorFn: (row: ProfileBreakdown) => row.counts[s] ?? 0,
-        header: () => (
-          <span className="text-center">{APPLICATION_STATUS_LABELS[s]}</span>
-        ),
+        meta: { className: "text-right" },
+        header: () => <span>{APPLICATION_STATUS_LABELS[s]}</span>,
         cell: ({ getValue }: { getValue: () => unknown }) => (
-          <span className="text-center tabular-nums text-muted-foreground">
+          <span className="tabular-nums text-muted-foreground">
             {getValue() as number}
           </span>
         ),
+        footer: sumNumericFooter<ProfileBreakdown>((row) => row.counts[s] ?? 0),
       })),
     ];
 
@@ -379,24 +399,28 @@ export default function DashboardPage() {
       cols.push({
         id: "other",
         accessorKey: "other",
-        header: () => <span className="text-center">Other</span>,
+        meta: { className: "text-right" },
+        header: () => <span>Other</span>,
         cell: ({ getValue }) => (
-          <span className="text-center tabular-nums text-muted-foreground">
+          <span className="tabular-nums text-muted-foreground">
             {getValue() as number}
           </span>
         ),
+        footer: sumNumericFooter<ProfileBreakdown>((row) => row.other),
       });
     }
 
     cols.push({
       id: "total",
       accessorKey: "total",
-      header: () => <span className="text-right">Total</span>,
+      meta: { className: "text-right" },
+      header: () => <span>Total</span>,
       cell: ({ getValue }) => (
-        <span className="text-right tabular-nums font-medium text-foreground">
+        <span className="tabular-nums font-medium text-foreground">
           {getValue() as number}
         </span>
       ),
+      footer: sumNumericFooter<ProfileBreakdown>((row) => row.total),
     });
 
     return cols;
@@ -416,7 +440,7 @@ export default function DashboardPage() {
     getRowId: (row) => row.profileId,
   });
 
-  if (loading || !stats || sessionStatus === "loading") {
+  if (sessionStatus === "loading" || !stats) {
     return <DashboardSkeleton />;
   }
 
@@ -451,32 +475,84 @@ export default function DashboardPage() {
                 Stacked by current status for {rangeLabel.toLowerCase()}.
               </CardDescription>
             </div>
-            <div className="space-y-2 sm:shrink-0">
-              <Popover>
-                <PopoverTrigger
-                  render={
-                    <Button
-                      variant="outline"
-                      className="min-w-64 justify-start font-normal"
-                    />
-                  }
+            <div className="flex flex-wrap items-end gap-3 sm:shrink-0">
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="dashboard-profile">Profile</Label>
+                <NativeSelect
+                  id="dashboard-profile"
+                  className="min-w-44"
+                  value={profileFilter || "all"}
+                  onChange={(e) => setProfileFilter(e.target.value === "all" ? "" : e.target.value)}
                 >
-                  <CalendarIcon className="size-4 text-muted-foreground" />
-                  <span className="truncate">{rangeLabel}</span>
-                </PopoverTrigger>
-                <PopoverContent className="w-auto p-0" align="end">
-                  <Calendar
-                    autoFocus
-                    mode="range"
-                    numberOfMonths={2}
-                    captionLayout="dropdown"
-                    selected={dateRange}
-                    defaultMonth={dateRange?.from}
-                    onSelect={setDateRange}
-                    disabled={{ after: new Date() }}
-                  />
-                </PopoverContent>
-              </Popover>
+                  <NativeSelectOption value="all">All profiles</NativeSelectOption>
+                  {profiles.map((p) => (
+                    <NativeSelectOption key={p._id} value={p._id}>
+                      {p.profileName || p._id}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </div>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="dashboard-chart-bidder">Bidder</Label>
+                <NativeSelect
+                  id="dashboard-chart-bidder"
+                  className="min-w-44"
+                  value={bidderFilter || "all"}
+                  onChange={(e) => setBidderFilter(e.target.value === "all" ? "" : e.target.value)}
+                >
+                  <NativeSelectOption value="all">All bidders</NativeSelectOption>
+                  {bidders.map((b) => (
+                    <NativeSelectOption key={b._id} value={b._id}>
+                      {b.name || b._id}
+                    </NativeSelectOption>
+                  ))}
+                  <NativeSelectOption value="bot">Bot</NativeSelectOption>
+                  <NativeSelectOption value="other">Other</NativeSelectOption>
+                </NativeSelect>
+              </div>
+              <div className="flex flex-col gap-2">
+                <Label>Duration</Label>
+                <Popover open={datePickerOpen} onOpenChange={setDatePickerOpen}>
+                  <PopoverTrigger
+                    render={
+                      <Button
+                        variant="outline"
+                        className="min-w-48 justify-start font-normal"
+                      />
+                    }
+                  >
+                    <CalendarIcon className="size-4 text-muted-foreground" />
+                    <span className="truncate">{rangeLabel}</span>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-auto flex-row gap-0 p-0" align="end">
+                    <div className="flex flex-col gap-1 border-r p-2">
+                      {RANGE_PRESETS.map((preset) => (
+                        <Button
+                          key={preset.id}
+                          variant={activePreset?.id === preset.id ? "default" : "ghost"}
+                          className="justify-start"
+                          onClick={() => {
+                            setDateRange(rangeFromPreset(preset));
+                            setDatePickerOpen(false);
+                          }}
+                        >
+                          {preset.label}
+                        </Button>
+                      ))}
+                    </div>
+                    <Calendar
+                      autoFocus
+                      mode="range"
+                      numberOfMonths={2}
+                      captionLayout="dropdown"
+                      selected={dateRange}
+                      defaultMonth={dateRange?.from}
+                      onSelect={setDateRange}
+                      disabled={{ after: new Date() }}
+                    />
+                  </PopoverContent>
+                </Popover>
+              </div>
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -565,49 +641,17 @@ export default function DashboardPage() {
 
       <section className={isAdmin ? "mb-10" : ""}>
         <h2 className="mb-1 text-lg font-semibold text-foreground">Interviews by interviewee</h2>
-        <div className="mb-4 flex flex-wrap items-end gap-3">
-          <div className="space-y-2">
-            <Label htmlFor="dashboard-interviewee">Interviewee</Label>
-            <NativeSelect
-              id="dashboard-interviewee"
-              className="min-w-44"
-              value={intervieweeFilter || "all"}
-              onChange={(e) => setIntervieweeFilter(e.target.value === "all" ? "" : e.target.value)}
-            >
-              <NativeSelectOption value="all">All interviewees</NativeSelectOption>
-              {interviewees.map((p) => (
-                <NativeSelectOption key={p._id} value={p._id}>
-                  {p.name || p._id}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="dashboard-timing">When</Label>
-            <NativeSelect
-              id="dashboard-timing"
-              className="min-w-36"
-              value={timingFilter}
-              onChange={(e) => setTimingFilter(e.target.value as InterviewTimingFilter)}
-            >
-              {(Object.keys(INTERVIEW_TIMING_FILTER_LABELS) as InterviewTimingFilter[]).map((k) => (
-                <NativeSelectOption key={k} value={k}>
-                  {INTERVIEW_TIMING_FILTER_LABELS[k]}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </div>
-        </div>
         <p className="mb-4 text-sm text-muted-foreground">
-          Only interviews with an assigned interviewee are included (rows still in scheduling without one are omitted).
+          Past interviews only, for all dates. Only interviews with an assigned interviewee are included
+          (rows still in scheduling without one are omitted).
           Workflow columns use each interview&apos;s status; round columns use <span className="font-medium text-foreground">interview.round</span>, or{" "}
           <span className="font-medium text-foreground">1st round</span> when date and time are set
           but round is missing (legacy). Assignment is read from <span className="font-medium text-foreground">intervieweeId</span> on the interview details (legacy{" "}
           <span className="font-medium text-foreground">who</span> if empty).{" "}
           <span className="font-medium text-foreground">Total</span> is pass + failed + waiting for feedback.
           Round columns are a funnel: 1st round is conducted interviews at round 1 only; each later round is
-          distinct applications that passed the previous round, plus upcoming or scheduling interviews at that
-          round. Superseded rescheduled rows are excluded. Past/upcoming filters use interview date and time in US Eastern.
+          distinct applications that passed the previous round. Superseded rescheduled rows are excluded.
+          Past is based on interview date and time in US Eastern.
         </p>
         <DataTable
           table={intervieweeTable}
@@ -623,7 +667,7 @@ export default function DashboardPage() {
         ) : null}
         {showIvRoundOther ? (
           <p className="mt-1 text-xs text-muted-foreground">
-            Round &quot;Other&quot; counts conducted or upcoming interviews with no round number (and no date+time fallback to round 1).
+            Round &quot;Other&quot; counts past interviews with no round number (and no date+time fallback to round 1).
           </p>
         ) : null}
       </section>
@@ -634,7 +678,7 @@ export default function DashboardPage() {
           Applications by status and profile
         </h2>
         <p className="mb-4 text-sm text-muted-foreground">
-          Counts each application by its current status, grouped by profile (within the selected date range).
+          Counts each application by its current status, grouped by profile, for all dates.
         </p>
         <DataTable
           table={profileTable}
@@ -642,70 +686,6 @@ export default function DashboardPage() {
           className="min-w-160"
           emptyMessage="No profiles to show."
         />
-      </section>
-      ) : null}
-
-      {isAdmin ? (
-      <section className="mb-10">
-        <h2 className="mb-1 text-lg font-semibold text-foreground">
-          Application status by profile
-        </h2>
-        <p className="mb-4 text-sm text-muted-foreground">
-          Status mix per profile for applications created in the selected date range.
-        </p>
-        {breakdown.some((row) => row.total > 0) ? (
-          <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
-            {breakdown
-              .filter((row) => row.total > 0)
-              .map((row) => {
-                const slices = pieSlicesFromProfile(row);
-                return (
-                  <Card key={row.profileId} className="flex flex-col">
-                    <CardHeader className="items-center pb-0">
-                      <CardTitle className="text-center text-sm">
-                        <ProfileNameLink
-                          profileId={row.profileId}
-                          label={row.name}
-                          detailLink={row.detailLink}
-                          color={row.color}
-                          className="text-sm font-semibold text-foreground"
-                        />
-                      </CardTitle>
-                      <CardDescription>
-                        {row.total} application{row.total === 1 ? "" : "s"}
-                      </CardDescription>
-                    </CardHeader>
-                    <CardContent className="flex-1 pb-0">
-                      <ChartContainer
-                        config={profileStatusChartConfig}
-                        className="mx-auto aspect-square max-h-64 pb-0 [&_.recharts-pie-label-text]:fill-foreground"
-                      >
-                        <PieChart>
-                          <ChartTooltip
-                            content={<ChartTooltipContent nameKey="status" hideLabel />}
-                          />
-                          <Pie
-                            data={slices}
-                            dataKey="count"
-                            nameKey="status"
-                            label
-                          />
-                          <ChartLegend
-                            content={<ChartLegendContent nameKey="status" />}
-                            className="-translate-y-2 flex-wrap gap-2 *:justify-center"
-                          />
-                        </PieChart>
-                      </ChartContainer>
-                    </CardContent>
-                  </Card>
-                );
-              })}
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            No applications in this range for any profile.
-          </p>
-        )}
       </section>
       ) : null}
     </div>

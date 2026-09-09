@@ -233,6 +233,11 @@ export const typeDefs = /* GraphQL */ `
     points: [BidderStatsPoint!]!
   }
 
+  type BidderOption {
+    _id: ID!
+    name: String!
+  }
+
   type MutationResult {
     ok: Boolean!
   }
@@ -379,11 +384,12 @@ export const typeDefs = /* GraphQL */ `
       from: String
       to: String
       period: String
-      interviewee: String
-      interviewTiming: String
+      profile: ID
+      bidder: String
     ): JSON!
 
     bidderStats(from: String, to: String): BidderStats!
+    bidderOptions: [BidderOption!]!
 
     bannedCompanies: [String!]!
 

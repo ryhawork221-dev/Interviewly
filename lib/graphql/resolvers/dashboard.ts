@@ -12,12 +12,10 @@ import {
 import { collections } from "@/lib/db";
 import { normalizeDetailLink } from "@/lib/profileJson";
 import {
-  APPLICATION_STATUS_LABELS,
   APPLICATION_STATUSES,
   DASHBOARD_INTERVIEW_WORKFLOW_STATUSES,
   DEFAULT_APPLICATION_STATUS,
   type ApplicationStatus,
-  type InterviewTimingFilter,
 } from "@/types";
 import {
   intervieweeKeyAccessMatch,
@@ -34,14 +32,22 @@ import {
 } from "@/lib/interviewMetrics";
 import type { GraphQLContext } from "../context";
 import { notFound } from "../errors";
-import { requireAuth } from "../middleware";
+import { requireAdmin, requireAuth } from "../middleware";
+
+function bidderDisplayName(doc: { name?: unknown; email?: unknown; _id?: unknown }): string {
+  const name = String(doc.name ?? "").trim();
+  if (name) return name;
+  const email = String(doc.email ?? "").trim();
+  if (email) return email;
+  return String(doc._id ?? "");
+}
 
 interface DashboardArgs {
   from?: string;
   to?: string;
   period?: string;
-  interviewee?: string;
-  interviewTiming?: string;
+  profile?: string;
+  bidder?: string;
 }
 
 export const dashboardQueryResolvers = {
@@ -57,14 +63,6 @@ export const dashboardQueryResolvers = {
     const appFilter: { associatedProfile?: { $in: ObjectId[] } } = {};
     if (!isAdmin) appFilter.associatedProfile = { $in: profileIds };
 
-    const intervieweeParam = (args.interviewee ?? "").trim();
-    const interviewTimingRaw = args.interviewTiming ?? "both";
-    const interviewTiming: InterviewTimingFilter = (
-      ["both", "past", "upcoming"] as const
-    ).includes(interviewTimingRaw as InterviewTimingFilter)
-      ? (interviewTimingRaw as InterviewTimingFilter)
-      : "both";
-
     const now = new Date();
     const defaultRangeStart = startOfMonth(subMonths(now, 1));
     const dateFilter: { createdAt?: { $gte?: Date; $lte?: Date } } = {};
@@ -79,8 +77,34 @@ export const dashboardQueryResolvers = {
     const appFilterWithDate = { ...appFilter, ...dateFilter };
     const profileQuery = isAdmin ? {} : { _id: { $in: profileIds } };
 
+    const chartMatch: Document = { ...appFilterWithDate };
+    const profileParam = (args.profile ?? "").trim();
+    if (profileParam && ObjectId.isValid(profileParam)) {
+      const profileOid = new ObjectId(profileParam);
+      if (isAdmin || profileIds.some((id) => id.toString() === profileOid.toString())) {
+        chartMatch.associatedProfile = profileOid;
+      } else {
+        chartMatch.associatedProfile = { $in: [] };
+      }
+    }
+    const bidderParam = (args.bidder ?? "").trim();
+    if (bidderParam === "bot") {
+      chartMatch.bot = true;
+    } else if (bidderParam === "other") {
+      const bidderUserIds = await db
+        .collection(collections.users)
+        .find({ role: "bidder" })
+        .project({ _id: 1 })
+        .toArray();
+      chartMatch.bot = { $ne: true };
+      chartMatch.$nor = [{ bidder: { $in: bidderUserIds.map((doc) => doc._id) } }];
+    } else if (bidderParam && ObjectId.isValid(bidderParam)) {
+      chartMatch.bidder = new ObjectId(bidderParam);
+      chartMatch.bot = { $ne: true };
+    }
+
     const chartPipeline: Document[] = [
-      { $match: appFilterWithDate },
+      { $match: chartMatch },
       {
         $group: {
           _id: {
@@ -112,24 +136,21 @@ export const dashboardQueryResolvers = {
     const dashboardWorkflowStatuses = [...DASHBOARD_INTERVIEW_WORKFLOW_STATUSES];
     const intervieweeAccessMatch = intervieweeKeyAccessMatch(intervieweeAccess);
 
-    let timingIdMatch: Document[] = [];
-    if (interviewTiming !== "both") {
-      const scoped = await db
-        .collection(collections.interviews)
-        .aggregate([...interviewJoinStages, ...interviewProfileMatch, { $project: { _id: 1, interview: 1 } }])
-        .toArray();
-      const nowMs = Date.now();
-      const ids = scoped
-        .filter((row) =>
-          matchesInterviewTimingFilter(
-            (row as { interview?: { date?: string; time?: string } }).interview,
-            interviewTiming,
-            nowMs
-          )
+    const scoped = await db
+      .collection(collections.interviews)
+      .aggregate([...interviewJoinStages, ...interviewProfileMatch, { $project: { _id: 1, interview: 1 } }])
+      .toArray();
+    const nowMsForTiming = Date.now();
+    const pastIds = scoped
+      .filter((row) =>
+        matchesInterviewTimingFilter(
+          (row as { interview?: { date?: string; time?: string } }).interview,
+          "past",
+          nowMsForTiming
         )
-        .map((row) => row._id as ObjectId);
-      timingIdMatch = [{ $match: { _id: { $in: ids } } }];
-    }
+      )
+      .map((row) => row._id as ObjectId);
+    const timingIdMatch: Document[] = [{ $match: { _id: { $in: pastIds } } }];
 
     const intervieweeMetricsPipeline: Document[] = [
       ...timingIdMatch,
@@ -158,7 +179,6 @@ export const dashboardQueryResolvers = {
       },
       { $match: { $expr: { $gt: [{ $strLenCP: "$intervieweeKey" }, 0] } } },
       ...(intervieweeAccessMatch ? [intervieweeAccessMatch] : []),
-      ...(intervieweeParam ? [{ $match: { intervieweeKey: intervieweeParam } }] : []),
       {
         $addFields: {
           groupKey: "$intervieweeKey",
@@ -235,55 +255,47 @@ export const dashboardQueryResolvers = {
       },
     ];
 
+    const none: Document[] = [];
     const [
       applicationsCount,
       profilesCount,
-      applicationsInRange,
       applicationsByDay,
       byProfileStageRows,
-      byStageGlobalRows,
       profileDocs,
       intervieweeFacetResult,
       intervieweeDocs,
     ] = await Promise.all([
-      db.collection(collections.applications).countDocuments(appFilter),
+      isAdmin ? db.collection(collections.applications).countDocuments(appFilter) : Promise.resolve(0),
       isAdmin
         ? db.collection(collections.profiles).countDocuments({})
         : Promise.resolve(profileIds.length),
-      db.collection(collections.applications).countDocuments(appFilterWithDate),
-      db.collection(collections.applications).aggregate(chartPipeline).toArray(),
-      db
-        .collection(collections.applications)
-        .aggregate([
-          { $match: appFilterWithDate },
-          {
-            $group: {
-              _id: {
-                profileId: "$associatedProfile",
-                status: { $ifNull: ["$status", DEFAULT_APPLICATION_STATUS] },
+      isAdmin
+        ? db.collection(collections.applications).aggregate(chartPipeline).toArray()
+        : Promise.resolve(none),
+      isAdmin
+        ? db
+            .collection(collections.applications)
+            .aggregate([
+              { $match: appFilter },
+              {
+                $group: {
+                  _id: {
+                    profileId: "$associatedProfile",
+                    status: { $ifNull: ["$status", DEFAULT_APPLICATION_STATUS] },
+                  },
+                  count: { $sum: 1 },
+                },
               },
-              count: { $sum: 1 },
-            },
-          },
-        ])
-        .toArray(),
-      db
-        .collection(collections.applications)
-        .aggregate([
-          { $match: appFilterWithDate },
-          {
-            $group: {
-              _id: { $ifNull: ["$status", DEFAULT_APPLICATION_STATUS] },
-              count: { $sum: 1 },
-            },
-          },
-        ])
-        .toArray(),
-      db
-        .collection(collections.profiles)
-        .find(profileQuery)
-        .project({ _id: 1, "profile.info.name": 1, detail: 1, detailLink: 1 })
-        .toArray(),
+            ])
+            .toArray()
+        : Promise.resolve(none),
+      isAdmin
+        ? db
+            .collection(collections.profiles)
+            .find(profileQuery)
+            .project({ _id: 1, "profile.info.name": 1, detail: 1, detailLink: 1 })
+            .toArray()
+        : Promise.resolve(none),
       db.collection(collections.interviews).aggregate(intervieweeMetricsPipeline).toArray(),
       db
         .collection(collections.users)
@@ -291,20 +303,6 @@ export const dashboardQueryResolvers = {
         .project({ _id: 1, name: 1 })
         .toArray(),
     ]);
-
-    const globalByStatus = Object.fromEntries(
-      APPLICATION_STATUSES.map((s) => [s, 0])
-    ) as Record<ApplicationStatus, number>;
-    let globalOtherStatusCount = 0;
-    for (const row of byStageGlobalRows) {
-      const st = String(row._id ?? "");
-      const n = row.count as number;
-      if (APPLICATION_STATUSES.includes(st as ApplicationStatus)) {
-        globalByStatus[st as ApplicationStatus] = n;
-      } else {
-        globalOtherStatusCount += n;
-      }
-    }
 
     const perProfileCounts = new Map<string, Record<string, number>>();
     for (const row of byProfileStageRows) {
@@ -342,17 +340,6 @@ export const dashboardQueryResolvers = {
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
-
-    const statusTotalsForPie = [
-      ...APPLICATION_STATUSES.map((s) => ({
-        status: s,
-        label: APPLICATION_STATUS_LABELS[s],
-        count: globalByStatus[s],
-      })),
-      ...(globalOtherStatusCount > 0
-        ? [{ status: "other" as const, label: "Other", count: globalOtherStatusCount }]
-        : []),
-    ];
 
     const intervieweeNameById = new Map(
       intervieweeDocs.map((d) => [
@@ -475,10 +462,8 @@ export const dashboardQueryResolvers = {
     return {
       applicationsCount,
       profilesCount,
-      applicationsInRange,
       chart,
       profileStatusBreakdown,
-      statusTotalsForPie,
       intervieweeMetrics,
       intervieweeMetricsMeta: {
         showOtherWorkflowColumn: showOtherWorkflowCol,
@@ -573,5 +558,18 @@ export const dashboardQueryResolvers = {
     });
 
     return { total, profiles, points };
+  }),
+
+  bidderOptions: requireAdmin(async (_p: unknown, _args: unknown, ctx: GraphQLContext) => {
+    const docs = await ctx.db
+      .collection(collections.users)
+      .find({ role: "bidder" })
+      .project({ name: 1, email: 1 })
+      .sort({ name: 1, email: 1 })
+      .toArray();
+    return docs.map((doc) => ({
+      _id: String(doc._id),
+      name: bidderDisplayName(doc),
+    }));
   }),
 };
