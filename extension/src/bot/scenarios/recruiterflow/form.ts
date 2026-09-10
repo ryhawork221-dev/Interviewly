@@ -22,6 +22,7 @@ import {
   fieldIsFilledByName,
   fillCheckboxGroup,
   fillCountrySelect,
+  fillCurrencyRange,
   fillRadio,
   fillReactSelect,
   fillSelectInContainer,
@@ -55,6 +56,8 @@ const COVER_LETTER_FILE_DESCRIPTION =
   "Provide the full cover letter body as plain text (paragraphs separated by blank lines). It will be converted to PDF and uploaded.";
 const DOCUMENT_FILE_DESCRIPTION =
   "Provide the full document body as plain text (paragraphs separated by blank lines). It will be converted to PDF and uploaded.";
+const CURRENCY_RANGE_DESCRIPTION =
+  "Answer with a numeric annual compensation range as min-max digits only, e.g. 120000-160000. Do not include currency symbols or commas.";
 
 function customQuestionFieldType(question: CustomQuestion): BotFormField["type"] {
   switch (question.control) {
@@ -71,6 +74,8 @@ function customQuestionFieldType(question: CustomQuestion): BotFormField["type"]
       return "select";
     case "file":
       return "file";
+    case "currency-range":
+      return "text";
     default:
       return "text";
   }
@@ -190,7 +195,12 @@ export async function extractForm(options: {
       type: customQuestionFieldType(question),
       required: true,
       source: "question",
-      description: question.control === "file" ? fileQuestionDescription(question.label) : undefined,
+      description:
+        question.control === "file"
+          ? fileQuestionDescription(question.label)
+          : question.control === "currency-range"
+            ? CURRENCY_RANGE_DESCRIPTION
+            : undefined,
       options: fieldOptions?.length ? fieldOptions : undefined,
     });
   }
@@ -319,6 +329,9 @@ export async function fillForm(
             }
             ok = questionFileUploadHasValue(question.element);
           }
+          break;
+        case "currency-range":
+          ok = await fillCurrencyRange(question.element, answer);
           break;
         default:
           ok = Boolean(value) && fillTextInContainer(question.element, String(value));

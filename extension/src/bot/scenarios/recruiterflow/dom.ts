@@ -134,7 +134,7 @@ function formLabelNear(el: Element): Element | null {
     // Full-name / location wrappers nest labels above the input wrappers.
     if (
       node.matches(
-        ".full-name-input-wrapper, .email-input-wrapper, .phone-number-input-wrapper, .location-input-wrapper, .text-input-wrapper, .experience-input-wrapper, .form-dnd-container"
+        ".full-name-input-wrapper, .email-input-wrapper, .phone-number-input-wrapper, .location-input-wrapper, .text-input-wrapper, .experience-input-wrapper, .form-dnd-container, .currency-range-select-number-input-wrapper"
       )
     ) {
       const label = node.querySelector(".form-label, p.form-label");
@@ -833,6 +833,7 @@ export type CustomQuestionControl =
   | "select"
   | "react-select"
   | "react-multiselect"
+  | "currency-range"
   | "file";
 
 export interface CustomQuestion {
@@ -853,7 +854,31 @@ function isVisibleElement(el: Element): boolean {
   return style.display !== "none" && style.visibility !== "hidden";
 }
 
+/**
+ * Recruiterflow "currency range" widget: currency react-select + Min/Max number inputs.
+ * The currency dropdown must not classify the whole question as react-select.
+ */
+function isCurrencyRangeContainer(container: Element): boolean {
+  if (
+    container.matches(
+      ".currency-range-select-number-input-wrapper, .currency-range-select-number-input"
+    )
+  ) {
+    return true;
+  }
+  if (container.querySelector(".currency-range-select-number-input, .range-inputs")) return true;
+  const start = container.querySelector(
+    'input[name^="money-start-input"], input[id^="money-start-input"]'
+  );
+  const end = container.querySelector(
+    'input[name^="money-end-input"], input[id^="money-end-input"]'
+  );
+  return start != null && end != null;
+}
+
 function detectControl(container: Element): CustomQuestionControl | null {
+  // Currency + min/max range — must win over react-select (the currency dropdown).
+  if (isCurrencyRangeContainer(container)) return "currency-range";
   if (
     container.matches(".yes-no-input-wrapper") ||
     container.querySelector(".yes-no-inputs, button.yes-input, button.no-input")
@@ -914,7 +939,7 @@ function additionalInfoContainers(form: HTMLFormElement): HTMLElement[] {
   if (!root || !isVisibleElement(root)) return [];
 
   const questionWrapperSelector =
-    ".yes-no-input-wrapper, .multi-select-input-wrapper, .single-select-input-wrapper, .text-input-wrapper, .radio-input-wrapper, .checkbox-input-wrapper, .select-input-wrapper, .textarea-input-wrapper, .text-area-input-wrapper, .rich-text-input-wrapper, .form-dnd-container, .common-input-wrapper";
+    ".yes-no-input-wrapper, .multi-select-input-wrapper, .single-select-input-wrapper, .text-input-wrapper, .radio-input-wrapper, .checkbox-input-wrapper, .select-input-wrapper, .textarea-input-wrapper, .text-area-input-wrapper, .rich-text-input-wrapper, .form-dnd-container, .currency-range-select-number-input-wrapper, .common-input-wrapper";
 
   const direct = Array.from(root.children).filter(
     (el): el is HTMLElement =>
@@ -1174,6 +1199,8 @@ export function customQuestionHasValue(question: CustomQuestion): boolean {
       return reactSelectHasValue(question.element, true);
     case "file":
       return questionFileUploadHasValue(question.element);
+    case "currency-range":
+      return currencyRangeHasValue(question.element);
     default: {
       const el = question.element.querySelector<HTMLInputElement>(VISIBLE_TEXT_INPUT_SELECTOR);
       return (el?.value ?? "").trim().length > 0;
@@ -1576,6 +1603,119 @@ export function fillTextInContainer(container: Element, value: string): boolean 
   if ((el.value ?? "").trim()) return true;
   setNativeValue(el, value.trim());
   return (el.value ?? "").trim().length > 0;
+}
+
+function rangeNumberInputs(container: Element): {
+  min: HTMLInputElement | null;
+  max: HTMLInputElement | null;
+} {
+  const start =
+    container.querySelector<HTMLInputElement>(
+      'input[name^="money-start-input"], input[id^="money-start-input"]'
+    ) ??
+    container.querySelector<HTMLInputElement>(
+      '.range-inputs input.number-input[placeholder="Min"], .range-inputs input[placeholder="Min"]'
+    );
+  const end =
+    container.querySelector<HTMLInputElement>(
+      'input[name^="money-end-input"], input[id^="money-end-input"]'
+    ) ??
+    container.querySelector<HTMLInputElement>(
+      '.range-inputs input.number-input[placeholder="Max"], .range-inputs input[placeholder="Max"]'
+    );
+  if (start && end) return { min: start, max: end };
+
+  const inputs = Array.from(
+    container.querySelectorAll<HTMLInputElement>(".range-inputs input.number-input, .range-inputs input")
+  ).filter(
+    (el) =>
+      el.type !== "hidden" &&
+      el.getAttribute("role") !== "combobox" &&
+      !el.id.startsWith("react-select-")
+  );
+  return { min: inputs[0] ?? null, max: inputs[1] ?? null };
+}
+
+function parseMoneyAmount(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const million = trimmed.match(/([\d,.]+)\s*m(?:illion)?\b/i);
+  if (million) {
+    const n = Number(million[1].replace(/,/g, ""));
+    if (Number.isFinite(n) && n > 0) return Math.round(n * 1_000_000);
+  }
+  const thousand = trimmed.match(/([\d,.]+)\s*k\b/i);
+  if (thousand) {
+    const n = Number(thousand[1].replace(/,/g, ""));
+    if (Number.isFinite(n) && n > 0) return Math.round(n * 1000);
+  }
+
+  const matches = [...trimmed.matchAll(/(\d[\d,]*(?:\.\d+)?)/g)]
+    .map((m) => Number(m[1].replace(/,/g, "")))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  return matches[0] ?? null;
+}
+
+/** Parse "120000-160000", "$120,000 – $160,000", or ["120000", "160000"] into min/max digits. */
+function parseCompensationRange(value: string | string[]): { min: string; max: string } | null {
+  const chunks = (Array.isArray(value) ? value : [value])
+    .flatMap((entry) => String(entry).split(/\s*(?:-|–|—|to)\s*/i))
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const amounts: number[] = [];
+  for (const chunk of chunks) {
+    const n = parseMoneyAmount(chunk);
+    if (n != null) amounts.push(n);
+  }
+  if (amounts.length === 0) return null;
+
+  let min = amounts[0];
+  let max = amounts.length >= 2 ? amounts[1] : amounts[0];
+  if (max < min) {
+    const swap = min;
+    min = max;
+    max = swap;
+  }
+  return { min: String(Math.round(min)), max: String(Math.round(max)) };
+}
+
+export function currencyRangeHasValue(container: Element): boolean {
+  const { min, max } = rangeNumberInputs(container);
+  if (!min || !max) return false;
+  return (min.value ?? "").trim().length > 0 && (max.value ?? "").trim().length > 0;
+}
+
+/** Fill Min/Max on a currency-range question. Leave a selected currency (e.g. USD) alone. */
+export async function fillCurrencyRange(
+  container: Element,
+  value: string | string[]
+): Promise<boolean> {
+  if (currencyRangeHasValue(container)) return true;
+
+  const parsed = parseCompensationRange(value);
+  if (!parsed) return false;
+
+  const { min, max } = rangeNumberInputs(container);
+  if (!min || !max) return false;
+
+  min.focus();
+  setNativeValue(min, parsed.min);
+  min.blur();
+  min.dispatchEvent(new FocusEvent("blur", { bubbles: true }));
+
+  max.focus();
+  setNativeValue(max, parsed.max);
+  max.blur();
+  max.dispatchEvent(new FocusEvent("blur", { bubbles: true }));
+
+  const currencyRoot = container.querySelector(".flag-currency-select");
+  if (currencyRoot && !reactSelectHasValue(currencyRoot, false)) {
+    await fillReactSelect(currencyRoot, "USD", false);
+  }
+
+  return currencyRangeHasValue(container);
 }
 
 export function fillSelectInContainer(container: Element, value: string): boolean {
