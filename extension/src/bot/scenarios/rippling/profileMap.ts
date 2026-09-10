@@ -32,6 +32,26 @@ export function isProfileDataInput(dataInput: string): boolean {
   return PROFILE_DATA_INPUTS.has(dataInput);
 }
 
+/** True when `value` is an http(s) LinkedIn URL. Empty is not valid here. */
+export function isHttpLinkedInUrl(value: string): boolean {
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+    return /(?:^|\.)linkedin\.com$/i.test(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** Resume parse often omits `https://`. Empty stays empty. */
+export function formatRipplingLinkedIn(url?: string): string {
+  const raw = (url ?? "").trim();
+  if (!raw) return "";
+  if (isHttpLinkedInUrl(raw)) return raw;
+  const withProto = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+  return isHttpLinkedInUrl(withProto) ? withProto : "";
+}
+
 function formatLocation(profile: BotProfileDetail): string {
   const city = profile.city?.trim() ?? "";
   const state = profile.state?.trim() ?? "";
@@ -48,7 +68,7 @@ export function buildProfileValuesByDataInput(profile: BotProfileDetail): Record
   if (profile.email?.trim()) values[RIPPLING_PROFILE_FIELDS.email] = profile.email.trim();
   if (profile.phone?.trim()) values[RIPPLING_PROFILE_FIELDS.phone_number] = profile.phone.trim();
 
-  const linkedin = profile.linkedin?.trim();
+  const linkedin = formatRipplingLinkedIn(profile.linkedin);
   if (linkedin) values[RIPPLING_PROFILE_FIELDS.linkedin_link] = linkedin;
 
   // Website link is often required. Prefer stored website, then github, then LinkedIn.

@@ -1,7 +1,13 @@
 // Rippling ATS (ats.rippling.com) DOM helpers.
 
 import type { BotProfileDetail } from "../../types";
-import { buildProfileValuesByDataInput, RIPPLING_COVER_LETTER_FIELD, RIPPLING_PROFILE_FIELDS } from "./profileMap";
+import {
+  buildProfileValuesByDataInput,
+  formatRipplingLinkedIn,
+  isHttpLinkedInUrl,
+  RIPPLING_COVER_LETTER_FIELD,
+  RIPPLING_PROFILE_FIELDS,
+} from "./profileMap";
 
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -1082,6 +1088,10 @@ export function fieldIsFilled(input: HTMLInputElement): boolean {
     return nativeInputHasValue(RIPPLING_PROFILE_FIELDS.location);
   }
 
+  if (dataInput === RIPPLING_PROFILE_FIELDS.linkedin_link) {
+    return linkedInInputIsValid(input) && (input.value ?? "").trim().length > 0;
+  }
+
   return (input.value ?? "").trim().length > 0;
 }
 
@@ -1097,6 +1107,35 @@ export function clickApply(): boolean {
   return true;
 }
 
+function linkedInInputIsValid(input: HTMLInputElement): boolean {
+  if (input.getAttribute("aria-invalid") === "true") return false;
+  const field = input.closest('[data-testid="field"]');
+  if (field?.querySelector('[aria-invalid="true"]')) return false;
+  const value = (input.value ?? "").trim();
+  if (!value) return true;
+  return isHttpLinkedInUrl(value);
+}
+
+/**
+ * Resume parse often fills LinkedIn with a non-URL. Leave a valid URL or an
+ * optional empty field; replace invalid values with the profile LinkedIn, or
+ * clear so Apply is not blocked.
+ */
+export function ensureLinkedInLink(profile: BotProfileDetail): void {
+  const el = inputByDataInput(RIPPLING_PROFILE_FIELDS.linkedin_link);
+  if (!el) return;
+
+  const current = (el.value ?? "").trim();
+  if (linkedInInputIsValid(el) && (current || !isRequiredInput(el))) return;
+
+  const next = formatRipplingLinkedIn(profile.linkedin);
+  if (next) {
+    setNativeValue(el, next);
+    return;
+  }
+  if (current) setNativeValue(el, "");
+}
+
 export function fillProfileFields(profile: BotProfileDetail): void {
   const form = getForm();
   if (!form) return;
@@ -1107,8 +1146,11 @@ export function fillProfileFields(profile: BotProfileDetail): void {
   for (const [dataInput, value] of Object.entries(values)) {
     if (!required.has(dataInput)) continue;
     if (dataInput === RIPPLING_PROFILE_FIELDS.location) continue;
+    if (dataInput === RIPPLING_PROFILE_FIELDS.linkedin_link) continue;
     fillTextInputByDataInput(dataInput, value);
   }
+
+  ensureLinkedInLink(profile);
 }
 
 export async function fillProfileLocation(profile: BotProfileDetail): Promise<void> {
