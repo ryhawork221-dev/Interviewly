@@ -70,7 +70,7 @@ export function buildProfileValuesByName(profile: BotProfileDetail): Record<stri
 export function buildQuestionValuesByLabel(profile: BotProfileDetail): Record<string, string> {
   const values: Record<string, string> = {};
 
-  const linkedin = profile.linkedin?.trim();
+  const linkedin = profile.linkedinT?.trim();
   if (linkedin) values["LinkedIn URL"] = linkedin;
 
   const github = profile.github?.trim();

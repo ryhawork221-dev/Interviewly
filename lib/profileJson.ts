@@ -77,6 +77,7 @@ export function normalizeProfileDetail(detail: unknown) {
     phone: str(d.phone),
     email: str(d.email),
     linkedin: optionalStr(d.linkedin),
+    linkedinT: optionalStr(d.linkedinT),
     github: optionalStr(d.github),
     website: optionalStr(d.website),
     references: normalizeProfileReferences(d.references),

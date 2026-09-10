@@ -181,7 +181,7 @@ export function buildProfileValuesById(profile: BotProfileDetail): Record<string
   const city = formatCity(profile);
   if (city) values[SMARTRECRUITERS_PROFILE_FIELDS.city] = city;
 
-  const linkedin = profile.linkedin?.trim();
+  const linkedin = profile.linkedinT?.trim();
   if (linkedin) values[SMARTRECRUITERS_PROFILE_FIELDS.linkedin] = linkedin;
 
   const website = profile.website?.trim() || profile.github?.trim();

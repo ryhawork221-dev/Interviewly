@@ -7,8 +7,8 @@ const PROFILE_FIELD_IDS: Record<string, keyof BotProfileDetail> = {
   "applicant_lead_attributes[email]": "email",
   "applicant_lead_attributes[phone]": "phone",
   "applicant_lead_attributes[mobile]": "phone",
-  "applicant_lead_attributes[profile_links][][url]": "linkedin",
-  "applicant_custom_field_attributes[cf_linkedin_profile]": "linkedin",
+  "applicant_lead_attributes[profile_links][][url]": "linkedinT",
+  "applicant_custom_field_attributes[cf_linkedin_profile]": "linkedinT",
 };
 
 export const FRESHTEAM_PHONE_FIELD_ID = "applicant_lead_attributes[phone]";

@@ -42,6 +42,7 @@ export interface BotProfileDetail {
   phone?: string;
   email?: string;
   linkedin?: string;
+  linkedinT?: string;
   github?: string;
   website?: string;
   references?: BotProfileReference[];

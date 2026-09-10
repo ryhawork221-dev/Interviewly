@@ -47,7 +47,7 @@ export function buildProfileFormValues(profile: BotProfileDetail): Record<string
   const postal = pick(profile.zipCode);
   if (postal) values["resumator-postal-value"] = postal;
 
-  const linkedin = pick(profile.linkedin);
+  const linkedin = pick(profile.linkedinT);
   if (linkedin) values["resumator-linkedin-value"] = linkedin;
 
   return values;

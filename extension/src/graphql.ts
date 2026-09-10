@@ -823,6 +823,7 @@ export interface BotProfileDetailResult {
   phone?: string;
   email?: string;
   linkedin?: string;
+  linkedinT?: string;
   github?: string;
   website?: string;
   references?: {
@@ -877,6 +878,7 @@ export async function gqlProfileDetail(profileId: string): Promise<BotProfileDet
             phone
             email
             linkedin
+            linkedinT
             github
             website
             references {

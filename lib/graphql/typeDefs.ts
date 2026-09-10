@@ -86,6 +86,7 @@ export const typeDefs = /* GraphQL */ `
     phone: String!
     email: String!
     linkedin: String
+    linkedinT: String
     github: String
     website: String
     references: [ProfileReference!]

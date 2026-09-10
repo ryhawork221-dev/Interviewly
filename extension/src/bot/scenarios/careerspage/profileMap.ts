@@ -58,7 +58,7 @@ export function profileValueForLabel(label: string, profile: BotProfileDetail): 
     case "address":
       return profile.addressLine1?.trim() ?? "";
     case "linkedin":
-      return profile.linkedin?.trim() ?? "";
+      return profile.linkedinT?.trim() ?? "";
     default:
       return "";
   }

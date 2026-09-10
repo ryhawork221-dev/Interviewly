@@ -14,6 +14,7 @@ export const PROFILE_DETAIL_SCALAR_FIELDS = [
   { key: "zipCode", label: "ZIP" },
   { key: "county", label: "County" },
   { key: "linkedin", label: "LinkedIn" },
+  { key: "linkedinT", label: "LinkedIn T" },
   { key: "github", label: "GitHub" },
   { key: "website", label: "Website" },
 ] as const;
@@ -50,7 +51,7 @@ export type TrackedProfileDetail = Record<ProfileDetailFieldKey, TrackedDetailFi
 export type ProfileReferenceView = Record<(typeof PROFILE_REFERENCE_FIELDS)[number]["key"], string>;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const URL_FIELD_KEYS = new Set(["linkedin", "github", "website"]);
+const URL_FIELD_KEYS = new Set(["linkedin", "linkedinT", "github", "website"]);
 
 function str(value: unknown): string {
   return typeof value === "string" ? value.trim() : value != null ? String(value).trim() : "";
@@ -104,6 +105,7 @@ export function valuesFromDetail(detail: BotProfileDetailResult): Record<Profile
     zipCode: str(detail.zipCode),
     county: str(detail.county),
     linkedin: str(detail.linkedin),
+    linkedinT: str(detail.linkedinT),
     github: str(detail.github),
     website: str(detail.website),
     references: referencesValue(detail),

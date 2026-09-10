@@ -134,6 +134,7 @@ const PROFILE_DETAIL_FIELDS = `
   phone
   email
   linkedin
+  linkedinT
   github
   website
   references {
@@ -218,6 +219,7 @@ export async function loadProfilesAdmin() {
         phone?: string;
         email?: string;
         linkedin?: string | null;
+        linkedinT?: string | null;
         color?: string | null;
       } | null;
       createdAt: string;

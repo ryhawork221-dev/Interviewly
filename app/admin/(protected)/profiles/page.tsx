@@ -46,6 +46,7 @@ interface ProfileDetail {
   phone?: string;
   email?: string;
   linkedin?: string | null;
+  linkedinT?: string | null;
   color?: string | null;
 }
 
@@ -74,6 +75,7 @@ function profileSearchText(profile: Profile): string {
     detail?.city,
     detail?.state,
     detail?.linkedin,
+    detail?.linkedinT,
   ]
     .filter(Boolean)
     .join(" ")
@@ -144,6 +146,7 @@ export default function ProfileManagementPage() {
       phone: profile.detail?.phone ?? "",
       email: profile.detail?.email ?? "",
       linkedin: profile.detail?.linkedin ?? null,
+      linkedinT: profile.detail?.linkedinT ?? null,
       color,
     };
     const snapshot = profile.detail;

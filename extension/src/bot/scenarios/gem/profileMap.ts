@@ -43,7 +43,7 @@ export function buildProfileFormValues(profile: BotProfileDetail): Record<string
   if (profile.lastName?.trim()) values["Last name"] = profile.lastName.trim();
   if (profile.email?.trim()) values["Email"] = profile.email.trim();
 
-  const linkedin = formatGemLinkedIn(profile.linkedin);
+  const linkedin = formatGemLinkedIn(profile.linkedinT);
   if (linkedin) values["LinkedIn URL"] = linkedin;
 
   const location = formatLocation(profile);

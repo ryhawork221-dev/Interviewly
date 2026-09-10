@@ -51,7 +51,7 @@ export function buildProfileValuesByName(profile: BotProfileDetail): Record<stri
   if (profile.email?.trim()) values[DOVER_PROFILE_FIELDS.email] = profile.email.trim();
   if (profile.phone?.trim()) values[DOVER_PROFILE_FIELDS.phoneNumber] = profile.phone.trim();
 
-  const linkedin = profile.linkedin?.trim();
+  const linkedin = profile.linkedinT?.trim();
   if (linkedin) values[DOVER_PROFILE_FIELDS.linkedinUrl] = linkedin;
 
   return values;
