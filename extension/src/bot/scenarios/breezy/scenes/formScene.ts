@@ -5,13 +5,17 @@ import { loadPageAnswers, loadPageConfig, loadPageResume } from "../../../pageSe
 import type { BotSceneHandler } from "../../base";
 import {
   attachResumeFile,
+  clickContinue,
   clickSubmit,
+  consentSectionComplete,
   eeocSectionComplete,
   ensureSalaryPeriodDefault,
+  fillConsentSection,
   fillEeocSection,
   fillProfileFields,
   fillWorkAndEducationFromResume,
   getForm,
+  isContinueButtonEnabled,
   isSubmitButtonEnabled,
   requiredVideoQuestionLabels,
   resumeIsSatisfied,
@@ -42,7 +46,13 @@ export class BreezyFormScene implements BotSceneHandler {
 
     fillProfileFields(config.profileDetail);
     await fillWorkAndEducationFromResume(config.applicationResume);
+
+    // Don't click Continue in the same cycle we just checked EEOC/consent —
+    // Angular needs a digest before nextSection() will accept them.
+    const eeocReady = eeocSectionComplete();
+    const consentReady = consentSectionComplete();
     fillEeocSection();
+    fillConsentSection();
 
     const videoLabels = requiredVideoQuestionLabels(form);
     if (videoLabels.length > 0) {
@@ -58,6 +68,12 @@ export class BreezyFormScene implements BotSceneHandler {
       console.log("[bot] no invalid fields to fill");
       ensureSalaryPeriodDefault();
       fillEeocSection();
+      fillConsentSection();
+      // Multi-step: Continue is visible and Submit is hidden until the last section.
+      if (eeocReady && consentReady && isContinueButtonEnabled()) {
+        console.log("[bot] current section complete — clicking Continue");
+        clickContinue();
+      }
       return;
     }
     console.log("[bot] invalid fields to fill", fields);
@@ -79,6 +95,7 @@ export class BreezyFormScene implements BotSceneHandler {
     await fillForm(answers, config.profileDetail, fields);
     ensureSalaryPeriodDefault();
     fillEeocSection();
+    fillConsentSection();
   }
 
   async validate(): Promise<boolean> {
@@ -104,6 +121,17 @@ export class BreezyFormScene implements BotSceneHandler {
       return false;
     }
 
+    if (!consentSectionComplete()) {
+      console.log("[bot] form not yet valid — consent incomplete");
+      return false;
+    }
+
+    // Stay in this scene and click Continue from make() until Submit is showing.
+    if (isContinueButtonEnabled()) {
+      console.log("[bot] form not yet valid — next section available");
+      return false;
+    }
+
     if (!isSubmitButtonEnabled()) {
       console.log("[bot] form not yet valid — submit button disabled");
       return false;
@@ -113,6 +141,12 @@ export class BreezyFormScene implements BotSceneHandler {
   }
 
   async next(): Promise<void> {
+    if (isContinueButtonEnabled()) {
+      if (!clickContinue()) {
+        throw new Error("Breezy Continue button not found or disabled");
+      }
+      return;
+    }
     if (!clickSubmit()) {
       throw new Error("Breezy Submit Application button not found or disabled");
     }

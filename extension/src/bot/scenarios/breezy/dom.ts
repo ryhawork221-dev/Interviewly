@@ -252,7 +252,10 @@ function precedingHeading(el: Element): HTMLElement | null {
 function headingLooksRequired(heading: Element | null): boolean {
   if (!heading) return false;
   if (heading.querySelector(".required:not(.ng-hide)")) return true;
-  return /\*/.test(heading.textContent ?? "");
+  // Optional Breezy questions still render a hidden `*` span — ignore it.
+  const visible = heading.cloneNode(true) as HTMLElement;
+  visible.querySelectorAll(".ng-hide, [aria-hidden='true']").forEach((n) => n.remove());
+  return /\*/.test(visible.textContent ?? "");
 }
 
 function controlIsRequired(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement): boolean {
@@ -574,6 +577,7 @@ export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
     if (!name || isProfileInputName(name) || name === BREEZY_PROFILE_FIELDS.resume) continue;
     // Auto-handled / non-answer controls.
     if (/^smsConsent$/i.test(name) || /^salaryCurrency$/i.test(name)) continue;
+    if (/^(ccpaAgreement|gdprAgreement)$/i.test(name)) continue;
     if (el instanceof HTMLSelectElement && el.classList.contains("salary-details")) continue;
     if (!controlIsRequired(el)) continue;
 
@@ -1191,26 +1195,80 @@ export function eeocSectionComplete(): boolean {
   return true;
 }
 
+// --- CCPA / GDPR consent ------------------------------------------------------
+
+function requiredConsentCheckboxes(): HTMLInputElement[] {
+  const form = getForm();
+  if (!form) return [];
+  return Array.from(
+    form.querySelectorAll<HTMLInputElement>(
+      'input[type="checkbox"][name="ccpaAgreement"], input[type="checkbox"][name="gdprAgreement"], .gdpr-accept input[type="checkbox"]'
+    )
+  ).filter((el) => !isNgHidden(el) && controlIsRequired(el));
+}
+
+/** Check visible required CCPA/GDPR consent boxes. */
+export function fillConsentSection(): void {
+  for (const box of requiredConsentCheckboxes()) {
+    if (box.checked) continue;
+    box.click();
+    triggerAngular(box);
+  }
+}
+
+export function consentSectionComplete(): boolean {
+  return requiredConsentCheckboxes().every((box) => box.checked);
+}
+
+// --- Continue / Submit ------------------------------------------------------
+
+function buttonIsUsable(btn: HTMLButtonElement | null): btn is HTMLButtonElement {
+  return btn != null && !btn.disabled && !isNgHidden(btn);
+}
+
+function findContinueButton(): HTMLButtonElement | null {
+  const form = getForm();
+  if (!form) return null;
+  const btn =
+    form.querySelector<HTMLButtonElement>('button[ng-click="nextSection()"]') ??
+    Array.from(form.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+      /^\s*continue\s*$/i.test((b.textContent ?? "").replace(/\s+/g, " ").trim())
+    ) ??
+    null;
+  return buttonIsUsable(btn) ? btn : null;
+}
+
 function findSubmitButton(): HTMLButtonElement | null {
   const form = getForm();
   if (!form) return null;
-  return (
+  const btn =
     form.querySelector<HTMLButtonElement>('button[ng-click="apply()"]') ??
-    Array.from(form.querySelectorAll<HTMLButtonElement>("button")).find((btn) =>
-      /submit application/i.test(btn.textContent ?? "")
+    Array.from(form.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+      /submit application/i.test(b.textContent ?? "")
     ) ??
-    null
-  );
+    null;
+  return buttonIsUsable(btn) ? btn : null;
+}
+
+/** Multi-step Breezy forms show Continue until the last section. */
+export function isContinueButtonEnabled(): boolean {
+  return findContinueButton() != null;
+}
+
+export function clickContinue(): boolean {
+  const btn = findContinueButton();
+  if (!btn) return false;
+  btn.click();
+  return true;
 }
 
 export function clickSubmit(): boolean {
   const btn = findSubmitButton();
-  if (!btn || btn.disabled || isNgHidden(btn)) return false;
+  if (!btn) return false;
   btn.click();
   return true;
 }
 
 export function isSubmitButtonEnabled(): boolean {
-  const btn = findSubmitButton();
-  return btn != null && !btn.disabled && !isNgHidden(btn);
+  return findSubmitButton() != null;
 }

@@ -152,9 +152,10 @@ export function pickDisabilityOption(options: string[]): string {
  */
 export function templateAnswerForQuestion(
   field: { label: string; type: string; options?: string[] },
-  _profile: BotProfileDetail
+  profile: BotProfileDetail
 ): string | string[] | null {
   const options = field.options ?? [];
+  const label = field.label;
 
   // Single / multi "I understand" acknowledgments
   if (
@@ -163,6 +164,16 @@ export function templateAnswerForQuestion(
     options.every((o) => /i understand/i.test(o))
   ) {
     return options;
+  }
+
+  if (/linkedin/i.test(label)) {
+    const linkedin = profile.linkedinT?.trim() || profile.linkedin?.trim();
+    if (linkedin) return linkedin;
+  }
+
+  if (/github|portfolio/i.test(label)) {
+    const url = profile.github?.trim() || profile.website?.trim();
+    if (url) return url;
   }
 
   return null;
