@@ -15,7 +15,8 @@ import { Marker, MarkerContent, MarkerIcon } from "@/components/ui/marker";
 import { cn } from "@/lib/utils";
 import { fetchWithAuth } from "../api";
 import {
-  gqlEarliestBotApplication,
+  gqlClaimNextBotApplication,
+  gqlReleaseBotApplication,
   gqlBotApplicationResume,
   gqlListeningPaths,
   gqlProfileDetail,
@@ -408,6 +409,7 @@ export default function BotApplySection() {
   const botConfigRef = useRef<BotStartConfig | null>(null);
   const botStartedForTabRef = useRef(false);
   const runningRef = useRef(false);
+  const claimedApplicationIdRef = useRef<string | null>(null);
   const profilesRef = useRef<ExtensionProfile[]>([]);
   const currentLogRef = useRef<BotApplyLogEntry | null>(null);
   const emailPollAfterRef = useRef<Record<string, number>>({});
@@ -490,68 +492,85 @@ export default function BotApplySection() {
     setRunning(false);
   }, []);
 
+  const releaseClaimedApplication = useCallback(async () => {
+    const id = claimedApplicationIdRef.current;
+    claimedApplicationIdRef.current = null;
+    if (!id) return;
+    try {
+      await gqlReleaseBotApplication(id);
+    } catch {
+      /* already applied / withheld / deleted */
+    }
+  }, []);
+
   const runNextApplication = useCallback(async () => {
     if (!runningRef.current) return;
 
     setError("");
     setStatus("Fetching next bot application…");
 
-    let next = await gqlEarliestBotApplication();
+    let next = await gqlClaimNextBotApplication();
     while (runningRef.current && !next) {
       setStatus("No bot applications — waiting for new ones…");
       await sleep(5000);
       if (!runningRef.current) return;
-      next = await gqlEarliestBotApplication();
+      next = await gqlClaimNextBotApplication();
     }
     if (!next) return;
 
+    claimedApplicationIdRef.current = next.applicationId;
     void refreshRemainingCounts(profilesRef.current.map((p) => p._id));
 
-    setStatus("Loading profile detail…");
-    const profileDetail = await gqlProfileDetail(next.profileId);
-    const applicationResume = await gqlBotApplicationResume(next.applicationId);
-    const profileName = profileDisplayName(next.profileId, profileDetail, profilesRef.current);
-    const jobUrl = resolveBotJobOpenUrl(next.jobDetail.originalLink || next.jobDetail.link);
-    setCurrentLog({
-      applicationId: next.applicationId,
-      company: next.jobDetail.company,
-      jobTitle: next.jobDetail.title,
-      profileName,
-      status: "running",
-      startedAt: Date.now(),
-      scenarioId: detectScenarioId(jobUrl) ?? undefined,
-    });
+    try {
+      setStatus("Loading profile detail…");
+      const profileDetail = await gqlProfileDetail(next.profileId);
+      const applicationResume = await gqlBotApplicationResume(next.applicationId);
+      const profileName = profileDisplayName(next.profileId, profileDetail, profilesRef.current);
+      const jobUrl = resolveBotJobOpenUrl(next.jobDetail.originalLink || next.jobDetail.link);
+      setCurrentLog({
+        applicationId: next.applicationId,
+        company: next.jobDetail.company,
+        jobTitle: next.jobDetail.title,
+        profileName,
+        status: "running",
+        startedAt: Date.now(),
+        scenarioId: detectScenarioId(jobUrl) ?? undefined,
+      });
 
-    setStatus("Downloading resume PDF…");
-    const resume = await fetchResumeBlob(next.applicationId, next.templateId);
+      setStatus("Downloading resume PDF…");
+      const resume = await fetchResumeBlob(next.applicationId, next.templateId);
 
-    setStatus(`Opening ${jobUrl}…`);
-    const tab = await chrome.tabs.create({
-      url: jobUrl,
-      active: true,
-    });
-    const tabId = tab.id ?? null;
-    if (tabId == null) throw new Error("Could not open job tab");
-    jobTabIdRef.current = tabId;
-    botStartedForTabRef.current = false;
+      setStatus(`Opening ${jobUrl}…`);
+      const tab = await chrome.tabs.create({
+        url: jobUrl,
+        active: true,
+      });
+      const tabId = tab.id ?? null;
+      if (tabId == null) throw new Error("Could not open job tab");
+      jobTabIdRef.current = tabId;
+      botStartedForTabRef.current = false;
 
-    const config: BotStartConfig = {
-      applicationId: next.applicationId,
-      qaPath: qaPathRef.current,
-      profileDetail,
-      applicationResume,
-      resume,
-    };
-    botConfigRef.current = config;
+      const config: BotStartConfig = {
+        applicationId: next.applicationId,
+        qaPath: qaPathRef.current,
+        profileDetail,
+        applicationResume,
+        resume,
+      };
+      botConfigRef.current = config;
 
-    setStatus("Waiting for job tab to load…");
-    await waitForTabComplete(tabId);
+      setStatus("Waiting for job tab to load…");
+      await waitForTabComplete(tabId);
 
-    setStatus("Starting bot on job tab…");
-    await sendBotStart(tabId, config);
-    botStartedForTabRef.current = true;
-    setStatus("Running — content script is driving the apply flow");
-  }, [refreshRemainingCounts]);
+      setStatus("Starting bot on job tab…");
+      await sendBotStart(tabId, config);
+      botStartedForTabRef.current = true;
+      setStatus("Running — content script is driving the apply flow");
+    } catch (e) {
+      await releaseClaimedApplication();
+      throw e;
+    }
+  }, [refreshRemainingCounts, releaseClaimedApplication]);
 
   const retryRunAfterDelay = useCallback(async (label: string) => {
     if (!runningRef.current) return;
@@ -582,22 +601,28 @@ export default function BotApplySection() {
     try {
       if (msg.reason === "closed" && applicationId) {
         await gqlDeleteApplication(applicationId);
+        claimedApplicationIdRef.current = null;
         setStatus("Closed — application deleted");
       } else if (msg.reason === "success" && applicationId) {
         await gqlMarkApplicationApplied(applicationId, {
           questions: msg.questions,
           coverLetter: msg.coverLetter,
         });
+        claimedApplicationIdRef.current = null;
         setStatus("Applied");
       } else if (msg.reason === "withheld" && applicationId) {
         await gqlMarkApplicationWithheld(applicationId);
+        claimedApplicationIdRef.current = null;
         setStatus("Withheld");
       } else if (msg.reason === "error") {
+        await releaseClaimedApplication();
         setError(msg.error ?? "Bot apply failed");
         setStatus("Error");
       } else if (msg.reason === "stopped") {
+        await releaseClaimedApplication();
         setStatus("Stopped");
       } else {
+        await releaseClaimedApplication();
         setStatus("Done");
       }
     } catch (e) {
@@ -973,11 +998,12 @@ export default function BotApplySection() {
         /* tab may already be closed */
       }
     }
+    await releaseClaimedApplication();
     if (currentLogRef.current) {
       finalizeCurrentLog("stopped");
     }
     setStatus("Stopped");
-  }, [finalizeCurrentLog, stopBatch]);
+  }, [finalizeCurrentLog, releaseClaimedApplication, stopBatch]);
 
   const start = useCallback(async () => {
     if (!path) {

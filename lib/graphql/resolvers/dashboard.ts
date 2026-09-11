@@ -447,7 +447,7 @@ export const dashboardQueryResolvers = {
         };
         chartByDay.set(day, bucket);
       }
-      if (status === "applying") bucket.applying += count;
+      if (status === "applying" || status === "processing") bucket.applying += count;
       else if (status === "applied") bucket.applied += count;
       else if (status === "withheld") bucket.withheld += count;
       else if (status === "accepted") bucket.accepted += count;

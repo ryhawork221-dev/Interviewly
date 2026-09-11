@@ -159,6 +159,7 @@ export interface UserDoc {
 /** Application status — where the application sits in the user's own pipeline. */
 export const APPLICATION_STATUSES = [
   "applying",
+  "processing",
   "applied",
   "withheld",
   "accepted",
@@ -173,6 +174,7 @@ export const DEFAULT_APPLICATION_STATUS: ApplicationStatus = "applying";
 
 export const APPLICATION_STATUS_LABELS: Record<ApplicationStatus, string> = {
   applying: "Applying",
+  processing: "Processing",
   applied: "Applied",
   withheld: "Withheld",
   accepted: "Accepted",

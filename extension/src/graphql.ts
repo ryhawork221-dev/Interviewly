@@ -747,54 +747,20 @@ export interface BotNextApplication {
   };
 }
 
-/** Earliest applying, bot=true application for the full-bot-apply flow. */
-export async function gqlEarliestBotApplication(): Promise<BotNextApplication | null> {
-  const res = await extensionApollo.query<{
-    applications: {
-      applications: {
-        _id: string;
-        associatedProfile: string;
-        templateId?: string;
-        associatedJob?: {
-          company?: string;
-          title?: string;
-          link?: string;
-          originalLink?: string;
-          description?: string;
-        };
-      }[];
-    };
-  }>({
-    query: gql`
-      query BotNextApplication {
-        applications(
-          page: 1
-          pageSize: 1
-          status: applying
-          bot: true
-          sortBy: "createdAt"
-          sortOrder: "asc"
-        ) {
-          applications {
-            _id
-            associatedProfile
-            templateId
-            associatedJob {
-              company
-              title
-              link
-              originalLink
-              description
-            }
-          }
-        }
-      }
-    `,
-    fetchPolicy: "network-only",
-  });
+type BotClaimedApplication = {
+  _id: string;
+  associatedProfile: string;
+  templateId?: string | null;
+  associatedJob?: {
+    company?: string;
+    title?: string;
+    link?: string;
+    originalLink?: string;
+    description?: string;
+  } | null;
+};
 
-  const app = res.data?.applications?.applications?.[0];
-  if (!app) return null;
+function mapBotNextApplication(app: BotClaimedApplication): BotNextApplication {
   const job = app.associatedJob ?? {};
   const link = job.link ?? "";
   return {
@@ -809,6 +775,57 @@ export async function gqlEarliestBotApplication(): Promise<BotNextApplication | 
       description: job.description ?? "",
     },
   };
+}
+
+/** Atomically claims the earliest applying bot application by setting status to processing. */
+export async function gqlClaimNextBotApplication(): Promise<BotNextApplication | null> {
+  try {
+    const res = await extensionApollo.mutate<{
+      claimNextBotApplication: BotClaimedApplication | null;
+    }>({
+      mutation: gql`
+        mutation ClaimNextBotApplication {
+          claimNextBotApplication {
+            _id
+            associatedProfile
+            templateId
+            associatedJob {
+              company
+              title
+              link
+              originalLink
+              description
+            }
+          }
+        }
+      `,
+    });
+
+    const app = res.data?.claimNextBotApplication;
+    if (!app) return null;
+    return mapBotNextApplication(app);
+  } catch (err) {
+    throw new Error(gqlErrorMessage(err, "Claim next bot application failed"));
+  }
+}
+
+/** Returns a claimed bot application to applying if it is still processing. */
+export async function gqlReleaseBotApplication(applicationId: string): Promise<void> {
+  try {
+    const res = await extensionApollo.mutate<{ releaseBotApplication: { ok: boolean } }>({
+      mutation: gql`
+        mutation ReleaseBotApplication($id: ID!) {
+          releaseBotApplication(id: $id) {
+            ok
+          }
+        }
+      `,
+      variables: { id: applicationId },
+    });
+    if (!res.data?.releaseBotApplication?.ok) throw new Error("Release failed");
+  } catch (err) {
+    throw new Error(gqlErrorMessage(err, "Release bot application failed"));
+  }
 }
 
 export interface BotProfileDetailResult {

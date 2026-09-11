@@ -4,6 +4,7 @@ export const typeDefs = /* GraphQL */ `
 
   enum ApplicationStatus {
     applying
+    processing
     applied
     withheld
     accepted
@@ -469,6 +470,8 @@ export const typeDefs = /* GraphQL */ `
     ): MutationResult!
 
     createApplication(input: ApplicationInput!): CreateResult!
+    claimNextBotApplication: Application
+    releaseBotApplication(id: ID!): MutationResult!
     updateApplication(id: ID!, input: ApplicationInput!): MutationResult!
     updateApplicationsStatus(ids: [ID!]!, status: ApplicationStatus, bot: Boolean): MutationResult!
     deleteApplications(ids: [ID!]!): MutationResult!

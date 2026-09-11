@@ -329,6 +329,39 @@ export const applicationMutationResolvers = {
     }
   ),
 
+  claimNextBotApplication: requireAuth(async (_p: unknown, _args: unknown, ctx: GraphQLContext) => {
+    const { profileIds } = await loadAppAccess(ctx);
+    const filter: Document = { status: "applying", bot: true };
+    if (!ctx.isAdmin) {
+      if (!profileIds.length) return null;
+      filter.associatedProfile = { $in: profileIds };
+    }
+
+    const claimed = await ctx.db.collection(collections.applications).findOneAndUpdate(
+      filter,
+      { $set: { status: "processing", updatedAt: new Date() } },
+      { sort: { createdAt: 1 }, returnDocument: "after" }
+    );
+    if (!claimed) return null;
+    return serializeApplication(claimed as WithId<Document>);
+  }),
+
+  releaseBotApplication: requireAuth(async (_p: unknown, args: { id: string }, ctx: GraphQLContext) => {
+    if (!ObjectId.isValid(args.id)) throw badRequest("Invalid ID");
+    const oid = new ObjectId(args.id);
+    const { profileIds } = await loadAppAccess(ctx);
+    const filter: Document = { _id: oid, status: "processing" };
+    if (!ctx.isAdmin) {
+      if (!profileIds.length) throw forbidden();
+      filter.associatedProfile = { $in: profileIds };
+    }
+
+    await ctx.db.collection(collections.applications).updateOne(filter, {
+      $set: { status: "applying", updatedAt: new Date() },
+    });
+    return { ok: true };
+  }),
+
   updateApplication: requireAuth(
     async (_p: unknown, args: { id: string; input: ApplicationInput }, ctx: GraphQLContext) => {
       if (!ObjectId.isValid(args.id)) throw badRequest("Invalid ID");

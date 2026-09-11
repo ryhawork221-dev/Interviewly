@@ -67,6 +67,8 @@ function parseLimitParam(value: string | null): number {
 
 function applicationStatusBadgeClass(status: string): string {
   switch (status) {
+    case "processing":
+      return "bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200";
     case "applied":
       return "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200";
     case "withheld":
