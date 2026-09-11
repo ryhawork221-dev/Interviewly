@@ -1,7 +1,12 @@
 // Greenhouse-specific DOM helpers. Everything here is scoped to the Greenhouse
 // application form markup so other scenarios stay independent.
 
-import { degreeLevelSearchTerm } from "./profileMap";
+import {
+  degreeLevelSearchTerm,
+  SCHOOL_MATCH_MIN_SCORE,
+  schoolOptionScore,
+  schoolSearchTerms,
+} from "./profileMap";
 
 export const GREENHOUSE_FORM_SELECTOR = "form#application-form";
 
@@ -310,6 +315,14 @@ export async function fillReactSelectField(id: string, value: string): Promise<b
     return fillReactSelect(id, value);
   }
 
+  // School catalogs use punctuation that resume names often omit (" - ").
+  if (/^school--\d+$/.test(id)) {
+    for (const term of schoolSearchTerms(value)) {
+      if (await fillReactSelectBySearch(id, term, { wanted: value })) return true;
+    }
+    return false;
+  }
+
   const ok = await fillReactSelectBySearch(id, value);
   if (ok) return true;
 
@@ -331,14 +344,31 @@ export async function fillReactSelectField(id: string, value: string): Promise<b
   return false;
 }
 
+function optionLabel(el: HTMLElement): string {
+  return (el.textContent ?? "").trim();
+}
+
+function reactSelectNoResults(id: string): boolean {
+  const listbox = listboxFor(id);
+  const root = listbox ?? comboboxShell(id);
+  if (!root) return false;
+  if (root.querySelector(".select__menu-notice--no-options, .select__no-options")) return true;
+  const notice = root.querySelector(".select__menu-notice");
+  const text = (notice?.textContent ?? "").trim().toLowerCase();
+  return /no options|no results/.test(text);
+}
+
+const SEARCH_MATCH_SETTLE_MS = 400;
+
 /**
  * Async react-select (e.g. candidate-location, school--0, degree--0): focus, type a
- * search string, wait for options to load, then pick the first result.
+ * search string, wait for options to load, then pick the first result — or the
+ * closest match when `wanted` is provided (school names).
  */
 export async function fillReactSelectBySearch(
   id: string,
   searchText: string,
-  options?: { skipOption?: (text: string) => boolean }
+  options?: { skipOption?: (text: string) => boolean; wanted?: string }
 ): Promise<boolean> {
   if (reactSelectHasValue(id)) return true;
 
@@ -351,26 +381,52 @@ export async function fillReactSelectBySearch(
   await typeTextIncrementally(input, searchText);
 
   const skipOption = options?.skipOption;
+  const wanted = options?.wanted?.trim();
   const deadline = Date.now() + SEARCH_MENU_WAIT_MS;
   let chosen: HTMLElement | null = null;
+  let bestScore = 0;
+  let foundAt: number | null = null;
+
   while (Date.now() < deadline) {
     const listbox = listboxFor(id);
     if (listbox) {
       const menuOptions = Array.from(listbox.querySelectorAll<HTMLElement>("[role='option']")).filter(
         (o) => {
-          const text = (o.textContent ?? "").trim();
+          const text = optionLabel(o);
           if (!text) return false;
           if (skipOption?.(text)) return false;
           return true;
         }
       );
-      if (menuOptions.length > 0) {
+
+      if (wanted) {
+        for (const option of menuOptions) {
+          const score = schoolOptionScore(optionLabel(option), wanted);
+          if (score > bestScore) {
+            bestScore = score;
+            chosen = option;
+            foundAt = foundAt ?? Date.now();
+          }
+        }
+        if (bestScore >= 0.999) break;
+        if (
+          bestScore >= SCHOOL_MATCH_MIN_SCORE &&
+          foundAt != null &&
+          Date.now() - foundAt >= SEARCH_MATCH_SETTLE_MS
+        ) {
+          break;
+        }
+      } else if (menuOptions.length > 0) {
         chosen = menuOptions[0];
         break;
       }
     }
+
+    if (reactSelectNoResults(id)) break;
     await sleep(SEARCH_MENU_POLL_MS);
   }
+
+  if (wanted && bestScore < SCHOOL_MATCH_MIN_SCORE) chosen = null;
 
   if (!chosen) {
     await closeReactSelectMenu(id);

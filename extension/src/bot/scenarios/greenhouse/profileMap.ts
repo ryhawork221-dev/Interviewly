@@ -177,6 +177,94 @@ export function isEducationMonthFieldId(id: string): boolean {
 }
 
 /**
+ * Strip punctuation so resume school names can match Greenhouse catalog labels
+ * ("University of Illinois Urbana-Champaign" vs
+ * "University of Illinois - Urbana-Champaign").
+ */
+export function normalizeSchoolName(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[–—−]/g, "-")
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\b(at|the)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Minimum Jaccard score to accept a Greenhouse school option as a match. */
+export const SCHOOL_MATCH_MIN_SCORE = 0.6;
+
+/**
+ * Similarity of a catalog option to the resume school name (1 = exact after
+ * punctuation normalization). Used to pick among async search results.
+ */
+export function schoolOptionScore(option: string, wanted: string): number {
+  const a = normalizeSchoolName(option);
+  const b = normalizeSchoolName(wanted);
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+
+  if (a.includes(b) || b.includes(a)) {
+    return Math.min(a.length, b.length) / Math.max(a.length, b.length);
+  }
+
+  const aSet = new Set(a.split(" "));
+  const bSet = new Set(b.split(" "));
+  let inter = 0;
+  for (const token of aSet) {
+    if (bSet.has(token)) inter += 1;
+  }
+  const union = aSet.size + bSet.size - inter;
+  return union === 0 ? 0 : inter / union;
+}
+
+/**
+ * Search strings to type into Greenhouse's async school combobox. Catalog names
+ * often differ from resume spelling by a hyphen, "at", or campus suffix, and
+ * Greenhouse returns an empty list unless the query is a substring of the label.
+ */
+export function schoolSearchTerms(school: string): string[] {
+  const original = school.trim();
+  if (!original) return [];
+
+  const terms: string[] = [];
+  const add = (term: string) => {
+    const t = term.replace(/\s+/g, " ").trim();
+    if (!t) return;
+    if (terms.some((existing) => existing.toLowerCase() === t.toLowerCase())) return;
+    terms.push(t);
+  };
+
+  add(original);
+
+  const unified = original.replace(/[–—−]/g, "-");
+  add(unified);
+  add(unified.replace(/&/g, "and"));
+  add(unified.replace(/\band\b/gi, "&"));
+
+  // "University of Illinois Urbana-Champaign"
+  //   → "University of Illinois - Urbana-Champaign"
+  add(unified.replace(/(\S)\s+(\S+(?:-\S+)+)\s*$/, "$1 - $2"));
+  add(unified.replace(/(\S)\s+(\S+(?:-\S+)+)\s*$/, "$1 at $2"));
+
+  // "University of Wisconsin-Madison" → "University of Wisconsin - Madison"
+  add(unified.replace(/-([^-\s]+)\s*$/, " - $1"));
+
+  add(unified.replace(/\s*-\s*/g, " "));
+  add(unified.replace(/,/g, ""));
+
+  const trailingCampus = unified.match(/(\S+(?:-\S+)+)\s*$/)?.[1];
+  if (trailingCampus && trailingCampus !== unified) add(trailingCampus);
+
+  const withoutCampus = unified.replace(/\s+\S+(?:-\S+)+\s*$/, "").trim();
+  add(withoutCampus);
+  add(unified.split(/\s+(?:-|at)\s+/i)[0] ?? "");
+
+  return terms;
+}
+
+/**
  * When Greenhouse has no option matching the resume degree string, search by
  * level ("Master" / "Bachelor") instead.
  */
