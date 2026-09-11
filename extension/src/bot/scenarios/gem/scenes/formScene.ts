@@ -1,4 +1,4 @@
-import { assertQuestionAnswers } from "../../../answers";
+import { assertQuestionAnswers, findAnswerForField } from "../../../answers";
 import { requestAnswers } from "../../../contentRequests";
 import { loadPageAnswers, loadPageConfig } from "../../../pageSession";
 import type { BotSceneHandler } from "../../base";
@@ -31,7 +31,7 @@ export class GemFormScene implements BotSceneHandler {
     console.log("[bot] invalid fields to fill", fields);
 
     const questionFields = fields.filter(
-      (f) => f.source === "question" && answers[f.id] == null
+      (f) => f.source === "question" && findAnswerForField(f, answers) == null
     );
     if (questionFields.length > 0) {
       if (!config.qaPath) throw new Error("Q&A path missing — form has questions to answer");

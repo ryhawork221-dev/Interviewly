@@ -1,3 +1,4 @@
+import { findAnswerForField } from "../../answers";
 import {
   type BotFillResult,
   type BotFormField,
@@ -48,7 +49,25 @@ function fieldSource(row: Element, label: string): BotFormField["source"] {
   return "question";
 }
 
-function rowToField(row: Element): BotFormField | null {
+function allFieldRows(): Element[] {
+  const root = getFormRoot();
+  if (!root) return [];
+  const fieldsContainer = getFieldsContainer(root);
+  if (!fieldsContainer) return [];
+  return Array.from(fieldsContainer.children);
+}
+
+/** Duplicate questions keep the same label; suffix later occurrences so fill/validate hit the right row. */
+function fieldIdForRow(row: Element, index: number, siblings: Element[]): string {
+  const label = normalizedLabel(row);
+  let occurrence = 0;
+  for (let i = 0; i <= index; i++) {
+    if (normalizedLabel(siblings[i] ?? row) === label) occurrence++;
+  }
+  return occurrence <= 1 ? label : `${label}#${occurrence}`;
+}
+
+function rowToField(row: Element, index: number, siblings: Element[]): BotFormField | null {
   const label = normalizedLabel(row);
   if (!label || !isRequiredRow(row)) return null;
 
@@ -56,7 +75,7 @@ function rowToField(row: Element): BotFormField | null {
   if (!type) return null;
 
   return {
-    id: label,
+    id: fieldIdForRow(row, index, siblings),
     label,
     type: fieldType(row),
     required: true,
@@ -72,16 +91,15 @@ export async function extractForm(options: {
   const loadSelectOptions = options.loadSelectOptions !== false;
   const onlyInvalid = options.onlyInvalid === true;
 
-  const root = getFormRoot();
-  if (!root) return [];
-
-  const fieldsContainer = getFieldsContainer(root);
-  if (!fieldsContainer) return [];
+  const siblings = allFieldRows();
+  if (siblings.length === 0) return [];
 
   const fields: BotFormField[] = [];
 
-  for (const row of Array.from(fieldsContainer.children)) {
-    const field = rowToField(row);
+  for (let i = 0; i < siblings.length; i++) {
+    const row = siblings[i];
+    if (!row) continue;
+    const field = rowToField(row, i, siblings);
     if (!field) continue;
     if (onlyInvalid && rowIsFilled(row)) continue;
 
@@ -115,7 +133,7 @@ function fieldAnswer(
     if (field.label.toLowerCase().startsWith("linkedin")) return profileValues["LinkedIn URL"] ?? "";
     return profileValues[field.label] ?? "";
   }
-  return answers[field.id] ?? "";
+  return findAnswerForField(field, answers) ?? "";
 }
 
 function fieldValue(
@@ -127,16 +145,55 @@ function fieldValue(
   return Array.isArray(a) ? a.join(", ") : a;
 }
 
-function findRowByLabel(label: string): Element | null {
-  const root = getFormRoot();
-  if (!root) return null;
-  const fieldsContainer = getFieldsContainer(root);
-  if (!fieldsContainer) return null;
-
-  for (const row of Array.from(fieldsContainer.children)) {
-    if (normalizedLabel(row) === label) return row;
+function findRowByFieldId(id: string): Element | null {
+  const siblings = allFieldRows();
+  for (let i = 0; i < siblings.length; i++) {
+    const row = siblings[i];
+    if (row && fieldIdForRow(row, i, siblings) === id) return row;
   }
   return null;
+}
+
+function answerIsPresent(value: string | string[]): boolean {
+  if (Array.isArray(value)) return value.some((entry) => String(entry).trim().length > 0);
+  return value.trim().length > 0;
+}
+
+async function fillRow(
+  row: Element,
+  field: BotFormField,
+  answers: Record<string, string | string[]>,
+  profileValues: Record<string, string>
+): Promise<boolean> {
+  if (field.type === "file") {
+    const resume = loadPageResume();
+    return Boolean(
+      resume?.dataBase64 && attachResumeFile(row, resume.dataBase64, resume.filename ?? "resume.pdf")
+    );
+  }
+
+  if (field.type === "select") {
+    const str = fieldValue(field, profileValues, answers);
+    return Boolean(str && (await fillSelect(row, str)));
+  }
+
+  if (field.type === "radio") {
+    const str = fieldValue(field, profileValues, answers);
+    return Boolean(str && fillRadio(row, str));
+  }
+
+  if (field.type === "checkbox") {
+    const answer = field.source === "profile" ? "Yes" : fieldAnswer(field, profileValues, answers);
+    return typeof answer === "string" ? fillCheckbox(row, answer) : fillCheckbox(row, answer[0]);
+  }
+
+  if (field.type === "multiselect") {
+    const answer = fieldAnswer(field, profileValues, answers);
+    return Boolean(answer && fillCheckboxGroup(row, answer));
+  }
+
+  const value = fieldValue(field, profileValues, answers);
+  return Boolean(value && fillTextInput(row, value));
 }
 
 export async function fillForm(
@@ -146,65 +203,49 @@ export async function fillForm(
 ): Promise<BotFillResult> {
   const filled: string[] = [];
   const missingRequired: string[] = [];
+  const filledIds = new Set<string>();
   const profileValues = buildProfileFormValues(profileDetail);
 
   for (const field of fields) {
-    const row = findRowByLabel(field.label);
+    const row = findRowByFieldId(field.id);
     if (!row) {
       if (field.required) missingRequired.push(field.id);
       continue;
     }
 
     try {
-      if (field.type === "file") {
-        const resume = loadPageResume();
-        if (resume?.dataBase64 && attachResumeFile(row, resume.dataBase64, resume.filename ?? "resume.pdf")) {
-          filled.push(field.id);
-        } else if (field.required) missingRequired.push(field.id);
-        continue;
+      if (await fillRow(row, field, answers, profileValues)) {
+        filled.push(field.id);
+        filledIds.add(field.id);
+      } else if (field.required) {
+        missingRequired.push(field.id);
       }
-
-      if (field.type === "select") {
-        const str = fieldValue(field, profileValues, answers);
-        const ok = str && (await fillSelect(row, str));
-        if (ok) filled.push(field.id);
-        else if (field.required) missingRequired.push(field.id);
-        continue;
-      }
-
-      if (field.type === "radio") {
-        const str = fieldValue(field, profileValues, answers);
-        const ok = str && fillRadio(row, str);
-        if (ok) filled.push(field.id);
-        else if (field.required) missingRequired.push(field.id);
-        continue;
-      }
-
-      if (field.type === "checkbox") {
-        const answer = field.source === "profile" ? "Yes" : fieldAnswer(field, profileValues, answers);
-        const ok =
-          typeof answer === "string"
-            ? fillCheckbox(row, answer)
-            : fillCheckbox(row, answer[0]);
-        if (ok) filled.push(field.id);
-        else if (field.required) missingRequired.push(field.id);
-        continue;
-      }
-
-      if (field.type === "multiselect") {
-        const answer = fieldAnswer(field, profileValues, answers);
-        const ok = answer && fillCheckboxGroup(row, answer);
-        if (ok) filled.push(field.id);
-        else if (field.required) missingRequired.push(field.id);
-        continue;
-      }
-
-      const value = fieldValue(field, profileValues, answers);
-      if (value && fillTextInput(row, value)) filled.push(field.id);
-      else if (field.required) missingRequired.push(field.id);
     } catch (e) {
       if (field.required) missingRequired.push(field.id);
       console.warn(`[gem] fill failed for ${field.id}`, e);
+    }
+  }
+
+  // Duplicate questions share a label; ChatGPT may answer once by label.
+  const siblings = allFieldRows();
+  for (let i = 0; i < siblings.length; i++) {
+    const row = siblings[i];
+    if (!row) continue;
+    const field = rowToField(row, i, siblings);
+    if (!field || field.source !== "question" || filledIds.has(field.id) || rowIsFilled(row)) continue;
+
+    const answer = fieldAnswer(field, profileValues, answers);
+    if (!answerIsPresent(answer)) continue;
+
+    try {
+      if (await fillRow(row, field, answers, profileValues)) {
+        filled.push(field.id);
+        filledIds.add(field.id);
+        const missIdx = missingRequired.indexOf(field.id);
+        if (missIdx >= 0) missingRequired.splice(missIdx, 1);
+      }
+    } catch (e) {
+      console.warn(`[gem] fill failed for duplicate ${field.id}`, e);
     }
   }
 
@@ -217,7 +258,7 @@ export function validateForm(fields: BotFormField[]): { valid: boolean; missing:
   const missing: string[] = [];
   for (const field of fields) {
     if (!field.required) continue;
-    const row = findRowByLabel(field.label);
+    const row = findRowByFieldId(field.id);
     if (!row || !rowIsFilled(row)) missing.push(field.id);
   }
   return { valid: missing.length === 0, missing };

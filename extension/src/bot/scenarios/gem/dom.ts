@@ -118,11 +118,27 @@ export function hasFieldError(row: Element): boolean {
   );
 }
 
-function optionLabelForInput(input: HTMLInputElement, row: Element): string {
+function optionLabelEl(input: HTMLInputElement, row: Element): HTMLLabelElement | null {
   const id = input.id;
-  const label = id ? row.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(id)}"]`) : null;
+  if (!id) return null;
+  return row.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(id)}"]`);
+}
+
+function optionLabelForInput(input: HTMLInputElement, row: Element): string {
+  const label = optionLabelEl(input, row);
   const textEl = label?.querySelector('[class*="body-"]');
   return (textEl?.textContent ?? label?.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
+function hasCssModuleClass(el: Element, base: string): boolean {
+  return Array.from(el.classList).some((c) => c === base || c.startsWith(`${base}-`));
+}
+
+/** Native `checked` is often unset on Gem's custom radios; the selected circle is the source of truth. */
+function radioInputSelected(input: HTMLInputElement, row: Element): boolean {
+  if (input.checked) return true;
+  const outer = optionLabelEl(input, row)?.querySelector('[class*="outerCircle"]');
+  return outer != null && hasCssModuleClass(outer, "selected");
 }
 
 export function extractRadioOptions(row: Element): string[] {
@@ -151,7 +167,11 @@ export function isMultiCheckboxRow(row: Element): boolean {
 }
 
 function normalizeChoice(value: string): string {
-  return value.trim().toLowerCase().replace(/\s+/g, " ");
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/\s*\/\s*/g, "/");
 }
 
 function wantedCheckboxValues(value: string | string[]): string[] {
@@ -177,8 +197,8 @@ function findCheckboxInput(
 }
 
 export function radioHasValue(row: Element): boolean {
-  return Array.from(row.querySelectorAll<HTMLInputElement>('input[type="radio"]')).some(
-    (input) => input.checked
+  return Array.from(row.querySelectorAll<HTMLInputElement>('input[type="radio"]')).some((input) =>
+    radioInputSelected(input, row)
   );
 }
 
@@ -189,21 +209,23 @@ export function checkboxHasValue(row: Element): boolean {
 }
 
 export function fillRadio(row: Element, value: string): boolean {
-  if (radioHasValue(row)) return true;
-
-  const wanted = value.trim().toLowerCase();
+  const wanted = normalizeChoice(value);
   const inputs = Array.from(row.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
   const match =
-    inputs.find((input) => optionLabelForInput(input, row).toLowerCase() === wanted) ??
+    inputs.find((input) => normalizeChoice(optionLabelForInput(input, row)) === wanted) ??
     inputs.find((input) => {
-      const label = optionLabelForInput(input, row).toLowerCase();
+      const label = normalizeChoice(optionLabelForInput(input, row));
       return label.includes(wanted) || wanted.includes(label);
     }) ??
-    inputs[0];
+    (inputs.length === 1 ? inputs[0] : undefined);
 
   if (!match) return false;
-  if (!match.checked) match.click();
-  return match.checked;
+  if (radioInputSelected(match, row) && !hasFieldError(row)) return true;
+
+  const label = optionLabelEl(match, row);
+  (label ?? match).click();
+  // Gem radios are React-controlled; the selected class may update after this stack.
+  return true;
 }
 
 export function fillCheckbox(row: Element, value?: string): boolean {
