@@ -41,7 +41,7 @@ import {
   profileValueFor,
 } from "./profileMap";
 
-const FIELD_FILL_DELAY_MS = 500;
+const FIELD_FILL_DELAY_MS = 1500;
 
 function fieldType(row: Element): BotFormField["type"] {
   const type = controlType(row);
