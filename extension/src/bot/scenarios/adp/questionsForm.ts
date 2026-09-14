@@ -19,6 +19,7 @@ import {
   sdfSelectHasValue,
   setNativeValue,
   typeTextIncrementally,
+  wfnRadioChecked,
 } from "./dom";
 import { ADP_WIZARD_STEPS } from "./scenes/constants";
 
@@ -145,6 +146,8 @@ function fieldIdForRow(row: Element): string {
     if (suffix) return `question_${suffix}`;
   }
 
+  if (row.id) return row.id;
+
   const label = labelForRow(row);
   if (label) return `${label}#${questionRows().indexOf(row)}`;
   return `row-${questionRows().indexOf(row)}`;
@@ -166,6 +169,45 @@ function datePlaceholderForRow(row: Element): string {
 
 function rowHasValidationError(row: Element): boolean {
   return row.querySelector(".question-error, .vdl-validation-error.error-color:not(:empty)") != null;
+}
+
+/** Screening * plus additional-info labels that use `.qLabel.required` (employee referral). */
+function rowIsRequired(row: Element): boolean {
+  if (row.querySelector(".mdf-required-indicator, [aria-required='true']")) return true;
+  if (row.querySelector(".qLabel.required")) return true;
+  return row.classList.contains("qMainDivrequired");
+}
+
+function rowHasCheckedRadio(row: Element): boolean {
+  const radioGroup = row.querySelector("sdf-radio-group");
+  if (radioGroup?.querySelector('[aria-checked="true"]')) return true;
+  for (const rb of row.querySelectorAll("sdf-radio-button")) {
+    if (rb.getAttribute("aria-checked") === "true") return true;
+  }
+  for (const wfn of row.querySelectorAll("wfn-radio-button")) {
+    if (wfnRadioChecked(wfn)) return true;
+  }
+  return false;
+}
+
+function matchWfnRadio(row: Element, answer: string): HTMLElement | null {
+  const radios = Array.from(row.querySelectorAll<HTMLElement>("wfn-radio-button"));
+  if (radios.length === 0) return null;
+
+  const answerNorm = answer.trim().toLowerCase();
+  const optionText = (el: HTMLElement) =>
+    (el.getAttribute("value") ?? el.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+
+  const exact = radios.find((el) => optionText(el) === answerNorm);
+  if (exact) return exact;
+
+  if (/^yes\b/i.test(answerNorm)) {
+    return radios.find((el) => optionText(el) === "yes") ?? null;
+  }
+  if (/^no\b/i.test(answerNorm)) {
+    return radios.find((el) => optionText(el) === "no") ?? null;
+  }
+  return null;
 }
 
 /** Field id → visible ADP validation message (e.g. "Invalid data."). */
@@ -209,6 +251,9 @@ function focusRowPrimaryControl(row: Element): void {
 }
 
 function rowIsFilled(row: Element): boolean {
+  // A selected radio counts even if ADP left `.question-error` from a prior submit.
+  if (rowHasCheckedRadio(row)) return true;
+
   if (rowHasValidationError(row)) return false;
 
   const select = row.querySelector<HTMLElement>("sdf-select-simple");
@@ -216,18 +261,6 @@ function rowIsFilled(row: Element): boolean {
 
   const mdf = mdfQuestionSelectInRow(row);
   if (mdf?.id && mdfSelectHasValue(mdf.id)) return true;
-
-  const radioGroup = row.querySelector("sdf-radio-group");
-  if (radioGroup) {
-    const checked = radioGroup.querySelector('[aria-checked="true"]');
-    if (checked) return true;
-  }
-
-  const wfnRadios = row.querySelectorAll("wfn-radio-button");
-  for (const wfn of wfnRadios) {
-    const inner = wfn.querySelector("sdf-radio-button");
-    if (inner?.getAttribute("aria-checked") === "true") return true;
-  }
 
   const currencyId = currencySelectIdInRow(row);
   if (currencyId && !mdfSelectHasValue(currencyId)) return false;
@@ -302,8 +335,7 @@ export async function extractQuestionsForm(options: {
 
     const label = labelForRow(row);
     if (!label) continue;
-    const required = Boolean(row.querySelector(".mdf-required-indicator"));
-    if (!required && !row.querySelector('[aria-required="true"]')) continue;
+    if (!rowIsRequired(row)) continue;
 
     const type = rowControlType(row);
     if (!type) continue;
@@ -395,13 +427,8 @@ async function fillQuestionRow(row: Element, answer: string): Promise<boolean> {
     if (target?.id) return clickSdfRadio(target.id);
   }
 
-  const wfnYes = row.querySelector<HTMLElement>("wfn-radio-button#yes");
-  const wfnNo = row.querySelector<HTMLElement>("wfn-radio-button#no");
-  if (wfnYes || wfnNo) {
-    const pickYes = /^yes$/i.test(answer.trim());
-    const target = pickYes ? wfnYes : wfnNo;
-    if (target?.id) return clickWfnRadio(target.id);
-  }
+  const wfnTarget = matchWfnRadio(row, answer);
+  if (wfnTarget) return clickWfnRadio(wfnTarget);
 
   const input = amountInputInRow(row);
   if (input instanceof HTMLInputElement) {

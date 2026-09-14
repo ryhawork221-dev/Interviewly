@@ -938,14 +938,31 @@ export function clickSdfRadio(radioId: string): boolean {
   return sdfRadioChecked(radioId);
 }
 
-export function clickWfnRadio(radioId: string): boolean {
-  const el = document.getElementById(radioId);
+/** Inner sdf-radio-button — ADP puts it in wfn-radio-button's shadow root. */
+function wfnInnerSdfRadio(host: Element): HTMLElement | null {
+  const light = host.querySelector("sdf-radio-button");
+  if (light instanceof HTMLElement) return light;
+  const shadow = host.shadowRoot?.querySelector("sdf-radio-button");
+  return shadow instanceof HTMLElement ? shadow : null;
+}
+
+export function wfnRadioChecked(host: Element): boolean {
+  const inner = wfnInnerSdfRadio(host);
+  if (inner?.getAttribute("aria-checked") === "true") return true;
+  return host.getAttribute("aria-checked") === "true";
+}
+
+export function clickWfnRadio(radioIdOrEl: string | Element): boolean {
+  const el = typeof radioIdOrEl === "string" ? document.getElementById(radioIdOrEl) : radioIdOrEl;
   if (!el) return false;
-  const inner = el.querySelector("sdf-radio-button");
-  if (inner instanceof HTMLElement) inner.click();
-  else el.click();
-  const innerChecked = el.querySelector("sdf-radio-button")?.getAttribute("aria-checked") === "true";
-  return innerChecked || sdfRadioChecked(radioId);
+  if (wfnRadioChecked(el)) return true;
+
+  const inner = wfnInnerSdfRadio(el);
+  if (inner) inner.click();
+  if (wfnRadioChecked(el)) return true;
+
+  if (el instanceof HTMLElement) el.click();
+  return wfnRadioChecked(el);
 }
 
 // --- Checkboxes -------------------------------------------------------------
