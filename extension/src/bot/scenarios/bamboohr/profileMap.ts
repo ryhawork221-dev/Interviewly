@@ -33,7 +33,7 @@ export function buildProfileFormValues(profile: BotProfileDetail): Record<string
   if (profile.zipCode?.trim()) values["zip.value"] = profile.zipCode.trim();
   values["countryId.value"] = "United States";
 
-  const linkedin = profile.linkedinT?.trim();
+  const linkedin = profile.linkedin?.trim();
   if (linkedin) values.linkedinUrl = linkedin;
 
   // Required website/portfolio: prefer stored website, then github, then LinkedIn.
