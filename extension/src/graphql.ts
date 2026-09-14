@@ -252,28 +252,49 @@ export interface ExtensionPendingJobJson {
   filename: string | null;
 }
 
-export async function gqlExtensionPendingJobJson(): Promise<ExtensionPendingJobJson> {
-  const res = await extensionApollo.query<{
-    extensionPendingJobJson: ExtensionPendingJobJson;
-  }>({
-    query: gql`
-      query ExtensionPendingJobJson {
-        extensionPendingJobJson {
-          remaining
-          data
-          filename
+export async function gqlClaimNextPendingJobJson(): Promise<ExtensionPendingJobJson> {
+  try {
+    const res = await extensionApollo.mutate<{
+      claimNextPendingJobJson: ExtensionPendingJobJson;
+    }>({
+      mutation: gql`
+        mutation ClaimNextPendingJobJson {
+          claimNextPendingJobJson {
+            remaining
+            data
+            filename
+          }
         }
+      `,
+    });
+    return (
+      res.data?.claimNextPendingJobJson ?? {
+        remaining: 0,
+        data: null,
+        filename: null,
       }
-    `,
-    fetchPolicy: "network-only",
-  });
-  return (
-    res.data?.extensionPendingJobJson ?? {
-      remaining: 0,
-      data: null,
-      filename: null,
-    }
-  );
+    );
+  } catch (err) {
+    throw new Error(gqlErrorMessage(err, "Claim next pending job failed"));
+  }
+}
+
+export async function gqlReleasePendingJobJson(pendingJobId: string): Promise<void> {
+  try {
+    const res = await extensionApollo.mutate<{ releasePendingJobJson: { ok: boolean } }>({
+      mutation: gql`
+        mutation ReleasePendingJobJson($id: ID!) {
+          releasePendingJobJson(id: $id) {
+            ok
+          }
+        }
+      `,
+      variables: { id: pendingJobId },
+    });
+    if (!res.data?.releasePendingJobJson?.ok) throw new Error("Release failed");
+  } catch (err) {
+    throw new Error(gqlErrorMessage(err, "Release pending job failed"));
+  }
 }
 
 export async function gqlExtensionImportJobJson(input: {

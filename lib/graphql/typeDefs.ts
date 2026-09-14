@@ -395,7 +395,6 @@ export const typeDefs = /* GraphQL */ `
 
     bannedCompanies: [String!]!
 
-    extensionPendingJobJson: ExtensionPendingJobJson!
     extensionCheckApplication(company: String, profileId: ID): ExtensionCheckApplication!
     profileApplicationCounts(
       profileIds: [ID!]!
@@ -497,6 +496,8 @@ export const typeDefs = /* GraphQL */ `
     setBannedCompanies(companies: [String!]!): [String!]!
     addBannedCompanies(companies: [String!]!): [String!]!
 
+    claimNextPendingJobJson: ExtensionPendingJobJson!
+    releasePendingJobJson(id: ID!): MutationResult!
     extensionImportJobJson(input: ExtensionImportJobJsonInput!): CreateResult!
     extensionStoreJob(input: ExtensionStoreJobInput!): ExtensionStoreJobResult!
 

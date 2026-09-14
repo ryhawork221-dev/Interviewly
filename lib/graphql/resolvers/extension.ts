@@ -3,14 +3,15 @@ import { collections } from "@/lib/db";
 import { loadGlobalBannedCompanySet, normalizeCompanyName } from "@/lib/bannedCompanies";
 import { isBotSupportedJobUrl } from "@/lib/botApplicationUrl";
 import {
-  deletePendingJob,
   findBestMatchingPendingJob,
-  getNextPendingExtensionJob,
+  claimNextPendingExtensionJob,
+  deletePendingJob,
   insertPendingJob,
   pendingJobDisplayName,
   pendingJobHasCompanyProfile,
   pendingJobHasDuplicateCompany,
   pendingJobToExtensionData,
+  releasePendingJob,
 } from "@/lib/pending-jobs";
 import { DEFAULT_APPLICATION_STATUS, APPLICATION_STATUSES, type ApplicationStatus, type AssociatedJob, type ResumeData } from "@/types";
 import type { GraphQLContext } from "../context";
@@ -150,16 +151,6 @@ function normalizeApplicationCountBotFilter(value: unknown): ApplicationCountBot
 }
 
 export const extensionQueryResolvers = {
-  extensionPendingJobJson: requireAuth(async (_p: unknown, _a: unknown, ctx: GraphQLContext) => {
-    const userId = await requireUserId(ctx);
-    const { remaining, doc } = await getNextPendingExtensionJob(ctx.db, userId, ctx.isAdmin);
-    return {
-      remaining,
-      data: doc ? pendingJobToExtensionData(doc) : null,
-      filename: doc ? pendingJobDisplayName(doc) : null,
-    };
-  }),
-
   extensionCheckApplication: async (
     _p: unknown,
     args: { company?: string; profileId?: string },
@@ -262,6 +253,23 @@ export const extensionQueryResolvers = {
 };
 
 export const extensionMutationResolvers = {
+  claimNextPendingJobJson: requireAuth(async (_p: unknown, _a: unknown, ctx: GraphQLContext) => {
+    const userId = await requireUserId(ctx);
+    const { remaining, doc } = await claimNextPendingExtensionJob(ctx.db, userId, ctx.isAdmin);
+    return {
+      remaining,
+      data: doc ? pendingJobToExtensionData(doc) : null,
+      filename: doc ? pendingJobDisplayName(doc) : null,
+    };
+  }),
+
+  releasePendingJobJson: requireAuth(async (_p: unknown, args: { id: string }, ctx: GraphQLContext) => {
+    if (!ObjectId.isValid(args.id)) throw badRequest("Invalid ID");
+    const userId = await requireUserId(ctx);
+    await releasePendingJob(ctx.db, new ObjectId(args.id), userId, ctx.isAdmin);
+    return { ok: true };
+  }),
+
   extensionStoreJob: requireAuth(
     async (
       _p: unknown,

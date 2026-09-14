@@ -1,6 +1,10 @@
 import { ObjectId, type Db, type WithId } from "mongodb";
 import { collections } from "@/lib/db";
 
+export const PENDING_JOB_STATUSES = ["pending", "processing"] as const;
+export type PendingJobStatus = (typeof PENDING_JOB_STATUSES)[number];
+export const DEFAULT_PENDING_JOB_STATUS: PendingJobStatus = "pending";
+
 export interface PendingJobDoc {
   company: string;
   title: string;
@@ -11,6 +15,7 @@ export interface PendingJobDoc {
   profileId?: ObjectId;
   templateId?: ObjectId;
   profile?: unknown;
+  status: PendingJobStatus;
   storedAt: Date;
   userId: ObjectId;
   createdAt: Date;
@@ -82,18 +87,33 @@ export function pendingJobDisplayName(doc: WithId<PendingJobDoc>): string {
   return `${doc.storedAt.getTime()}_${safeJobJsonFilename(doc.company)}.json`;
 }
 
+function pendingJobAccessFilter(
+  userId: ObjectId | null,
+  isAdmin: boolean
+): Record<string, unknown> {
+  if (!isAdmin && userId) return { userId };
+  return {};
+}
+
+/** Jobs still in the queue (missing status is treated as pending). */
+function availablePendingJobFilter(
+  userId: ObjectId | null,
+  isAdmin: boolean
+): Record<string, unknown> {
+  return {
+    ...pendingJobAccessFilter(userId, isAdmin),
+    status: { $ne: "processing" },
+  };
+}
+
 async function listPendingDocs(
   db: Db,
   userId: ObjectId | null,
   isAdmin: boolean
 ): Promise<WithId<PendingJobDoc>[]> {
-  const filter: Record<string, unknown> = {};
-  if (!isAdmin && userId) {
-    filter.userId = userId;
-  }
   return (await db
     .collection<PendingJobDoc>(collections.pendingJobs)
-    .find(filter)
+    .find(pendingJobAccessFilter(userId, isAdmin))
     .sort({ createdAt: 1 })
     .toArray()) as WithId<PendingJobDoc>[];
 }
@@ -132,23 +152,26 @@ export async function pendingJobHasDuplicateCompany(
 
 export async function insertPendingJob(
   db: Db,
-  doc: Omit<PendingJobDoc, "createdAt" | "updatedAt">
+  doc: Omit<PendingJobDoc, "createdAt" | "updatedAt" | "status"> & { status?: PendingJobStatus }
 ): Promise<WithId<PendingJobDoc>> {
   const now = new Date();
+  const status = doc.status ?? DEFAULT_PENDING_JOB_STATUS;
   const result = await db.collection<PendingJobDoc>(collections.pendingJobs).insertOne({
     ...doc,
+    status,
     createdAt: now,
     updatedAt: now,
   });
   return {
     _id: result.insertedId,
     ...doc,
+    status,
     createdAt: now,
     updatedAt: now,
   };
 }
 
-export async function getNextPendingExtensionJob(
+export async function claimNextPendingExtensionJob(
   db: Db,
   userId: ObjectId | null,
   isAdmin: boolean
@@ -156,11 +179,31 @@ export async function getNextPendingExtensionJob(
   remaining: number;
   doc: WithId<PendingJobDoc> | null;
 }> {
-  const docs = await listPendingDocs(db, userId, isAdmin);
-  return {
-    remaining: docs.length,
-    doc: docs[0] ?? null,
+  const coll = db.collection<PendingJobDoc>(collections.pendingJobs);
+  const claimed = (await coll.findOneAndUpdate(
+    availablePendingJobFilter(userId, isAdmin),
+    { $set: { status: "processing", updatedAt: new Date() } },
+    { sort: { createdAt: 1 }, returnDocument: "after" }
+  )) as WithId<PendingJobDoc> | null;
+  const remaining = await coll.countDocuments(availablePendingJobFilter(userId, isAdmin));
+  return { remaining, doc: claimed };
+}
+
+export async function releasePendingJob(
+  db: Db,
+  id: ObjectId,
+  userId: ObjectId | null,
+  isAdmin: boolean
+): Promise<boolean> {
+  const filter: Record<string, unknown> = {
+    _id: id,
+    status: "processing",
+    ...pendingJobAccessFilter(userId, isAdmin),
   };
+  const result = await db.collection<PendingJobDoc>(collections.pendingJobs).updateOne(filter, {
+    $set: { status: "pending", updatedAt: new Date() },
+  });
+  return result.matchedCount > 0;
 }
 
 export async function findBestMatchingPendingJob(

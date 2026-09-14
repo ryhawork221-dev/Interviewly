@@ -15,8 +15,9 @@ import {
   type ChatGptFrameRecord,
 } from "../chatgpt/frames";
 import {
+  gqlClaimNextPendingJobJson,
+  gqlReleasePendingJobJson,
   gqlExtensionImportJobJson,
-  gqlExtensionPendingJobJson,
   gqlRelayPromptContent,
   gqlRelayPrompts,
 } from "../graphql";
@@ -34,6 +35,11 @@ import RelayListener from "./RelayListener";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function pendingJobIdFromData(data: Record<string, unknown> | null | undefined): string | null {
+  const id = data?._pendingJobId;
+  return typeof id === "string" && id.trim() ? id.trim() : null;
 }
 
 function isChatGptUnusualActivityError(error: unknown, responseText = ""): boolean {
@@ -104,6 +110,7 @@ export default function ChatGptTab() {
   const autoRunningRef = useRef(false);
   const autoFrameIdRef = useRef<string | null>(null);
   const autoInitialPromptRef = useRef("");
+  const claimedPendingJobIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     chrome.storage.local.get(["autoPromptId", "autoBatchSize"], (data) => {
@@ -184,12 +191,24 @@ export default function ChatGptTab() {
     [cleanupAutoFrame, ensureAutoFrame]
   );
 
+  const releaseClaimedPendingJob = useCallback(async () => {
+    const id = claimedPendingJobIdRef.current;
+    claimedPendingJobIdRef.current = null;
+    if (!id) return;
+    try {
+      await gqlReleasePendingJobJson(id);
+    } catch {
+      /* already imported or released */
+    }
+  }, []);
+
   const toggleAutoRun = useCallback(async () => {
     if (autoRunningRef.current) {
       autoRunningRef.current = false;
       setAutoRunning(false);
       setAutoStarting(false);
       setAutoStatus("Stopping...");
+      await releaseClaimedPendingJob();
       return;
     }
 
@@ -248,13 +267,20 @@ export default function ChatGptTab() {
         if (!autoRunningRef.current) break;
 
         setAutoStatus("Fetching next JSON...");
-        const nextData = await gqlExtensionPendingJobJson();
+        const nextData = await gqlClaimNextPendingJobJson();
 
         setAutoRemaining(nextData.remaining ?? null);
-        if (!nextData.data || nextData.remaining <= 0) {
+        if (!nextData.data) {
           setAutoStatus("Waiting for jobs...");
           await sleep(pollMs);
           continue;
+        }
+
+        claimedPendingJobIdRef.current = pendingJobIdFromData(nextData.data);
+
+        if (!autoRunningRef.current) {
+          await releaseClaimedPendingJob();
+          break;
         }
 
         if (processedInCurrentChat >= batchSize) {
@@ -291,6 +317,7 @@ export default function ChatGptTab() {
         }
         if (!codeText) {
           setAutoStatus("No resume returned, skipping import...");
+          await releaseClaimedPendingJob();
           await sleep(500);
           continue;
         }
@@ -302,6 +329,7 @@ export default function ChatGptTab() {
           }
           setAutoLastError(validated.error);
           setAutoStatus(`Invalid resume · ${validated.error}`);
+          await releaseClaimedPendingJob();
           await sleep(800);
           continue;
         }
@@ -311,6 +339,7 @@ export default function ChatGptTab() {
           data: nextData.data,
           resume: validated.resume,
         });
+        claimedPendingJobIdRef.current = null;
 
         processedInCurrentChat += 1;
         setAutoProcessed((value) => value + 1);
@@ -324,6 +353,7 @@ export default function ChatGptTab() {
           createdAt: Date.now(),
         });
       } catch (err) {
+        await releaseClaimedPendingJob();
         if (!autoRunningRef.current) break;
         const message = err instanceof Error ? err.message : "Auto run failed";
         setAutoLastError(message);
@@ -359,6 +389,7 @@ export default function ChatGptTab() {
       }
     }
 
+    await releaseClaimedPendingJob();
     await cleanupAutoFrame();
     setAutoStatus("Stopped");
     autoRunningRef.current = false;
@@ -370,6 +401,7 @@ export default function ChatGptTab() {
     autoPromptOptions,
     cleanupAutoFrame,
     ensureAutoFrame,
+    releaseClaimedPendingJob,
     reloadAutoFrame,
   ]);
 
