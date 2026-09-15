@@ -7,6 +7,7 @@ import {
 import {
   buttonSelectFilled,
   fillButtonListbox,
+  normalizeText,
   openMultiselect,
   pickFromAssociatedMenu,
   type SelectLogContext,
@@ -21,8 +22,16 @@ const LEGACY_IDS = {
   hispanicOrLatino: "personalInfoUS--hispanicOrLatino",
   ethnicity: "personalInfoUS--ethnicity",
   ethnicityMulti: "personalInfoUS--ethnicityMulti",
+  nationality: "personalInfoUS--nationality",
   terms: "termsAndConditions--acceptTermsAndAgreements",
 } as const;
+
+const NATIONALITY_EXACT = [
+  "united states of america",
+  "united states",
+  "usa",
+  "us",
+] as const;
 
 type ListboxControl = { kind: "listbox"; id: string; el: HTMLButtonElement };
 type MultiselectControl = { kind: "multiselect"; id: string; el: HTMLInputElement };
@@ -176,6 +185,11 @@ function resolveDisability(): MultiselectControl | ListboxControl | CheckboxGrou
   );
 }
 
+function resolveNationality(): ListboxControl | null {
+  const field = formFieldBySuffix("nationality") ?? formFieldBySuffix("primaryNationality");
+  return resolveListboxInField(field, LEGACY_IDS.nationality);
+}
+
 function resolveTerms(): CheckboxControl | null {
   const field = formFieldBySuffix("acceptTermsAndAgreements");
   const input =
@@ -229,6 +243,15 @@ export function pickDisabilityOption(options: string[]): string {
   );
   if (no) return no;
   return options[options.length - 1] ?? "";
+}
+
+/** Exact match only — avoid "United States Minor Outlying Islands" / "United Kingdom". */
+export function pickNationalityOption(options: string[]): string {
+  for (const wanted of NATIONALITY_EXACT) {
+    const found = options.find((o) => normalizeText(o) === wanted);
+    if (found) return found;
+  }
+  return "";
 }
 
 async function fillSelectIfNeeded(
@@ -333,6 +356,11 @@ function buildValidationChecks(): Record<string, boolean> {
     checks.disability = controlFilled(disability);
   }
 
+  const nationality = resolveNationality();
+  if (nationality && isRequiredControl(nationality.el)) {
+    checks.nationality = controlFilled(nationality);
+  }
+
   const terms = resolveTerms();
   if (terms && isRequiredControl(terms.el)) {
     checks.terms = controlFilled(terms);
@@ -347,11 +375,15 @@ export async function fillVoluntaryDisclosuresForm(): Promise<void> {
   const gender = resolveGender();
   const race = resolveRace();
   const disability = resolveDisability();
+  const nationality = resolveNationality();
   console.log(LOG_PREFIX, "resolved fields", {
     gender: gender ? { id: gender.id, kind: gender.kind, required: isRequiredControl(gender.el) } : null,
     race: race ? { id: race.id, kind: race.kind, required: isRequiredControl(race.el) } : null,
     disability: disability
       ? { id: disability.id, kind: disability.kind, required: isRequiredControl(disability.el) }
+      : null,
+    nationality: nationality
+      ? { id: nationality.id, kind: nationality.kind, required: isRequiredControl(nationality.el) }
       : null,
     veteran: (() => {
       const v = resolveVeteran();
@@ -370,6 +402,10 @@ export async function fillVoluntaryDisclosuresForm(): Promise<void> {
   if (race) await fillRequiredControl(race, "Race/Ethnicity", pickRaceOption);
 
   if (disability) await fillRequiredControl(disability, "Disability", pickDisabilityOption);
+
+  if (nationality) {
+    await fillRequiredControl(nationality, "Primary Nationality", pickNationalityOption);
+  }
 
   const terms = resolveTerms();
   if (terms && isRequiredControl(terms.el) && !controlFilled(terms)) {
