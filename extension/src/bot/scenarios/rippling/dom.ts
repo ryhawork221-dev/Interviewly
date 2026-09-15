@@ -234,6 +234,19 @@ export function nativeInputHasValue(dataInput: string): boolean {
   return (el?.value ?? "").trim().length > 0;
 }
 
+/** Fill a text input already resolved to an element (ids may carry a suffix). */
+export function fillTextInput(input: HTMLInputElement, value: string): boolean {
+  const next = value.trim();
+  if (!next) return false;
+
+  const current = (input.value ?? "").trim();
+  // The "Other" box is pre-seeded with the option token; overwrite it.
+  if (current && !(isOtherSpecifyInput(input) && otherSpecifyNeedsAnswer(input))) return true;
+
+  setNativeValue(input, next);
+  return (input.value ?? "").trim().length > 0;
+}
+
 export function fillTextInputByDataInput(dataInput: string, value: string): boolean {
   if (!value.trim()) return false;
   if (nativeInputHasValue(dataInput)) return true;
@@ -352,28 +365,48 @@ export function radioGroupHasValue(group: Element): boolean {
   return group.querySelector('[role="radio"][aria-checked="true"]') != null;
 }
 
+/**
+ * Visible label of a choice option. `data-value` is an internal token
+ * (e.g. `OTHER` for the option labelled "Other"), so it is only a fallback.
+ */
+function choiceOptionLabel(el: HTMLElement): string {
+  const text = cleanLabelText(el.textContent ?? "");
+  return text || (el.getAttribute("data-value") ?? "").trim();
+}
+
+/** Both the visible label and `data-value`, normalized for answer matching. */
+function choiceOptionValues(el: HTMLElement): string[] {
+  return [el.getAttribute("data-value") ?? "", el.textContent ?? ""]
+    .map((v) => cleanLabelText(v).toLowerCase())
+    .filter(Boolean);
+}
+
+function findChoiceOption(options: HTMLElement[], value: string): HTMLElement | null {
+  const wanted = cleanLabelText(value).toLowerCase();
+  if (!wanted) return null;
+
+  return (
+    options.find((el) => choiceOptionValues(el).some((v) => v === wanted)) ??
+    options.find((el) =>
+      choiceOptionValues(el).some((v) => v.includes(wanted) || wanted.includes(v))
+    ) ??
+    null
+  );
+}
+
 export function radioGroupOptions(group: Element): string[] {
   return Array.from(group.querySelectorAll<HTMLElement>('[role="radio"]'))
-    .map((el) => el.getAttribute("data-value") ?? (el.textContent ?? "").trim())
+    .map(choiceOptionLabel)
     .filter(Boolean);
 }
 
 export function fillRadioGroup(group: Element, value: string): boolean {
   if (radioGroupHasValue(group)) return true;
 
-  const wanted = value.trim().toLowerCase();
   const options = Array.from(group.querySelectorAll<HTMLElement>('[role="radio"]'));
-  if (options.length === 0) return false;
-
-  const optionValue = (el: HTMLElement): string =>
-    (el.getAttribute("data-value") ?? el.textContent ?? "").trim().toLowerCase();
-
-  const match =
-    options.find((el) => optionValue(el) === wanted) ??
-    options.find((el) => optionValue(el).includes(wanted) || wanted.includes(optionValue(el))) ??
-    null;
-
+  const match = findChoiceOption(options, value);
   if (!match) return false;
+
   match.click();
   return radioGroupHasValue(group);
 }
@@ -386,51 +419,85 @@ export function checkboxGroupHasValue(group: Element): boolean {
 
 export function checkboxGroupOptions(group: Element): string[] {
   return Array.from(group.querySelectorAll<HTMLElement>('[role="checkbox"]'))
-    .map((el) => el.getAttribute("data-value") ?? (el.textContent ?? "").trim())
+    .map(choiceOptionLabel)
     .filter(Boolean);
-}
-
-function checkboxOptionValue(el: HTMLElement): string {
-  return (el.getAttribute("data-value") ?? el.textContent ?? "").trim().toLowerCase();
 }
 
 export function fillCheckboxGroup(group: Element, value: string | string[]): boolean {
   const wanted = (Array.isArray(value) ? value : [value])
     .flatMap((entry) => String(entry).split(","))
-    .map((v) => v.trim().toLowerCase())
+    .map((v) => cleanLabelText(v).toLowerCase())
     .filter(Boolean);
   if (wanted.length === 0) return false;
 
   const options = Array.from(group.querySelectorAll<HTMLElement>('[role="checkbox"]'));
   if (options.length === 0) return false;
 
-  const isChecked = (el: HTMLElement, choice: string): boolean =>
-    checkboxOptionValue(el) === choice && el.getAttribute("aria-checked") === "true";
+  const isChecked = (choice: string): boolean => {
+    const match = findChoiceOption(options, choice);
+    return match?.getAttribute("aria-checked") === "true";
+  };
 
-  if (wanted.every((choice) => options.some((el) => isChecked(el, choice)))) {
-    return true;
-  }
-
-  const findMatch = (choice: string): HTMLElement | undefined =>
-    options.find((el) => checkboxOptionValue(el) === choice) ??
-    options.find((el) => {
-      const label = checkboxOptionValue(el);
-      return label.includes(choice) || choice.includes(label);
-    });
+  if (wanted.every(isChecked)) return true;
 
   if (wanted.length === 1) {
-    const match = findMatch(wanted[0]);
+    const match = findChoiceOption(options, wanted[0]);
     if (!match) return false;
     if (match.getAttribute("aria-checked") !== "true") match.click();
     return checkboxGroupHasValue(group);
   }
 
   for (const choice of wanted) {
-    const match = findMatch(choice);
+    const match = findChoiceOption(options, choice);
     if (match && match.getAttribute("aria-checked") !== "true") match.click();
   }
 
-  return wanted.every((choice) => options.some((el) => isChecked(el, choice)));
+  return wanted.every(isChecked);
+}
+
+// --- "Other, please specify" follow-up input -------------------------------
+
+/**
+ * Rippling gives the free-text input that appears after picking "Other" the
+ * same `customQuestions.<form>.<question>` id as the choice group it belongs
+ * to, so field ids get this suffix to keep the two apart.
+ */
+export const RIPPLING_OTHER_SPECIFY_SUFFIX = "::other";
+
+/** The radio/checkbox group a free-text "Other" input belongs to, if any. */
+function otherSpecifyGroup(input: HTMLInputElement): Element | null {
+  const dataInput = input.getAttribute("data-input") ?? "";
+  if (!dataInput.startsWith("customQuestions.")) return null;
+
+  const form = getForm();
+  if (!form) return null;
+
+  for (const el of form.querySelectorAll(`[data-testid="${CSS.escape(dataInput)}"]`)) {
+    if (el.contains(input)) continue;
+    if (el.getAttribute("role") === "radiogroup") return el;
+    if (el.getAttribute("role") === "group" && el.querySelector('[role="checkbox"]')) return el;
+  }
+  return null;
+}
+
+export function isOtherSpecifyInput(input: HTMLInputElement): boolean {
+  return otherSpecifyGroup(input) != null;
+}
+
+/**
+ * The box starts out holding the chosen option's token (e.g. `OTHER`), which
+ * Rippling rejects as a missing answer — it still needs real text.
+ */
+function otherSpecifyNeedsAnswer(input: HTMLInputElement): boolean {
+  const value = cleanLabelText(input.value ?? "").toLowerCase();
+  if (!value) return true;
+  if (/^other$/i.test(value)) return true;
+
+  const group = otherSpecifyGroup(input);
+  const selected = group?.querySelector<HTMLElement>(
+    '[role="radio"][aria-checked="true"], [role="checkbox"][aria-checked="true"]'
+  );
+  return selected != null && choiceOptionValues(selected).some((v) => v === value);
 }
 
 // --- searchable combobox select (input[role="combobox"]) --------------------
@@ -676,11 +743,15 @@ function isRequiredInput(input: HTMLInputElement): boolean {
 export function questionLabelForInput(input: HTMLInputElement): string {
   const section = input.closest(".marginY--36");
   const prompt = section?.querySelector("p");
-  if (prompt) return cleanLabelText(prompt.textContent ?? "");
-
   const container = fieldContainerForInput(input);
   const label = container?.querySelector("span[id$='-label']");
-  return cleanLabelText(label?.textContent ?? "");
+
+  const base = prompt
+    ? cleanLabelText(prompt.textContent ?? "")
+    : cleanLabelText(label?.textContent ?? "");
+
+  if (!isOtherSpecifyInput(input)) return base;
+  return base ? `${base} — "Other", please specify` : '"Other", please specify';
 }
 
 export function isResumeRequired(): boolean {
@@ -1068,7 +1139,9 @@ export function fieldIdForInput(input: HTMLInputElement): string {
     const containerId = input.closest('[data-testid^="customQuestions."]')?.getAttribute("data-testid");
     if (containerId) return containerId;
   }
-  if (dataInput?.startsWith("customQuestions.")) return dataInput;
+  if (dataInput?.startsWith("customQuestions.")) {
+    return isOtherSpecifyInput(input) ? `${dataInput}${RIPPLING_OTHER_SPECIFY_SUFFIX}` : dataInput;
+  }
   if (dataInput) return dataInput;
   if (input.getAttribute("data-testid") === "input-resume") return RIPPLING_PROFILE_FIELDS.resume;
   if (input.getAttribute("data-testid") === "input-cover_letter") return RIPPLING_COVER_LETTER_FIELD;
@@ -1091,6 +1164,8 @@ export function fieldIsFilled(input: HTMLInputElement): boolean {
   if (dataInput === RIPPLING_PROFILE_FIELDS.linkedin_link) {
     return linkedInInputIsValid(input) && (input.value ?? "").trim().length > 0;
   }
+
+  if (isOtherSpecifyInput(input)) return !otherSpecifyNeedsAnswer(input);
 
   return (input.value ?? "").trim().length > 0;
 }

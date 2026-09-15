@@ -1,6 +1,11 @@
 import { assertQuestionAnswers } from "../../../answers";
 import { requestAnswers } from "../../../contentRequests";
-import { loadPageAnswers, loadPageConfig, loadPageResume } from "../../../pageSession";
+import {
+  loadPageAnswers,
+  loadPageConfig,
+  loadPageResume,
+  removePageAnswers,
+} from "../../../pageSession";
 import type { BotSceneHandler } from "../../base";
 import {
   attachResumeFile,
@@ -15,6 +20,7 @@ import {
   isCoverLetterRequired,
   resumeUploadComplete,
   resumeUploadPending,
+  RIPPLING_OTHER_SPECIFY_SUFFIX,
 } from "../dom";
 import { extractForm, fillForm, validateForm } from "../form";
 
@@ -53,12 +59,30 @@ export class RipplingFormScene implements BotSceneHandler {
     }
     console.log("[bot] invalid fields to fill", fields);
 
+    // An "Other, please specify" box stays invalid while it only holds the
+    // option name, so drop that answer and ask again with feedback.
+    const feedback: Record<string, string> = {};
+    const rejected = fields.filter(
+      (field) =>
+        field.id.endsWith(RIPPLING_OTHER_SPECIFY_SUFFIX) && answers[field.id] != null
+    );
+    if (rejected.length > 0) {
+      const clearKeys = rejected.flatMap((field) => [field.id, field.label]).filter(Boolean);
+      for (const field of rejected) {
+        feedback[field.id] =
+          `Previous answer "${String(answers[field.id])}" was rejected because it only repeats the option name. Name the actual source instead.`;
+      }
+      console.log("[bot] rippling — re-asking for Other specify", feedback);
+      removePageAnswers(clearKeys);
+      for (const key of clearKeys) delete answers[key];
+    }
+
     const questionFields = fields.filter(
       (field) => field.source === "question" && answers[field.id] == null
     );
     if (questionFields.length > 0) {
       if (!config.qaPath) throw new Error("Q&A path missing — form has questions to answer");
-      answers = await requestAnswers(config.applicationId, questionFields);
+      answers = await requestAnswers(config.applicationId, questionFields, feedback);
       assertQuestionAnswers(questionFields, answers);
     }
 

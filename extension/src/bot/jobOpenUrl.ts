@@ -19,6 +19,7 @@ export function resolveBotJobOpenUrl(url: string): string {
   if (/careers-page\.com/i.test(url)) return resolveCareersPageUrl(url);
   if (/jobs\.jobvite\.com/i.test(url)) return resolveJobviteUrl(url);
   if (/jobs\.dayforcehcm\.com/i.test(url)) return resolveDayforceUrl(url);
+  if (/jobdiva\.com/i.test(url)) return resolveJobdivaUrl(url);
   return url;
 }
 
@@ -161,4 +162,48 @@ function resolveDayforceUrl(url: string): string {
   } catch {
     return url;
   }
+}
+
+/**
+ * JobDiva's JobRight apply link (`openjob_outside.jsp`) 302s into the
+ * hash-routed `/portal/` SPA. Open the SPA directly so scenario matching
+ * and Apply Now are present when the content script starts.
+ */
+function resolveJobdivaUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    if (!/(?:^|\.)jobdiva\.com$/i.test(u.hostname)) return url;
+
+    const jobid = u.searchParams.get("jobid") || u.searchParams.get("id");
+    const isOutsideJsp = /\/candidates\/myjobs\/openjob_outside\.jsp$/i.test(u.pathname);
+
+    if (isOutsideJsp && jobid) {
+      const portal = new URL(`${u.origin}/portal/`);
+      const token = u.searchParams.get("a");
+      if (token) portal.searchParams.set("a", token);
+      portal.searchParams.set("jobid", jobid);
+      portal.hash = jobdivaPortalJobHash(jobid, u.searchParams);
+      return portal.href;
+    }
+
+    if (/\/jobs\/[^/?#]+/i.test(u.hash)) return url;
+    if (!jobid) return url;
+    u.hash = jobdivaPortalJobHash(jobid, u.searchParams);
+    return u.href;
+  } catch {
+    return url;
+  }
+}
+
+function jobdivaPortalJobHash(jobid: string, search: URLSearchParams): string {
+  const params = new URLSearchParams();
+  const compid = search.get("compid");
+  // JobDiva's own bounce maps missing / -1 company ids to 0.
+  params.set("compid", !compid || compid === "-1" ? "0" : compid);
+  for (const key of ["SearchString", "StatesString", "jr_id", "source"]) {
+    const value = search.get(key);
+    if (value) params.set(key, value);
+  }
+  params.set("id", jobid);
+  return `/jobs/${jobid}?${params.toString()}`;
 }

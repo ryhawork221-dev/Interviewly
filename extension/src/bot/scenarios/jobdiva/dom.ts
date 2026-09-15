@@ -1,3 +1,4 @@
+import { findAnswerForField } from "../../answers";
 import type { BotFormField, BotProfileDetail } from "../../types";
 
 const PROFILE_FIELD_LABELS = ["First Name", "Last Name", "Email", "Phone"] as const;
@@ -85,9 +86,102 @@ function textInputForLabel(label: Element): HTMLInputElement | HTMLTextAreaEleme
   const layout = label.closest(".jd-form-layout");
   return (
     layout?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
-      "input.form-control.jd-form, input.jd-form[type='text'], input.jd-form[type='tel'], textarea.form-control.jd-form"
+      "input.form-control.jd-form, input.jd-form[type='text'], input.jd-form[type='tel'], input.jd-form[type='date'], textarea.form-control.jd-form"
     ) ?? null
   );
+}
+
+const WEEK_WORDS: Record<string, number> = {
+  a: 1,
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+};
+
+function toIsoFromParts(year: number, month: number, day: number): string | null {
+  if (month < 1 || month > 12 || day < 1 || day > 31 || year < 1000) return null;
+  const iso = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  const parsed = new Date(`${iso}T12:00:00`);
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.getFullYear() !== year ||
+    parsed.getMonth() + 1 !== month ||
+    parsed.getDate() !== day
+  ) {
+    return null;
+  }
+  return iso;
+}
+
+function addDaysIso(days: number): string {
+  const d = new Date();
+  d.setHours(12, 0, 0, 0);
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/**
+ * Normalize date answers to yyyy-mm-dd for input[type=date].
+ * Accepts ISO, mm/dd/yyyy, and relative phrases ChatGPT often returns
+ * (e.g. "Two weeks after accepting an offer", "immediately").
+ */
+export function toIsoDateValue(value: string): string | null {
+  const v = value.trim();
+  if (!v) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+    return toIsoFromParts(Number(v.slice(0, 4)), Number(v.slice(5, 7)), Number(v.slice(8, 10)));
+  }
+
+  const slash = v.match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})$/);
+  if (slash) {
+    const month = Number(slash[1]);
+    const day = Number(slash[2]);
+    let year = Number(slash[3]);
+    if (slash[3].length === 2) year += 2000;
+    return toIsoFromParts(year, month, day);
+  }
+
+  const lower = v.toLowerCase();
+  if (/^(immediately|asap|now|today|right away)\b/.test(lower)) return addDaysIso(0);
+
+  const weekMatch = lower.match(/\b(\d+|a|one|two|three|four|five|six|seven|eight)\s*\+?\s*weeks?\b/);
+  if (weekMatch) {
+    const n = WEEK_WORDS[weekMatch[1]] ?? Number(weekMatch[1]);
+    if (Number.isFinite(n) && n > 0 && n <= 52) return addDaysIso(Math.round(n * 7));
+  }
+
+  const dayMatch = lower.match(/\b(\d+)\s*days?\b/);
+  if (dayMatch) {
+    const n = Number(dayMatch[1]);
+    if (Number.isFinite(n) && n >= 0 && n <= 365) return addDaysIso(n);
+  }
+
+  return null;
+}
+
+function isDateInput(input: HTMLInputElement | HTMLTextAreaElement): input is HTMLInputElement {
+  return input instanceof HTMLInputElement && input.type === "date";
+}
+
+const DATE_FIELD_DESCRIPTION =
+  "Answer must be a calendar date in exactly yyyy-mm-dd (e.g. 2026-09-29). Never use phrases like two weeks, immediately, ASAP, or N/A.";
+
+function fillTextInput(input: HTMLInputElement | HTMLTextAreaElement, value: string): boolean {
+  let toSet = value.trim();
+  if (!toSet) return false;
+  if (isDateInput(input)) {
+    const iso = toIsoDateValue(toSet);
+    if (!iso) return false;
+    toSet = iso;
+  }
+  setNativeValue(input, toSet);
+  input.dispatchEvent(new Event("blur", { bubbles: true }));
+  return (input.value ?? "").trim().length > 0;
 }
 
 function selectControlForLabel(label: Element): Element | null {
@@ -240,12 +334,14 @@ export function extractQuickApplyQuestionFields(): BotFormField[] {
     if (!input) continue;
     if ((input.value ?? "").trim()) continue;
 
+    const date = isDateInput(input);
     fields.push({
       id: text,
       label: text,
-      type: "text",
+      type: date ? "date" : "text",
       required: true,
       source: "question",
+      description: date ? DATE_FIELD_DESCRIPTION : undefined,
     });
   }
   return fields;
@@ -257,22 +353,29 @@ export function fillQuickApplyQuestions(answers: Record<string, string | string[
 
   for (const label of root.querySelectorAll("label.jd-label")) {
     const text = normalizedLabelText(label);
-    if (!text || isProfileFieldLabel(text)) continue;
+    if (!text || isProfileFieldLabel(text) || isResumeUploadLabel(text)) continue;
 
-    const raw = answers[text];
+    const select = selectControlForLabel(label);
+    const input = select ? null : textInputForLabel(label);
+    const field: BotFormField = {
+      id: text,
+      label: text,
+      type: input && isDateInput(input) ? "date" : select ? "select" : "text",
+      required: true,
+      source: "question",
+    };
+    const raw = findAnswerForField(field, answers);
     if (raw == null) continue;
     const value = (Array.isArray(raw) ? raw[0] : String(raw)).trim();
     if (!value) continue;
 
-    const select = selectControlForLabel(label);
     if (select) {
       if (!selectHasValue(select)) fillSelectControl(select, value);
       continue;
     }
 
-    const input = textInputForLabel(label);
     if (!input || (input.value ?? "").trim()) continue;
-    setNativeValue(input, value);
+    fillTextInput(input, value);
   }
 }
 

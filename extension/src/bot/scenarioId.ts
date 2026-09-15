@@ -1,5 +1,6 @@
 import { matchesBamboohrUrl } from "./scenarios/bamboohr/bamboohrUrls";
 import { matchesCareersPageUrl } from "./scenarios/careerspage/careerspageUrls";
+import { matchesJobdivaUrl } from "./scenarios/jobdiva/jobdivaUrls";
 import { matchesWorkdayUrl } from "./scenarios/workday/workdayUrls";
 
 /** DOM-free URL → ATS scenario id (mirrors scenarios/registry order). */
@@ -84,7 +85,7 @@ const SCENARIO_URL_MATCHERS: { id: string; test: (url: string) => boolean }[] = 
       }
     },
   },
-  { id: "jobdiva", test: (url) => /jobdiva\.com\/portal/i.test(url) },
+  { id: "jobdiva", test: (url) => matchesJobdivaUrl(url) },
   {
     id: "jobvite",
     test: (url) => {

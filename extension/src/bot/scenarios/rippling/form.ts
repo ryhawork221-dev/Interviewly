@@ -17,7 +17,7 @@ import {
   fillCustomQuestion,
   fillLocation,
   fillSmsOptInNo,
-  fillTextInputByDataInput,
+  fillTextInput,
   getForm,
   isCoverLetterRequired,
   isResumeRequired,
@@ -343,7 +343,7 @@ export async function fillForm(
         value = Array.isArray(answer) ? answer.join(", ") : answer;
       }
 
-      if (value && fillTextInputByDataInput(field.id, value)) filled.push(field.id);
+      if (value && fillTextInput(input, value)) filled.push(field.id);
       else if (field.required) missingRequired.push(field.id);
     } catch (e) {
       if (field.required) missingRequired.push(field.id);

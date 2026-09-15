@@ -1,7 +1,8 @@
-import { assertQuestionAnswers } from "../../../answers";
+import { assertQuestionAnswers, findAnswerForField } from "../../../answers";
 import { requestAnswers } from "../../../contentRequests";
 import { WithheldError } from "../../../errors";
 import { loadPageAnswers, loadPageConfig, loadPageResume } from "../../../pageSession";
+import type { BotFormField } from "../../../types";
 import type { BotSceneHandler } from "../../base";
 import {
   attachQuickApplyResume,
@@ -14,7 +15,24 @@ import {
   hasSubmitApplicationButton,
   quickApplyFormValid,
   quickApplyResumeUploaded,
+  toIsoDateValue,
 } from "../dom";
+
+function storedAnswerText(value: string | string[]): string {
+  return Array.isArray(value) ? value[0] ?? "" : String(value);
+}
+
+function questionNeedsAnswer(
+  field: BotFormField,
+  answers: Record<string, string | string[]>
+): boolean {
+  const existing = findAnswerForField(field, answers);
+  if (existing == null) return true;
+  const text = storedAnswerText(existing);
+  if (!text.trim()) return true;
+  if (field.type === "date") return toIsoDateValue(text) == null;
+  return false;
+}
 
 const VALIDATE_DELAY_MS = 2000;
 
@@ -37,10 +55,20 @@ export class JobdivaQuickApplyScene implements BotSceneHandler {
 
     let answers = { ...loadPageAnswers() };
     const questionFields = extractQuickApplyQuestionFields();
-    const unanswered = questionFields.filter((f) => answers[f.id] == null);
+    const unanswered = questionFields.filter((field) => questionNeedsAnswer(field, answers));
     if (unanswered.length > 0) {
       if (!config.qaPath) throw new Error("Q&A path missing — quick apply has questions to answer");
-      answers = await requestAnswers(config.applicationId, unanswered);
+      const feedback: Record<string, string> = {};
+      for (const field of unanswered) {
+        if (field.type !== "date") continue;
+        const existing = findAnswerForField(field, answers);
+        if (existing == null) continue;
+        const text = storedAnswerText(existing).trim();
+        if (!text) continue;
+        feedback[field.id] =
+          `"${text}" is not a valid date for this field. Use yyyy-mm-dd (e.g. 2026-09-29), never phrases like two weeks or immediately.`;
+      }
+      answers = await requestAnswers(config.applicationId, unanswered, feedback);
       assertQuestionAnswers(unanswered, answers);
     }
     fillQuickApplyQuestions(answers);
