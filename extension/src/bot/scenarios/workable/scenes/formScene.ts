@@ -1,8 +1,9 @@
-import { assertQuestionAnswers } from "../../../answers";
+import { assertQuestionAnswers, findAnswerForField } from "../../../answers";
 import { WithheldError } from "../../../errors";
 import { requestAnswers, requestRealMouseClick } from "../../../contentRequests";
 import { loadPageAnswers, loadPageConfig, loadPageResume } from "../../../pageSession";
 import { sleep } from "../../../util";
+import type { BotFormField } from "../../../types";
 import type { BotSceneHandler } from "../../base";
 import {
   attachResumeFile,
@@ -24,6 +25,30 @@ import {
 import { extractForm, fillForm, validateForm } from "../form";
 
 const VALIDATE_DELAY_MS = 2500;
+
+function storedAnswerText(value: string | string[]): string {
+  return Array.isArray(value) ? value[0] ?? "" : String(value);
+}
+
+function questionNeedsAnswer(
+  field: BotFormField,
+  answers: Record<string, string | string[]>
+): boolean {
+  if (field.source !== "question") return false;
+  const existing = findAnswerForField(field, answers);
+  if (existing == null) return true;
+  const text = storedAnswerText(existing);
+  if (!text.trim()) return true;
+  // Re-ask date fields when a prior non-date answer (e.g. N/A) blocked fill.
+  if (field.type === "date") {
+    return !/^\d{1,4}[./-]\d{1,2}[./-]\d{1,4}$/.test(text.trim());
+  }
+  // Re-ask numeric/salary fields when a prior N/A (or other non-number) blocked fill.
+  if (field.type === "number") {
+    return !/\d/.test(text.replace(/[^0-9.]/g, ""));
+  }
+  return false;
+}
 
 /** Workable application form — upload resume first (when present), then fill and submit. */
 export class WorkableFormScene implements BotSceneHandler {
@@ -69,20 +94,25 @@ export class WorkableFormScene implements BotSceneHandler {
     }
     console.log("[bot] invalid fields to fill", fields);
 
-    const questionFields = fields.filter((field) => {
-      if (field.source !== "question") return false;
-      const existing = answers[field.id] ?? answers[field.label];
-      if (existing == null) return true;
-      // Re-ask date fields when a prior non-date answer (e.g. N/A) blocked fill.
-      if (field.type === "date") {
-        const text = Array.isArray(existing) ? existing[0] ?? "" : String(existing);
-        return !/^\d{1,4}[./-]\d{1,2}[./-]\d{1,4}$/.test(text.trim());
-      }
-      return false;
-    });
+    const questionFields = fields.filter((field) => questionNeedsAnswer(field, answers));
     if (questionFields.length > 0) {
       if (!config.qaPath) throw new Error("Q&A path missing — form has questions to answer");
-      answers = await requestAnswers(config.applicationId, questionFields);
+      const feedback: Record<string, string> = {};
+      for (const field of questionFields) {
+        if (field.type !== "number" && field.type !== "date") continue;
+        const existing = findAnswerForField(field, answers);
+        if (existing == null) continue;
+        const text = storedAnswerText(existing).trim();
+        if (!text) continue;
+        if (field.type === "number") {
+          feedback[field.id] =
+            `"${text}" is not a valid number for this field. Answer with digits only (e.g. 150000), never N/A.`;
+        } else {
+          feedback[field.id] =
+            `"${text}" is not a valid date for this field. Use the required calendar format, never N/A.`;
+        }
+      }
+      answers = await requestAnswers(config.applicationId, questionFields, feedback);
       assertQuestionAnswers(questionFields, answers);
     }
 

@@ -1,3 +1,4 @@
+import { findAnswerForField } from "../../answers";
 import {
   type BotFillResult,
   type BotFormField,
@@ -19,6 +20,7 @@ import {
   fieldIsFilledByName,
   fillCheckboxGroup,
   fillDateInput,
+  fillNumericInput,
   fillRadio,
   fillSelect,
   fillTextInput,
@@ -27,6 +29,7 @@ import {
   gdprFieldLabel,
   gdprFieldContainer,
   getForm,
+  isNumericQuestion,
   maxLengthForContainer,
   maxLengthForInputByName,
   requiredProfileFieldNames,
@@ -54,12 +57,22 @@ function customQuestionFieldType(question: CustomQuestion): BotFormField["type"]
     case "date":
       return "date";
     default:
-      return "text";
+      return isNumericQuestion(question.element, question.label) ? "number" : "text";
   }
 }
 
 function dateFormatDescription(placeholder: string): string {
   return `Answer must be a calendar date in exactly this format: ${placeholder} (e.g. 12/31/2099). If documentation does not expire / is not applicable, use a far-future date. Never use N/A, Immediately, ASAP, or other non-date text.`;
+}
+
+function numberFormatDescription(label: string): string {
+  if (
+    /\b(salary|compensation|wage|hourly rate|pay rate|annual pay|current pay)\b/i.test(label) ||
+    /annual salary|desired salary|expected salary|current salary/i.test(label)
+  ) {
+    return "Answer with a single annual salary as digits only, e.g. 150000. Do not include currency, commas, ranges, or N/A.";
+  }
+  return "Answer with digits only, e.g. 5 or 120000. Never use N/A, currency symbols, or placeholders.";
 }
 
 function findCustomQuestionById(id: string): CustomQuestion | null {
@@ -148,7 +161,9 @@ export async function extractForm(options: {
       description:
         question.control === "date"
           ? dateFormatDescription(datePlaceholderForContainer(question.element))
-          : undefined,
+          : type === "number"
+            ? numberFormatDescription(question.label)
+            : undefined,
     });
   }
 
@@ -213,8 +228,7 @@ export async function fillForm(
       }
 
       const answer =
-        answers[field.id] ??
-        answers[field.label] ??
+        findAnswerForField(field, answers) ??
         questionProfileValues[field.label] ??
         questionProfileValues[field.id] ??
         "";
@@ -247,7 +261,11 @@ export async function fillForm(
           ok = Boolean(value) && (await fillDateInput(question.element, String(value)));
           break;
         default:
-          ok = Boolean(value) && fillTextInput(question.element, String(value));
+          if (field.type === "number") {
+            ok = Boolean(value) && (await fillNumericInput(question.element, String(value)));
+          } else {
+            ok = Boolean(value) && fillTextInput(question.element, String(value));
+          }
       }
 
       if (ok) filled.push(field.id);

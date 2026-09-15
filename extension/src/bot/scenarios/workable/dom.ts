@@ -10,6 +10,13 @@ import {
 
 const FIELD_CONTAINER_SELECTOR = '[class*="styles__field--"]';
 const REQUIRED_MARKER_SELECTOR = '[class*="33eUF"]';
+/** Workable free-text / numeric inputs. */
+const TEXT_INPUT_SELECTOR =
+  'input[type="text"]:not([role="combobox"]), input[type="email"], input[type="tel"], input[type="number"], input[type="url"]';
+const SALARY_LABEL_RE =
+  /\b(salary|compensation|wage|hourly rate|pay rate|annual pay|current pay)\b/i;
+const SALARY_PHRASE_RE =
+  /how much|annual salary|desired salary|expected salary|current salary/i;
 
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -703,14 +710,36 @@ function detectControl(container: Element): CustomQuestionControl | null {
   if (container.querySelector('input[type="checkbox"]')) return "checkbox";
   if (container.querySelector("select")) return "select";
   if (container.querySelector("textarea")) return "textarea";
-  if (
-    container.querySelector(
-      'input[type="text"]:not([role="combobox"]), input[type="email"], input[type="tel"], input[type="number"], input[type="url"]'
-    )
-  ) {
+  if (container.querySelector(TEXT_INPUT_SELECTOR)) {
     return "text";
   }
   return null;
+}
+
+function textInputInContainer(container: Element): HTMLInputElement | null {
+  return container.querySelector<HTMLInputElement>(TEXT_INPUT_SELECTOR);
+}
+
+/** Workable numeric/currency questions (Current/Expected Salary, years of experience, …). */
+export function isNumericQuestion(container: Element, label: string): boolean {
+  if (SALARY_LABEL_RE.test(label) || SALARY_PHRASE_RE.test(label)) return true;
+
+  const input = textInputInContainer(container);
+  if (!input) return false;
+  if (input.type === "number") return true;
+  const mode = (input.getAttribute("inputmode") ?? "").toLowerCase();
+  if (mode === "numeric" || mode === "decimal") return true;
+  // Numeric question type leaks `texts={formatConfig}` onto the <input>.
+  return input.hasAttribute("texts");
+}
+
+/** Strip currency/words so Workable numeric inputs accept the value. */
+export function numericFillValue(value: string): string {
+  const cleaned = value.replace(/[^0-9.]/g, "");
+  if (!/\d/.test(cleaned)) return "";
+  const [whole = "", ...rest] = cleaned.split(".");
+  if (rest.length === 0) return whole;
+  return `${whole || "0"}.${rest.join("")}`;
 }
 
 function isRequiredQuestionContainer(container: Element): boolean {
@@ -1061,9 +1090,7 @@ export function textareaHasValue(container: Element): boolean {
 }
 
 export function textInputHasValue(container: Element): boolean {
-  const el = container.querySelector<HTMLInputElement>(
-    'input[type="text"]:not([role="combobox"]), input[type="email"], input[type="tel"], input[type="number"], input[type="url"]'
-  );
+  const el = textInputInContainer(container);
   return (el?.value ?? "").trim().length > 0;
 }
 
@@ -1322,13 +1349,34 @@ export function fillTextInput(container: Element, value: string): boolean {
   if (!value.trim()) return false;
   if (textInputHasValue(container)) return true;
 
-  const el = container.querySelector<HTMLInputElement>(
-    'input[type="text"]:not([role="combobox"]), input[type="email"], input[type="tel"], input[type="number"], input[type="url"]'
-  );
+  const el = textInputInContainer(container);
   if (!el) return false;
 
   setNativeValue(el, clampToMaxLength(value, maxLengthForElement(el)));
   return textInputHasValue(container);
+}
+
+/** Fill Workable numeric/currency inputs; setNativeValue often fails on the formatted control. */
+export async function fillNumericInput(container: Element, value: string): Promise<boolean> {
+  const amount = numericFillValue(value);
+  if (!amount) return false;
+
+  const el = textInputInContainer(container);
+  if (!el) return false;
+  // Overwrite leftover N/A / non-numeric text; skip only when a number is already present.
+  if (numericFillValue(el.value)) return true;
+
+  await typingText(el, amount);
+  if (numericFillValue(el.value)) return true;
+
+  // Some Workable currency widgets store thousands separators in the value.
+  const withCommas = amount.includes(".")
+    ? amount
+    : amount.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  if (withCommas !== amount) {
+    await typingText(el, withCommas);
+  }
+  return numericFillValue(el.value).length > 0;
 }
 
 async function dismissDatepickerPopup(container: Element): Promise<void> {
