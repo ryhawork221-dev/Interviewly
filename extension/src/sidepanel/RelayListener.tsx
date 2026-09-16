@@ -37,6 +37,8 @@ import {
 
 const PATH_KEY = "relayListeningPath";
 const PROMPT_KEY = "relayListeningPromptId";
+/** Rotate to a fresh ChatGPT chat after this many job prompts in the current conversation. */
+const NEW_CHAT_EVERY_PROMPTS = 50;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -173,14 +175,21 @@ export default function RelayListener() {
   const [frames, setFrames] = useState<ChatGptFrameRecord[]>([]);
   const [status, setStatus] = useState("Off — select a prompt, enter a path, and click Listen");
   const [adding, setAdding] = useState(false);
+  const [promptCounts, setPromptCounts] = useState<Record<string, number>>({});
 
   const framesRef = useRef<ChatGptFrameRecord[]>([]);
   const mastersRef = useRef<Map<string, string>>(new Map());
   const unsubsRef = useRef<Map<string, () => void>>(new Map());
   const queuesRef = useRef<Map<string, Promise<void>>>(new Map());
   const resubscribeTimersRef = useRef<Map<string, number>>(new Map());
+  const promptCountsRef = useRef<Map<string, number>>(new Map());
   const restoringRef = useRef(false);
   const restoreDoneRef = useRef(false);
+
+  const setPromptCount = useCallback((frameId: string, count: number) => {
+    promptCountsRef.current.set(frameId, count);
+    setPromptCounts((prev) => (prev[frameId] === count ? prev : { ...prev, [frameId]: count }));
+  }, []);
 
   const refreshFrames = useCallback(async () => {
     const list = await getListeningFrames();
@@ -247,10 +256,20 @@ export default function RelayListener() {
       const result = await reconnectFrame(frame, master);
       await upsertLocalFrame({ ...frame, status: "ready", error: undefined });
       if (result === "seeded") {
+        setPromptCount(frame.id, 0);
         setStatus(`Re-seeded master on "${frame.path}" — listening…`);
       }
     },
-    [loadMasterForFrame]
+    [loadMasterForFrame, setPromptCount]
+  );
+
+  const startNewChat = useCallback(
+    async (frame: ChatGptFrameRecord) => {
+      const master = await loadMasterForFrame(frame);
+      await refreshChatWithMaster(frame.id, master);
+      setPromptCount(frame.id, 0);
+    },
+    [loadMasterForFrame, setPromptCount]
   );
 
   const runPromptOnFrame = useCallback(
@@ -259,16 +278,24 @@ export default function RelayListener() {
         const connectedStarted = Date.now();
         await ensureFrameConnected(frame);
         console.log("[relay] connected", { frameId: frame.id, ms: Date.now() - connectedStarted });
+
+        const used = promptCountsRef.current.get(frame.id) ?? 0;
+        if (used >= NEW_CHAT_EVERY_PROMPTS) {
+          setStatus(`Reached ${NEW_CHAT_EVERY_PROMPTS} prompts on ${frame.path} — starting a new chat…`);
+          await startNewChat(frame);
+        }
+
         let result = await submitOnFrame(frame.id, prompt);
         if (!result.ok) throw new Error(result.error ?? "ChatGPT submit failed");
+        setPromptCount(frame.id, (promptCountsRef.current.get(frame.id) ?? 0) + 1);
         let extracted = extractChatGptAnswer(result);
 
         if (!extracted.valid) {
-          setStatus(`Invalid output on ${frame.path} — retrying in a fresh chat…`);
-          const master = await loadMasterForFrame(frame);
-          await refreshChatWithMaster(frame.id, master);
+          setStatus(`Output was not JSON on ${frame.path} — starting a new chat…`);
+          await startNewChat(frame);
           result = await submitOnFrame(frame.id, prompt);
           if (!result.ok) throw new Error(result.error ?? "ChatGPT submit failed");
+          setPromptCount(frame.id, (promptCountsRef.current.get(frame.id) ?? 0) + 1);
           extracted = extractChatGptAnswer(result);
         }
         return extracted;
@@ -286,14 +313,15 @@ export default function RelayListener() {
         );
         mastersRef.current.delete(frame.id);
         if (sendBtn) {
-          await refreshChatWithMaster(frame.id, await loadMasterForFrame(frame));
+          await startNewChat(frame);
         } else {
           await seedFrame(frame.id, frame.path, await loadMasterForFrame(frame));
+          setPromptCount(frame.id, 0);
         }
         return tryOnce();
       }
     },
-    [ensureFrameConnected, loadMasterForFrame]
+    [ensureFrameConnected, loadMasterForFrame, setPromptCount, startNewChat]
   );
 
   const enqueueForFrame = useCallback((frameId: string, task: () => Promise<void>) => {
@@ -356,6 +384,12 @@ export default function RelayListener() {
       unsubsRef.current.delete(frameId);
       mastersRef.current.delete(frameId);
       queuesRef.current.delete(frameId);
+      promptCountsRef.current.delete(frameId);
+      setPromptCounts((prev) => {
+        if (!(frameId in prev)) return prev;
+        const { [frameId]: _removed, ...rest } = prev;
+        return rest;
+      });
 
       await chatgptPageRemoveFrame(frameId).catch(() => {});
       await removeLocalFrame(frameId);
@@ -617,6 +651,8 @@ export default function RelayListener() {
                     </div>
                     <div className="truncate text-[10px] text-muted-foreground">
                       {frame.promptName || frame.promptId}
+                      {" · "}
+                      {promptCounts[frame.id] ?? 0}/{NEW_CHAT_EVERY_PROMPTS} this chat
                     </div>
                     {frame.error ? <div className="text-[10px] text-destructive">{frame.error}</div> : null}
                   </div>

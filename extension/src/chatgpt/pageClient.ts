@@ -200,7 +200,7 @@ export async function waitForChatGptPagePort(timeoutMs = 20000): Promise<void> {
     : new Error("ChatGPT page did not connect after reopen.");
 }
 
-/** Prefer a valid JSON code block, otherwise plain assistant text. */
+/** Require a populated JSON object (code block or sliced from assistant text). */
 export function extractChatGptAnswer(result: {
   code?: string;
   text?: string;
@@ -240,6 +240,5 @@ export function extractChatGptAnswer(result: {
     const json = populatedJson(candidate);
     if (json) return { valid: true, answer: json };
   }
-  if (text && !isStub(text) && !text.includes("{")) return { valid: true, answer: text };
   return { valid: false, answer: "" };
 }
