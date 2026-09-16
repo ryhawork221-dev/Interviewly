@@ -122,7 +122,7 @@ export function hasApplySuccess(): boolean {
   );
 }
 
-/** Closed posting — /?not_found=true or "This job is no longer available." dialog. */
+/** Closed posting — /?not_found=true, jobs-board unavailable card, or closed dialog. */
 export function isClosedUrl(url = location.href): boolean {
   try {
     const parsed = new URL(url);
@@ -133,21 +133,22 @@ export function isClosedUrl(url = location.href): boolean {
   }
 }
 
-function hasClosedJobDialog(): boolean {
-  const closedText = /this job is no longer available/i;
+const CLOSED_JOB_TEXT =
+  /this job is (no longer available|not available anymore)/i;
 
+function hasClosedJobDialog(): boolean {
   for (const el of document.querySelectorAll(
     '[data-role="dialog-container"], dialog[open], [id$="_alert_body"]'
   )) {
     const text = (el.textContent ?? "").replace(/\s+/g, " ").trim();
-    if (closedText.test(text)) return true;
+    if (CLOSED_JOB_TEXT.test(text)) return true;
   }
 
   for (const dialog of document.querySelectorAll("dialog[open]")) {
     const describedBy = dialog.getAttribute("aria-describedby");
     if (describedBy) {
       const body = document.getElementById(describedBy);
-      if (closedText.test(body?.textContent ?? "")) return true;
+      if (CLOSED_JOB_TEXT.test(body?.textContent ?? "")) return true;
     }
   }
 
@@ -156,14 +157,15 @@ function hasClosedJobDialog(): boolean {
 
 export function isClosedPage(): boolean {
   if (isClosedUrl()) return true;
+  if (document.querySelector('[data-ui="job-unavailable"]')) return true;
   if (hasClosedJobDialog()) return true;
 
   const text = bodyText();
   return (
-    /this job is no longer available/i.test(text) ||
+    CLOSED_JOB_TEXT.test(text) ||
     /no longer accepting applications/i.test(text) ||
-    /this (job|position|posting) (is )?(closed|no longer available)/i.test(text) ||
-    /job (not found|no longer available)/i.test(text) ||
+    /this (job|position|posting) (is )?(closed|no longer available|not available anymore)/i.test(text) ||
+    /job (not found|no longer available|not available anymore)/i.test(text) ||
     /page not found/i.test(text)
   );
 }
