@@ -40,12 +40,10 @@ function gmailSearchQuote(value: string): string {
 }
 
 function buildWorkdayVerificationQuery(profileEmail: string, afterSeconds?: number): string {
-  // Workday@company.com and @workday.com match from:workday. Tenant senders such as
-  // hummingbird@myworkday.com do not — Gmail tokenizes "myworkday" as one word — so
-  // also search from:myworkday.com. Subjects vary by tenant; match classic verify
-  // wording or the confirm-email / complete-setup body used by some career sites.
+  // Tenant From addresses are unpredictable (myworkday.com, people@people.outsystems.com,
+  // Workday@company.com, …), so do not filter on from. Match verify/confirm wording, then
+  // require a myworkdayjobs.com /activate/ link in the message body.
   const parts = [
-    "(from:workday OR from:myworkday.com)",
     `to:${gmailSearchQuote(profileEmail)}`,
     'subject:"Verify your candidate account"',
   ];

@@ -40,9 +40,8 @@ function gmailSearchQuote(value: string): string {
 }
 
 function buildWorkdayPasswordResetQuery(profileEmail: string, afterSeconds?: number): string {
-  // from:workday matches Workday@company.com and @workday.com, not tenant@myworkday.com.
+  // Tenant From addresses are unpredictable — do not filter on from.
   const parts = [
-    "(from:workday OR from:myworkday.com)",
     `to:${gmailSearchQuote(profileEmail)}`,
     'subject:"Reset your password for your candidate account"',
   ];
