@@ -300,13 +300,6 @@ function reasonToLogStatus(reason?: string): BotApplyLogStatus {
   return "failure";
 }
 
-function formatLogLabel(entry: Pick<BotApplyLogEntry, "company" | "jobTitle" | "profileName">): string {
-  const company = entry.company.trim() || "Unknown company";
-  const title = entry.jobTitle.trim() || "Unknown title";
-  const profile = entry.profileName.trim() || "Unknown profile";
-  return `${company} - ${title} - ${profile}`;
-}
-
 function elapsedSeconds(entry: BotApplyLogEntry, now: number): number {
   const end = entry.finishedAt ?? now;
   return Math.max(0, Math.round((end - entry.startedAt) / 1000));
@@ -319,7 +312,9 @@ function formatScenarioHeadline(entry: BotApplyLogEntry, now: number): string {
 
 function BotApplyLogRow({ entry, now }: { entry: BotApplyLogEntry; now: number }) {
   const headline = formatScenarioHeadline(entry, now);
-  const label = formatLogLabel(entry);
+  const company = entry.company.trim() || "Unknown company";
+  const title = entry.jobTitle.trim() || "Unknown title";
+  const profile = entry.profileName.trim() || "Unknown profile";
   let icon = <Loader2Icon className="animate-spin" />;
   let colorClass = "text-muted-foreground";
 
@@ -350,9 +345,16 @@ function BotApplyLogRow({ entry, now }: { entry: BotApplyLogEntry; now: number }
       <MarkerIcon className={cn("mt-0.5 size-3.5 [&_svg:not([class*='size-'])]:size-3.5", colorClass)}>
         {icon}
       </MarkerIcon>
-      <MarkerContent className={colorClass}>
-        <span className="block font-semibold">{headline}</span>
-        <span className="block">{label}</span>
+      <MarkerContent className={cn("min-w-0 flex-1", colorClass)}>
+        <span className="flex items-baseline gap-2">
+          <span className="min-w-0 flex-1 truncate font-semibold">{headline}</span>
+          <span className="max-w-[50%] shrink-0 truncate italic text-right" title={profile}>
+            {profile}
+          </span>
+        </span>
+        <span className="block truncate" title={`${company} · ${title}`}>
+          {company} · <span className="italic">{title}</span>
+        </span>
       </MarkerContent>
     </Marker>
   );

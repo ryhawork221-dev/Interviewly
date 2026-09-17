@@ -1,7 +1,7 @@
 import type { BotSceneHandler } from "../../base";
 import { clickApplyNowButton, hasAlreadyApplied, hasApplyNowButton } from "../dom";
 
-/** Job posting (OpportunityDetail) — validate Apply now, then click it. */
+/** Job posting (OpportunityDetail) — validate Apply now / Quick apply, then click it. */
 export class UltiproDescriptionScene implements BotSceneHandler {
   async make(): Promise<void> {}
 
@@ -11,7 +11,7 @@ export class UltiproDescriptionScene implements BotSceneHandler {
 
   async next(): Promise<void> {
     if (!clickApplyNowButton()) {
-      throw new Error("UltiPro Apply now button not found");
+      throw new Error("UltiPro Apply now / Quick apply button not found");
     }
   }
 }

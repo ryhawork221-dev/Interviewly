@@ -9,6 +9,7 @@ import {
   clickSubmitApplication,
   contactInformationComplete,
   countryQuestionsComplete,
+  expandUkgAccordions,
   fillApplicationMetaFields,
   fillContactInformation,
   fillCountryQuestions,
@@ -47,7 +48,7 @@ async function waitForSubmitLoadingOrReload(): Promise<void> {
   }
 }
 
-/** OpportunityApply — resume, contact, questions (no templates), EEO, Submit. */
+/** OpportunityApply / Quick apply — resume, contact, questions, EEO, Submit. */
 export class UltiproApplyFormScene implements BotSceneHandler {
   validateDelayMs = VALIDATE_DELAY_MS;
   maxRetries = 40;
@@ -62,7 +63,7 @@ export class UltiproApplyFormScene implements BotSceneHandler {
     if (!config) throw new Error("Bot config missing");
 
     if (!getOpportunityApplyRoot()) {
-      throw new Error("Ultipro OpportunityApply form not found");
+      throw new Error("Ultipro apply form not found");
     }
 
     if (!resumeIsSatisfied()) {
@@ -79,6 +80,7 @@ export class UltiproApplyFormScene implements BotSceneHandler {
     }
 
     finalizeUploadedResume();
+    await expandUkgAccordions();
 
     await fillContactInformation(config.profileDetail);
     await fillApplicationMetaFields();

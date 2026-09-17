@@ -10,6 +10,7 @@ import {
   getOpportunityApplyRoot,
   questionHasValue,
   resumeIsSatisfied,
+  expandUkgAccordions,
 } from "./dom";
 
 const RESUME_FIELD_ID = "ultipro-resume";
@@ -41,6 +42,8 @@ export async function extractForm(options: {
   const onlyInvalid = options.onlyInvalid === true;
   const loadSelectOptions = options.loadSelectOptions !== false;
   if (!getOpportunityApplyRoot()) return [];
+
+  await expandUkgAccordions();
 
   const fields: BotFormField[] = [];
 

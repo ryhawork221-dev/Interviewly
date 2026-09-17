@@ -1,5 +1,6 @@
 // UltiPro / UKG recruiting ATS (recruiting.ultipro.com / recruiting2.ultipro.com) DOM helpers.
 
+import { requestRealMouseClick } from "../../contentRequests";
 import type { BotProfileDetail } from "../../types";
 
 type InputWithTracker = (HTMLInputElement | HTMLTextAreaElement) & {
@@ -33,6 +34,26 @@ function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value: strin
 
 function byAutomation<T extends Element = HTMLElement>(name: string): T | null {
   return document.querySelector<T>(`[data-automation="${name}"]`);
+}
+
+/** Pierce open shadow roots starting from `root`. */
+function deepQuerySelector<T extends Element = Element>(
+  root: ParentNode,
+  selector: string
+): T | null {
+  const direct = root.querySelector<T>(selector);
+  if (direct) return direct;
+  if (root instanceof Element && root.shadowRoot) {
+    const inOwn = deepQuerySelector<T>(root.shadowRoot, selector);
+    if (inOwn) return inOwn;
+  }
+  for (const el of root.querySelectorAll("*")) {
+    if (el.shadowRoot) {
+      const found = deepQuerySelector<T>(el.shadowRoot, selector);
+      if (found) return found;
+    }
+  }
+  return null;
 }
 
 function fillInput(
@@ -98,9 +119,14 @@ export function isOpportunityDetailUrl(url: string = location.href): boolean {
   }
 }
 
-/** Apply now CTA on the opportunity detail page. */
+/**
+ * Apply CTA on the opportunity detail page.
+ * Tenants show either Apply now (`apply-now-button`) or Quick apply (`quick-apply-button`).
+ */
 export function findApplyNowButton(): HTMLElement | null {
-  return document.querySelector<HTMLElement>('[data-automation="apply-now-button"]');
+  return (
+    byAutomation("apply-now-button") ?? byAutomation("quick-apply-button")
+  );
 }
 
 export function hasApplyNowButton(): boolean {
@@ -125,9 +151,10 @@ export function hasAlreadyApplied(): boolean {
   );
 }
 
-/** Job posting page — OpportunityDetail URL and/or Apply now button. */
+/** Job posting page — OpportunityDetail URL and/or Apply / Quick apply button. */
 export function isJobDescriptionPage(url: string = location.href): boolean {
   if (isClosedPage()) return false;
+  if (isApplyFormPage(url)) return false;
   if (hasApplyNowButton()) return true;
   if (!isOpportunityDetailUrl(url)) return false;
   return (
@@ -154,8 +181,8 @@ export function isClosedPage(): boolean {
 }
 
 /**
- * Click Apply now on the host `ukg-button` so Knockout's data-bind handler runs
- * (`window.location = opportunityApplyRedirectUrl`).
+ * Click Apply now / Quick apply on the host `ukg-button` so Knockout's data-bind
+ * handler runs (`opportunityApplyRedirectUrl` or `QuickApplyLink()`).
  */
 export function clickApplyNowButton(): boolean {
   const host = findApplyNowButton();
@@ -916,6 +943,11 @@ export function isSuccessPage(url: string = location.href): boolean {
   if (hasAlreadyApplied()) return true;
   if (isApplicationSubmittedUrl(url)) return true;
   if (document.getElementById("ApplicationSubmitted") != null) return true;
+  const quickBanner =
+    byAutomation("quick-apply-success-banner") ?? document.getElementById("Successbanner");
+  if (quickBanner && isVisible(quickBanner) && (quickBanner.textContent ?? "").trim().length > 0) {
+    return true;
+  }
   const header = byAutomation("header");
   const subheader = byAutomation("subheader");
   const headerText = `${header?.textContent ?? ""} ${subheader?.textContent ?? ""}`;
@@ -927,16 +959,53 @@ export function isSuccessPage(url: string = location.href): boolean {
 }
 
 export function getOpportunityApplyRoot(): HTMLElement | null {
-  return document.querySelector<HTMLElement>("#OpportunityApply");
+  return (
+    document.querySelector<HTMLElement>("#OpportunityApply") ??
+    getQuickApplyRoot()
+  );
+}
+
+/** Quick apply tab form (`/JobBoard/.../QuickApply`). */
+export function getQuickApplyRoot(): HTMLElement | null {
+  return (
+    document.querySelector<HTMLElement>("#opportunityapplicationform") ??
+    document.querySelector<HTMLElement>("#quickApplyForm") ??
+    byAutomation("quick-apply-card-tab")
+  );
+}
+
+export function isQuickApplyForm(): boolean {
+  return (
+    getQuickApplyRoot() != null ||
+    byAutomation("quickapply-submit-button") != null ||
+    byAutomation("quickApply-tab") != null
+  );
+}
+
+export function isQuickApplyUrl(url: string = location.href): boolean {
+  try {
+    const parsed = new URL(url);
+    if (!isUltiproHost(parsed.hostname)) return false;
+    return /\/JobBoard\/[^/]+\/QuickApply\/?$/i.test(parsed.pathname);
+  } catch {
+    return /recruiting2?\.ultipro\.com\/[^/]+\/JobBoard\/[^/]+\/QuickApply/i.test(url);
+  }
 }
 
 export function findSubmitApplicationButton(): HTMLElement | null {
-  return document.querySelector<HTMLElement>('[data-automation="btn-submit"]');
+  return (
+    document.querySelector<HTMLElement>('[data-automation="btn-submit"]') ??
+    byAutomation("quickapply-submit-button")
+  );
 }
 
 /** Full opportunity apply form (contact + documents + questions + Submit). */
 export function isApplyFormPage(url: string = location.href): boolean {
-  if (getOpportunityApplyRoot() != null && findSubmitApplicationButton() != null) return true;
+  if (isQuickApplyForm()) return true;
+  if (document.querySelector("#OpportunityApply") != null && findSubmitApplicationButton() != null) {
+    return true;
+  }
+  if (isQuickApplyUrl(url)) return true;
   if (!isOpportunityApplyUrl(url)) return false;
   return getOpportunityApplyRoot() != null || byAutomation("contact-information-panel") != null;
 }
@@ -957,7 +1026,56 @@ function documentsFileInput(): HTMLInputElement | null {
   );
 }
 
+function quickApplyUploadHost(): HTMLElement | null {
+  const root = getQuickApplyRoot() ?? document;
+  return (
+    root.querySelector<HTMLElement>("ukg-upload, [data-tag-name='upload']") ??
+    document.querySelector<HTMLElement>(".resumeUpload ukg-upload, ukg-upload")
+  );
+}
+
+function quickApplyFileInput(): HTMLInputElement | null {
+  const upload = quickApplyUploadHost();
+  if (!upload) return null;
+  return deepQuerySelector<HTMLInputElement>(upload, 'input[type="file"]');
+}
+
+function fileFromBase64(dataBase64: string, filename: string): File {
+  const bytes = Uint8Array.from(atob(dataBase64), (c) => c.charCodeAt(0));
+  const lower = (filename || "resume.pdf").toLowerCase();
+  const type = lower.endsWith(".doc")
+    ? "application/msword"
+    : lower.endsWith(".docx")
+      ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      : "application/pdf";
+  return new File([bytes], filename || "resume.pdf", { type });
+}
+
+let quickApplyResumeAttached = false;
+let quickApplyResumeSawProgress = false;
+let quickApplyResumeAttachedAt = 0;
+
+function ukgUploadHasFile(upload: HTMLElement): boolean {
+  const input = deepQuerySelector<HTMLInputElement>(upload, 'input[type="file"]');
+  if ((input?.files?.length ?? 0) > 0) return true;
+  if (
+    deepQuerySelector(
+      upload,
+      ".ukg-file-list, ukg-chip, [class*='file-item'], [class*='file-list'], [part='file-list']"
+    )
+  ) {
+    return true;
+  }
+  const text = `${upload.shadowRoot?.textContent ?? ""} ${upload.textContent ?? ""}`;
+  return /\.(pdf|docx?)\b/i.test(text);
+}
+
 export function resumeUploading(): boolean {
+  const upload = quickApplyUploadHost();
+  if (upload?.hasAttribute("ukg-in-progress")) {
+    quickApplyResumeSawProgress = true;
+    return true;
+  }
   const root = documentsRoot();
   if (!root) return false;
   return (
@@ -967,6 +1085,24 @@ export function resumeUploading(): boolean {
 }
 
 export function resumeUploadComplete(): boolean {
+  const upload = quickApplyUploadHost();
+  if (upload) {
+    if (upload.hasAttribute("ukg-in-progress")) {
+      quickApplyResumeSawProgress = true;
+      return false;
+    }
+    if (upload.getAttribute("error") === "true") return false;
+    if (quickApplyResumeAttached && !quickApplyResumeSawProgress) {
+      // File assigned; wait for UKG parse to start, then finish.
+      if (Date.now() - quickApplyResumeAttachedAt < 5000) return false;
+    }
+    if (ukgUploadHasFile(upload)) return true;
+    return (
+      quickApplyResumeAttached &&
+      quickApplyResumeSawProgress &&
+      upload.getAttribute("error") !== "true"
+    );
+  }
   const root = documentsRoot();
   if (!root) return false;
   if (resumeUploading()) return false;
@@ -979,27 +1115,28 @@ export function resumeIsSatisfied(): boolean {
   return resumeUploadComplete();
 }
 
-/** Attach resume into Documents `upload-file-input` via DataTransfer. */
+/** Attach resume into Documents `upload-file-input` or Quick apply `ukg-upload`. */
 export function attachResumeFile(dataBase64: string, filename: string): boolean {
   if (resumeUploadComplete() || resumeUploading()) return true;
 
-  const input = documentsFileInput();
+  const quickInput = quickApplyFileInput();
+  const input = quickInput ?? documentsFileInput();
   if (!(input instanceof HTMLInputElement)) return false;
 
   try {
-    const bytes = Uint8Array.from(atob(dataBase64), (c) => c.charCodeAt(0));
-    const lower = (filename || "resume.pdf").toLowerCase();
-    const type = lower.endsWith(".doc")
-      ? "application/msword"
-      : lower.endsWith(".docx")
-        ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        : "application/pdf";
-    const file = new File([bytes], filename || "resume.pdf", { type });
+    const file = fileFromBase64(dataBase64, filename);
     const dt = new DataTransfer();
     dt.items.add(file);
     input.files = dt.files;
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+    const upload = quickApplyUploadHost();
+      if (upload) {
+      upload.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+      upload.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+      quickApplyResumeAttached = true;
+      quickApplyResumeAttachedAt = Date.now();
+    }
     return true;
   } catch {
     return false;
@@ -1315,8 +1452,428 @@ function contactEditorFieldsComplete(): boolean {
   return !checks.some((el) => requiredVisibleEmpty(el));
 }
 
+function fillQuickApplyContact(profile: BotProfileDetail): void {
+  const firstName = profile.firstName?.trim() ?? "";
+  const lastName = profile.lastName?.trim() ?? "";
+  const phone = registrationDetailsPhone(profile.phone?.trim() ?? "");
+  const email = profile.email?.trim() ?? "";
+
+  const first = byAutomation("quickapply-firstName-input");
+  const last = byAutomation("quickapply-familyName-input");
+  const phoneHost = byAutomation("quickapply-phoneNumber-input");
+  const emailHost = byAutomation("quickapply-email-input");
+
+  if (first && firstName && !ukgInputHasValue(first)) fillUkgInput(first, firstName);
+  if (last && lastName && !ukgInputHasValue(last)) fillUkgInput(last, lastName);
+  if (phoneHost && phone && !ukgInputHasValue(phoneHost)) fillUkgInput(phoneHost, phone);
+  if (emailHost && email && !ukgInputHasValue(emailHost)) fillUkgInput(emailHost, email);
+}
+
+function quickApplyContactComplete(): boolean {
+  const first = byAutomation("quickapply-firstName-input");
+  const last = byAutomation("quickapply-familyName-input");
+  const phone = byAutomation("quickapply-phoneNumber-input");
+  if (!first && !last && !phone) return false;
+  if (first && !ukgInputHasValue(first)) return false;
+  if (last && !ukgInputHasValue(last)) return false;
+  if (phone && !ukgInputHasValue(phone)) return false;
+  return true;
+}
+
+const UKG_POINTER_SEQUENCE = [
+  "pointerover",
+  "pointerenter",
+  "mouseover",
+  "mouseenter",
+  "pointerdown",
+  "mousedown",
+  "pointerup",
+  "mouseup",
+  "click",
+] as const;
+
+function elementCenter(el: Element): { x: number; y: number } | null {
+  const r = el.getBoundingClientRect();
+  if (r.width < 1 || r.height < 1) return null;
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
+function ukgPointerInit(
+  el: Element,
+  type: (typeof UKG_POINTER_SEQUENCE)[number]
+): PointerEventInit & MouseEventInit {
+  const center = elementCenter(el);
+  const x = center?.x ?? 0;
+  const y = center?.y ?? 0;
+  return {
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+    view: window,
+    clientX: x,
+    clientY: y,
+    screenX: window.screenX + x,
+    screenY: window.screenY + y,
+    button: 0,
+    buttons: type.includes("down") ? 1 : 0,
+    detail: type === "click" || type === "mouseup" || type === "pointerup" ? 1 : 0,
+    pointerId: 1,
+    pointerType: "mouse",
+    isPrimary: true,
+    width: 1,
+    height: 1,
+  };
+}
+
+function dispatchUkgPointerClick(el: Element): void {
+  for (const type of UKG_POINTER_SEQUENCE) {
+    const EventClass = type.startsWith("pointer") || type === "click" ? PointerEvent : MouseEvent;
+    el.dispatchEvent(new EventClass(type, ukgPointerInit(el, type)));
+  }
+}
+
+function dispatchUkgKey(el: HTMLElement, key: string): void {
+  const code = key === " " ? "Space" : key;
+  const keyCode = key === "ArrowDown" ? 40 : key === "Enter" ? 13 : key === " " ? 32 : key === "Escape" ? 27 : 0;
+  const opts: KeyboardEventInit = {
+    key,
+    code,
+    keyCode,
+    which: keyCode,
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+  };
+  el.dispatchEvent(new KeyboardEvent("keydown", opts));
+  el.dispatchEvent(new KeyboardEvent("keyup", opts));
+}
+
+function ukgSelectIsOnScreen(select: HTMLElement): boolean {
+  if (select.hidden) return false;
+  const style = window.getComputedStyle(select);
+  if (style.display === "none" || style.visibility === "hidden") return false;
+  return select.getClientRects().length > 0;
+}
+
+async function trustedClickAt(el: HTMLElement): Promise<boolean> {
+  el.scrollIntoView({ block: "center", inline: "nearest" });
+  await sleep(120);
+  const center = elementCenter(el);
+  if (!center) return false;
+  try {
+    await requestRealMouseClick(center.x, center.y);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Expand collapsed `ukg-accordion-panel` hosts (EEO, veteran, disability, questions). */
+export async function expandUkgAccordions(): Promise<void> {
+  let opened = 0;
+  for (const panel of document.querySelectorAll<HTMLElement>("ukg-accordion-panel")) {
+    const btn = deepQuerySelector<HTMLElement>(
+      panel,
+      "button.ukg-accordion-panel-button, button[aria-expanded]"
+    );
+    if (btn?.getAttribute("aria-expanded") === "true") continue;
+    if (!btn && (panel.hasAttribute("active") || panel.getAttribute("aria-expanded") === "true")) {
+      continue;
+    }
+    const target = btn ?? panel;
+    target.scrollIntoView({ block: "center", inline: "nearest" });
+    dispatchUkgPointerClick(target);
+    opened += 1;
+  }
+  if (opened > 0) await sleep(400);
+}
+
+function ukgSelectDisplayedLabel(select: HTMLElement): string {
+  return (
+    select.querySelector(".ukg-select-value .ukg-select-option")?.textContent ??
+    select.querySelector(".ukg-select-option")?.textContent ??
+    select.querySelector(".ukg-select-text")?.textContent ??
+    ""
+  )
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function ukgSelectHasValue(select: HTMLElement | null | undefined): boolean {
+  if (!select) return false;
+  const shown = ukgSelectDisplayedLabel(select);
+  return shown.length > 0 && !/^choose/i.test(shown);
+}
+
+function ukgSelectIsRequired(select: HTMLElement): boolean {
+  if (select.hasAttribute("required") || select.getAttribute("required") === "true") return true;
+  const label = select.closest(".form-group")?.querySelector("label.control-label, label");
+  return Boolean(label?.classList.contains("required"));
+}
+
+function closeUkgSelectPopover(): void {
+  const active = document.activeElement;
+  if (active instanceof HTMLElement) dispatchUkgKey(active, "Escape");
+  dispatchUkgKey(document.body, "Escape");
+}
+
+function ukgSelectItemLabel(item: HTMLElement): string {
+  return (item.querySelector(".inner-label")?.textContent ?? item.textContent ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function presentedUkgSelectItems(): HTMLElement[] {
+  const items: HTMLElement[] = [];
+  for (const pop of document.querySelectorAll("ukg-interactive-popover.ukg-overlay-presented")) {
+    items.push(...pop.querySelectorAll<HTMLElement>("ukg-select-item"));
+    if (pop.shadowRoot) items.push(...pop.shadowRoot.querySelectorAll<HTMLElement>("ukg-select-item"));
+  }
+  return items;
+}
+
+async function waitForUkgSelectItems(timeoutMs: number): Promise<HTMLElement[]> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const items = presentedUkgSelectItems();
+    if (items.length > 0) return items;
+    await sleep(40);
+  }
+  return [];
+}
+
+type UkgSelectChoice = { value: string; label: string };
+
+function ukgSelectChoices(select: HTMLElement): UkgSelectChoice[] {
+  return [...select.querySelectorAll("ukg-select-option")].map((opt) => {
+    const value = (opt.getAttribute("value") ?? "").trim();
+    const label = (opt.getAttribute("label") ?? opt.textContent ?? "").replace(/\s+/g, " ").trim();
+    return { value, label };
+  });
+}
+
+function pickUkgChoice(
+  choices: UkgSelectChoice[],
+  prefer: Array<string | RegExp>
+): UkgSelectChoice | undefined {
+  const usable = choices.filter(({ value, label }) => {
+    const text = label || value;
+    return text.length > 0 && !/^choose/i.test(text);
+  });
+  const matches = (text: string) =>
+    prefer.some((p) =>
+      typeof p === "string"
+        ? normalizeChoice(text).includes(normalizeChoice(p))
+        : p.test(text)
+    );
+  return usable.find(({ value, label }) => matches(label) || matches(value)) ?? usable[usable.length - 1];
+}
+
+function setUkgSelectHostValue(select: HTMLElement, value: string): void {
+  const proto = Object.getPrototypeOf(select) as object;
+  const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+  if (setter) setter.call(select, value);
+  else {
+    try {
+      (select as HTMLElement & { value?: string }).value = value;
+    } catch {
+      /* ignore */
+    }
+  }
+  if (value) select.setAttribute("value", value);
+  select.dispatchEvent(
+    new CustomEvent("ukgChange", {
+      bubbles: true,
+      composed: true,
+      detail: { value },
+    })
+  );
+}
+
+async function ensureUkgSelectOnScreen(select: HTMLElement): Promise<boolean> {
+  const deadline = Date.now() + 2000;
+  while (Date.now() < deadline) {
+    if (ukgSelectIsOnScreen(select)) return true;
+    select.scrollIntoView({ block: "center", inline: "nearest" });
+    await sleep(80);
+  }
+  return ukgSelectIsOnScreen(select);
+}
+
+/**
+ * One gesture per attempt. Extra pointer/click sequences toggle UKG's overlay closed
+ * (present on pointerdown, dismiss on the following click).
+ */
+async function openUkgSelectPopover(select: HTMLElement): Promise<HTMLElement[]> {
+  if (presentedUkgSelectItems().length > 0) closeUkgSelectPopover();
+  await sleep(80);
+
+  if (!(await ensureUkgSelectOnScreen(select))) {
+    console.log(
+      "[bot] Ultipro ukg-select — trigger not on screen",
+      select.getAttribute("name") ?? select.id
+    );
+    return [];
+  }
+
+  if (await trustedClickAt(select)) {
+    const items = await waitForUkgSelectItems(2000);
+    if (items.length > 0) return items;
+  }
+
+  const center = elementCenter(select);
+  if (center) {
+    select.focus();
+    select.dispatchEvent(
+      new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        view: window,
+        detail: 1,
+        button: 0,
+        clientX: center.x,
+        clientY: center.y,
+      })
+    );
+    const items = await waitForUkgSelectItems(800);
+    if (items.length > 0) return items;
+  }
+
+  select.focus();
+  dispatchUkgKey(select, "ArrowDown");
+  return waitForUkgSelectItems(600);
+}
+
+async function fillUkgSelectByPreference(
+  select: HTMLElement | null,
+  prefer: Array<string | RegExp>
+): Promise<boolean> {
+  if (!select) return true;
+  if (ukgSelectHasValue(select)) return true;
+
+  const choice = pickUkgChoice(ukgSelectChoices(select), prefer);
+  const items = await openUkgSelectPopover(select);
+  if (items.length === 0) {
+    if (choice?.value) {
+      setUkgSelectHostValue(select, choice.value);
+      await sleep(150);
+      if (ukgSelectHasValue(select)) return true;
+    }
+    console.log(
+      "[bot] Ultipro ukg-select — popover did not open",
+      select.getAttribute("name") ?? select.id
+    );
+    return false;
+  }
+
+  const labeled = items
+    .map((item) => ({ item, label: ukgSelectItemLabel(item) }))
+    .filter(({ label }) => label.length > 0 && !/^choose/i.test(label));
+
+  const match =
+    labeled.find(({ label }) =>
+      prefer.some((p) =>
+        typeof p === "string"
+          ? normalizeChoice(label).includes(normalizeChoice(p))
+          : p.test(label)
+      )
+    ) ?? labeled[labeled.length - 1];
+
+  if (!match) {
+    closeUkgSelectPopover();
+    return false;
+  }
+
+  const clickTarget =
+    match.item.querySelector<HTMLElement>(
+      ".inner-label, .ukg-single-select-inner-container, .single-select-wrapper"
+    ) ?? match.item;
+
+  if (!(await trustedClickAt(clickTarget))) {
+    dispatchUkgPointerClick(clickTarget);
+  }
+
+  const waitUntil = Date.now() + 2000;
+  while (Date.now() < waitUntil) {
+    if (ukgSelectHasValue(select)) return true;
+    await sleep(40);
+  }
+
+  if (choice?.value) {
+    setUkgSelectHostValue(select, choice.value);
+    await sleep(150);
+  }
+  if (!ukgSelectHasValue(select)) closeUkgSelectPopover();
+  return ukgSelectHasValue(select);
+}
+
+async function fillAnySelect(
+  el: HTMLElement | null,
+  prefer: Array<string | RegExp>
+): Promise<boolean> {
+  if (!el) return true;
+  if (el instanceof HTMLSelectElement) {
+    return fillSelectByPreference(el, prefer, { allowLast: true });
+  }
+  const innerSelect = el.matches("ukg-select, [data-tag-name='select']")
+    ? el
+    : el.querySelector<HTMLElement>("ukg-select, [data-tag-name='select'], select");
+  if (innerSelect instanceof HTMLSelectElement) {
+    return fillSelectByPreference(innerSelect, prefer, { allowLast: true });
+  }
+  if (innerSelect) return fillUkgSelectByPreference(innerSelect, prefer);
+  return true;
+}
+
+function disabilityChoiceChecked(host: Element | null): boolean {
+  if (!host) return false;
+  if (host.getAttribute("checked") === "true") return true;
+  const native = host.querySelector<HTMLInputElement>('input[type="radio"]');
+  return Boolean(native?.checked);
+}
+
+function fillDisabilityStatus(): void {
+  const no = byAutomation("disability-status-no");
+  const yes = byAutomation("disability-status-yes");
+  const decline = byAutomation("disability-status-decline");
+  if (no || yes || decline) {
+    if (
+      disabilityChoiceChecked(no) ||
+      disabilityChoiceChecked(yes) ||
+      disabilityChoiceChecked(decline)
+    ) {
+      return;
+    }
+    const target = no ?? decline ?? yes;
+    if (!target) return;
+    target.scrollIntoView({ block: "center", inline: "nearest" });
+    target.click();
+    const native = target.querySelector<HTMLInputElement>('input[type="radio"]');
+    if (native && !native.checked) native.click();
+    return;
+  }
+
+  const disabilityRadios = [
+    ...document.querySelectorAll<HTMLInputElement>('input[type="radio"][name="AreYouDisabled"]'),
+  ];
+  if (disabilityRadios.length > 0) {
+    fillRadioByPreference(disabilityRadios, [
+      /NotDisabled/i,
+      /do not have a disability/i,
+      /don't have/i,
+      /do not have/i,
+    ]);
+  }
+}
+
 /** Fill contact / address fields. Country first so state options can load. */
 export async function fillContactInformation(profile: BotProfileDetail): Promise<void> {
+  if (isQuickApplyForm() && byAutomation("quickapply-firstName-input")) {
+    fillQuickApplyContact(profile);
+    return;
+  }
+
   // Collapsed panel: Edit→Save at most once (make() may call this twice per tick).
   // Note: when collapsed, Save is often absent from the DOM — do not require save-button for skip.
   if (contactIsCollapsedReadonly()) {
@@ -1418,6 +1975,10 @@ function requiredVisibleEmpty(
 
 /** True when contact is saved / required fields filled (not left open mid-edit). */
 export function contactInformationComplete(): boolean {
+  if (isQuickApplyForm() && byAutomation("quickapply-firstName-input")) {
+    return quickApplyContactComplete();
+  }
+
   // Mid Edit→Save only when that workflow exists. Always-open address forms
   // (recruiting2 / addressRequired) keep phone visible with no Edit/Save —
   // treating that as mid-edit made contact "incomplete" forever.
@@ -1567,67 +2128,115 @@ export async function fillApplicationMetaFields(): Promise<void> {
   await fillAvailableStartDate(7);
 }
 
+function findGenderSelect(): HTMLElement | null {
+  return (
+    byAutomation<HTMLElement>("country-questions-gender") ??
+    document.querySelector<HTMLElement>("#Gender, ukg-select[name='Gender']")
+  );
+}
+
+function findHispanicOriginSelect(): HTMLElement | null {
+  return (
+    byAutomation<HTMLElement>("country-questions-ethnic-origin") ??
+    document.querySelector<HTMLElement>("#HispanicOrigin, ukg-select[name='isHispanic']")
+  );
+}
+
+/** Quick apply Race is `#EthnicOrigin` (not HispanicOrigin). Classic apply uses `country-questions-race`. */
+function findRaceSelect(): HTMLElement | null {
+  return (
+    byAutomation<HTMLElement>("country-questions-race") ??
+    document.querySelector<HTMLElement>("ukg-select#EthnicOrigin, select#EthnicOrigin") ??
+    document
+      .querySelector("label[data-automation='ethnic-origin-question-label']")
+      ?.closest(".form-group")
+      ?.querySelector<HTMLElement>("ukg-select, select") ??
+    null
+  );
+}
+
+function findVeteranSelect(): HTMLElement | null {
+  return (
+    byAutomation<HTMLElement>("country-questions-us-federal-contractor") ??
+    document.querySelector<HTMLElement>("#USFederalContractor")
+  );
+}
+
 /** Voluntary Self-Identification / country questions. */
 export async function fillCountryQuestions(): Promise<void> {
-  const gender = byAutomation<HTMLSelectElement>("country-questions-gender");
-  if (gender && isVisible(gender) && !selectHasValue(gender)) {
-    fillSelectByPreference(gender, [/\bmale\b/i, /\bman\b/i], { allowLast: true });
-  }
+  await expandUkgAccordions();
 
-  const ethnic = byAutomation<HTMLSelectElement>("country-questions-ethnic-origin");
-  if (ethnic && isVisible(ethnic) && !selectHasValue(ethnic)) {
-    fillSelectByPreference(
-      ethnic,
-      [/not hispanic/i, /not latino/i],
-      { allowLast: true }
-    );
-    // Race options expand after ethnic origin.
-    await sleep(400);
-  }
+  await fillAnySelect(findGenderSelect(), [/\bmale\b/i, /\bman\b/i]);
+  await fillAnySelect(findHispanicOriginSelect(), [/not hispanic/i, /not latino/i]);
 
-  const race = byAutomation<HTMLSelectElement>("country-questions-race");
-  if (race && isVisible(race) && !selectHasValue(race)) {
-    fillSelectByPreference(race, [/\bwhite\b/i], { allowLast: true });
+  const raceDeadline = Date.now() + 2500;
+  let race = findRaceSelect();
+  while (!race && Date.now() < raceDeadline) {
+    await sleep(100);
+    race = findRaceSelect();
   }
+  await fillAnySelect(race, [/\bwhite\b/i]);
 
-  const veteran = byAutomation<HTMLSelectElement>("country-questions-us-federal-contractor");
-  if (veteran && isVisible(veteran) && !selectHasValue(veteran)) {
-    fillSelectByPreference(veteran, [/^no$/i, /not a/i], { allowLast: true });
-  }
+  await fillAnySelect(findVeteranSelect(), [/^no$/i, /not a/i]);
 
-  const disabilityRadios = [
-    ...document.querySelectorAll<HTMLInputElement>(
-      'input[type="radio"][name="AreYouDisabled"], [data-automation="disability-status-no"], [data-automation="disability-status-yes"], [data-automation="disability-status-decline"]'
-    ),
-  ];
-  if (disabilityRadios.length > 0) {
-    fillRadioByPreference(disabilityRadios, [
-      /NotDisabled/i,
-      /do not have a disability/i,
-      /don't have/i,
-      /do not have/i,
-    ]);
-  }
+  fillDisabilityStatus();
+}
+
+function anySelectHasValue(el: HTMLElement | null): boolean {
+  if (!el) return false;
+  if (el instanceof HTMLSelectElement) return selectHasValue(el);
+  const inner =
+    el.matches("ukg-select, [data-tag-name='select']")
+      ? el
+      : el.querySelector<HTMLElement>("ukg-select, [data-tag-name='select'], select");
+  if (inner instanceof HTMLSelectElement) return selectHasValue(inner);
+  if (inner) return ukgSelectHasValue(inner);
+  return ukgSelectHasValue(el);
+}
+
+function anySelectIsRequired(el: HTMLElement | null): boolean {
+  if (!el) return false;
+  if (el instanceof HTMLSelectElement) return controlIsRequired(el);
+  const inner =
+    el.matches("ukg-select, [data-tag-name='select']")
+      ? el
+      : el.querySelector<HTMLElement>("ukg-select, [data-tag-name='select'], select");
+  if (inner instanceof HTMLSelectElement) return controlIsRequired(inner);
+  if (inner) return ukgSelectIsRequired(inner);
+  return ukgSelectIsRequired(el);
 }
 
 export function countryQuestionsComplete(): boolean {
-  const selects = [
-    byAutomation<HTMLSelectElement>("country-questions-gender"),
-    byAutomation<HTMLSelectElement>("country-questions-ethnic-origin"),
-    byAutomation<HTMLSelectElement>("country-questions-race"),
-    byAutomation<HTMLSelectElement>("country-questions-us-federal-contractor"),
+  const selects: Array<HTMLElement | null> = [
+    findGenderSelect(),
+    findHispanicOriginSelect(),
+    findRaceSelect(),
+    findVeteranSelect(),
   ];
   for (const select of selects) {
-    if (select && isVisible(select) && controlIsRequired(select) && !selectHasValue(select)) {
+    if (select && anySelectIsRequired(select) && !anySelectHasValue(select)) {
       return false;
     }
   }
 
-  const disabilityRadios = [
-    ...document.querySelectorAll<HTMLInputElement>('input[type="radio"][name="AreYouDisabled"]'),
-  ].filter((r) => isVisible(r) || isVisible(r.closest("label")));
-  if (disabilityRadios.length > 0 && !disabilityRadios.some((r) => r.checked)) {
-    return false;
+  const no = byAutomation("disability-status-no");
+  const yes = byAutomation("disability-status-yes");
+  const decline = byAutomation("disability-status-decline");
+  if (no || yes || decline) {
+    if (
+      !disabilityChoiceChecked(no) &&
+      !disabilityChoiceChecked(yes) &&
+      !disabilityChoiceChecked(decline)
+    ) {
+      return false;
+    }
+  } else {
+    const disabilityRadios = [
+      ...document.querySelectorAll<HTMLInputElement>('input[type="radio"][name="AreYouDisabled"]'),
+    ].filter((r) => isVisible(r) || isVisible(r.closest("label")));
+    if (disabilityRadios.length > 0 && !disabilityRadios.some((r) => r.checked)) {
+      return false;
+    }
   }
 
   return true;
@@ -1686,7 +2295,9 @@ function questionNumeric(container: HTMLElement): HTMLInputElement | null {
 
 function questionTitle(element: HTMLElement, index: number): string {
   const titles = [
-    ...element.querySelectorAll<HTMLElement>('[data-automation="question-title"]'),
+    ...element.querySelectorAll<HTMLElement>(
+      '[data-automation="question-title"], [data-automation="application-question-title"]'
+    ),
   ].filter((el) => !isInStoppedTemplate(el));
   const label =
     titles.find((el) => (el.textContent ?? "").trim().length > 0)?.textContent?.trim() ||
@@ -1711,43 +2322,63 @@ function questionIdFromElement(el: HTMLElement, index: number, label: string): s
   return `ultipro-q:${index}:${slug || "question"}`;
 }
 
+function collectQuestionFromElement(
+  element: HTMLElement,
+  index: number,
+  out: UltiproQuestion[]
+): void {
+  const label = questionTitle(element, index);
+
+  const radios = questionRadios(element);
+  const textarea = questionTextarea(element);
+  const numeric = questionNumeric(element);
+
+  let control: UltiproQuestionControl = "text";
+  if (radios.length > 0) control = "radio";
+  else if (textarea) control = "textarea";
+  else if (numeric) control = "text";
+  else return;
+
+  const requiredLabel = [...element.querySelectorAll("label.control-label.required")].some(
+    (el) => !isInStoppedTemplate(el)
+  );
+  const required =
+    requiredLabel ||
+    radios.some((r) => r.required) ||
+    Boolean(textarea?.required) ||
+    Boolean(numeric?.required);
+
+  out.push({
+    id: questionIdFromElement(element, index, label),
+    label,
+    control,
+    element,
+    required,
+  });
+}
+
 /** Application knockout / screening questions (not EEO / contact). */
 export function applicationQuestions(): UltiproQuestion[] {
-  const nodes = [
+  const out: UltiproQuestion[] = [];
+  const seen = new Set<HTMLElement>();
+
+  const knockout = [
     ...document.querySelectorAll<HTMLElement>('[data-automation="application-knockout-question"]'),
   ];
-  const out: UltiproQuestion[] = [];
-
-  nodes.forEach((element, index) => {
+  knockout.forEach((element, index) => {
     if (!isVisible(element)) return;
-    const label = questionTitle(element, index);
+    seen.add(element);
+    collectQuestionFromElement(element, index, out);
+  });
 
-    const radios = questionRadios(element);
-    const textarea = questionTextarea(element);
-    const numeric = questionNumeric(element);
-
-    let control: UltiproQuestionControl = "text";
-    if (radios.length > 0) control = "radio";
-    else if (textarea) control = "textarea";
-    else if (numeric) control = "text";
-    else return;
-
-    const requiredLabel = [...element.querySelectorAll("label.control-label.required")].some(
-      (el) => !isInStoppedTemplate(el)
-    );
-    const required =
-      requiredLabel ||
-      radios.some((r) => r.required) ||
-      Boolean(textarea?.required) ||
-      Boolean(numeric?.required);
-
-    out.push({
-      id: questionIdFromElement(element, index, label),
-      label,
-      control,
-      element,
-      required,
-    });
+  const quickTitles = [
+    ...document.querySelectorAll<HTMLElement>('[data-automation="application-question-title"]'),
+  ];
+  quickTitles.forEach((title, index) => {
+    const element = title.closest<HTMLElement>(".form-group") ?? title.parentElement;
+    if (!element || seen.has(element) || isInStoppedTemplate(title)) return;
+    seen.add(element);
+    collectQuestionFromElement(element, knockout.length + index, out);
   });
 
   return out;
@@ -1805,6 +2436,15 @@ export function fillQuestionText(container: HTMLElement, answer: string): boolea
     textarea.dispatchEvent(new Event("change", { bubbles: true }));
     textarea.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
     textarea.blur();
+    const host = textarea.closest("ukg-textarea");
+    if (host instanceof HTMLElement) {
+      host.setAttribute("value", answer);
+      try {
+        (host as HTMLElement & { value?: string }).value = answer;
+      } catch {
+        /* ignore */
+      }
+    }
     return textarea.value.trim().length > 0;
   }
 
@@ -1843,14 +2483,19 @@ export function isSubmitButtonEnabled(): boolean {
   const btn = findSubmitApplicationButton();
   if (!btn) return false;
   if (btn.hasAttribute("disabled") || btn.getAttribute("aria-disabled") === "true") return false;
+  if (btn.classList.contains("ukg-button-disabled") || btn.classList.contains("btn-disabled")) {
+    return false;
+  }
+  const native = btn.querySelector<HTMLButtonElement>("button.ukg-button-native, button");
+  if (native?.disabled) return false;
   return true;
 }
 
-/** Submit in progress (`btn-loading` / spinner on `[data-automation="btn-submit"]`). */
+/** Submit in progress (`btn-loading` / spinner on Submit). */
 export function isSubmitApplicationLoading(): boolean {
   const btn = findSubmitApplicationButton();
   if (!btn) return false;
-  if (btn.classList.contains("btn-loading")) return true;
+  if (btn.classList.contains("btn-loading") || btn.hasAttribute("ukg-in-progress")) return true;
   const spinner = btn.querySelector<HTMLElement>("i.fa-spinner, .btn-spinner, .fa-spin");
   return spinner != null && isVisible(spinner);
 }
