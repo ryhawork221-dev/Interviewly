@@ -842,9 +842,10 @@ function selectOptionEntries(select: HTMLSelectElement): { value: string; text: 
 function fillSelectByPreference(
   select: HTMLSelectElement | null,
   prefer: Array<string | RegExp>,
-  opts: { allowLast?: boolean; requiredOnly?: boolean } = {}
+  opts: { allowLast?: boolean; requiredOnly?: boolean; skipIfHidden?: boolean } = {}
 ): boolean {
-  if (!select || !isVisible(select)) return true;
+  if (!select) return true;
+  if (opts.skipIfHidden !== false && !isVisible(select)) return true;
   if (opts.requiredOnly && !controlIsRequired(select) && !selectHasValue(select)) return true;
 
   const options = selectOptionEntries(select);
@@ -868,12 +869,7 @@ function fillSelectByPreference(
   }
   if (!match) return false;
 
-  select.focus();
-  select.value = match.value;
-  select.dispatchEvent(new Event("input", { bubbles: true }));
-  select.dispatchEvent(new Event("change", { bubbles: true }));
-  select.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
-  select.blur();
+  setSelectValue(select, match.value);
   return selectHasValue(select);
 }
 
@@ -910,7 +906,7 @@ function fillRadioByPreference(
 
   if (!match) return false;
   match.radio.click();
-  match.radio.dispatchEvent(new Event("change", { bubbles: true }));
+  setNativeChecked(match.radio, true);
   return match.radio.checked;
 }
 
@@ -1368,13 +1364,100 @@ function matchStateOption(
   );
 }
 
+function notifyPageChange(el: Element): void {
+  const id = el.id || "";
+  const automation = el.getAttribute("data-automation") || "";
+  if (!id && !automation) return;
+  const value = "value" in el ? String((el as HTMLInputElement | HTMLSelectElement).value ?? "") : "";
+  const checked = el instanceof HTMLInputElement ? el.checked : null;
+  const script = document.createElement("script");
+  script.textContent = `(function(id, automation, value, checked){
+    var el = id ? document.getElementById(id) : null;
+    if (!el && automation) el = document.querySelector("[data-automation=" + JSON.stringify(automation) + "]");
+    if (!el) return;
+    var jq = window.jQuery || window.$;
+    var ko = window.ko;
+    var tag = (el.tagName || "").toUpperCase();
+    var type = (el.type || "").toLowerCase();
+    function writeKoBinding() {
+      if (!ko || !ko.contextFor) return;
+      var ctx;
+      try { ctx = ko.contextFor(el); } catch (e) { return; }
+      if (!ctx || !ko.bindingProvider || !ko.bindingProvider.instance) return;
+      var bindings;
+      try { bindings = ko.bindingProvider.instance.getBindings(el, ctx); } catch (e) { return; }
+      if (!bindings) return;
+      function unwrapWrite(accessor, val) {
+        if (accessor == null) return;
+        if (ko.isWriteableObservable(accessor)) {
+          accessor(val);
+          return;
+        }
+        var obs = typeof accessor === "function" ? accessor() : accessor;
+        if (ko.isWriteableObservable(obs)) {
+          obs(val);
+          return;
+        }
+        if (typeof accessor === "function" && accessor.length) {
+          try { accessor(val); } catch (e2) {}
+        }
+      }
+      if (bindings.value) unwrapWrite(bindings.value, value);
+      if (bindings.selectedText && tag === "SELECT") {
+        var text = el.options && el.selectedIndex >= 0 && el.options[el.selectedIndex]
+          ? el.options[el.selectedIndex].text
+          : "";
+        unwrapWrite(bindings.selectedText, text);
+      }
+      if (bindings.checked) {
+        unwrapWrite(bindings.checked, type === "radio" ? value : !!checked);
+      }
+    }
+    if (tag === "SELECT") {
+      el.value = value;
+      if (jq) jq(el).val(value);
+    } else if (type === "checkbox" || type === "radio") {
+      el.checked = !!checked;
+      if (jq) jq(el).prop("checked", !!checked);
+    }
+    writeKoBinding();
+    if (jq) {
+      try { jq(el).trigger("input").trigger("change").trigger("blur"); } catch (e) {}
+    }
+    if (ko && ko.utils && ko.utils.triggerEvent) {
+      try { ko.utils.triggerEvent(el, "change"); } catch (e) {}
+    }
+  })(${JSON.stringify(id)}, ${JSON.stringify(automation)}, ${JSON.stringify(value)}, ${
+    checked === null ? "null" : checked ? "true" : "false"
+  });`;
+  (document.documentElement || document.head).appendChild(script);
+  script.remove();
+}
+
 function setSelectValue(select: HTMLSelectElement, value: string): void {
   select.focus();
-  select.value = value;
+  const option = [...select.options].find((opt) => opt.value === value);
+  if (option) option.selected = true;
+  const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+  if (setter) setter.call(select, value);
+  else select.value = value;
   select.dispatchEvent(new Event("input", { bubbles: true }));
   select.dispatchEvent(new Event("change", { bubbles: true }));
   select.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  notifyPageChange(select);
   select.blur();
+}
+
+function setNativeChecked(el: HTMLInputElement, checked: boolean): void {
+  el.focus();
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked")?.set;
+  if (setter) setter.call(el, checked);
+  else el.checked = checked;
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+  el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  notifyPageChange(el);
+  el.blur();
 }
 
 /**
@@ -1810,17 +1893,20 @@ async function fillUkgSelectByPreference(
 
 async function fillAnySelect(
   el: HTMLElement | null,
-  prefer: Array<string | RegExp>
+  prefer: Array<string | RegExp>,
+  opts: { allowLast?: boolean; skipIfHidden?: boolean } = {}
 ): Promise<boolean> {
   if (!el) return true;
+  el.scrollIntoView({ block: "center", inline: "nearest" });
+  const selectOpts = { allowLast: opts.allowLast !== false, skipIfHidden: opts.skipIfHidden };
   if (el instanceof HTMLSelectElement) {
-    return fillSelectByPreference(el, prefer, { allowLast: true });
+    return fillSelectByPreference(el, prefer, selectOpts);
   }
   const innerSelect = el.matches("ukg-select, [data-tag-name='select']")
     ? el
     : el.querySelector<HTMLElement>("ukg-select, [data-tag-name='select'], select");
   if (innerSelect instanceof HTMLSelectElement) {
-    return fillSelectByPreference(innerSelect, prefer, { allowLast: true });
+    return fillSelectByPreference(innerSelect, prefer, selectOpts);
   }
   if (innerSelect) return fillUkgSelectByPreference(innerSelect, prefer);
   return true;
@@ -1828,9 +1914,15 @@ async function fillAnySelect(
 
 function disabilityChoiceChecked(host: Element | null): boolean {
   if (!host) return false;
+  if (host instanceof HTMLInputElement) return host.checked;
   if (host.getAttribute("checked") === "true") return true;
   const native = host.querySelector<HTMLInputElement>('input[type="radio"]');
   return Boolean(native?.checked);
+}
+
+function disabilityRadioFromHost(host: Element): HTMLInputElement | null {
+  if (host instanceof HTMLInputElement && host.type === "radio") return host;
+  return host.querySelector<HTMLInputElement>('input[type="radio"]');
 }
 
 function fillDisabilityStatus(): void {
@@ -1849,8 +1941,8 @@ function fillDisabilityStatus(): void {
     if (!target) return;
     target.scrollIntoView({ block: "center", inline: "nearest" });
     target.click();
-    const native = target.querySelector<HTMLInputElement>('input[type="radio"]');
-    if (native && !native.checked) native.click();
+    const native = disabilityRadioFromHost(target);
+    if (native) setNativeChecked(native, true);
     return;
   }
 
@@ -2166,18 +2258,24 @@ function findVeteranSelect(): HTMLElement | null {
 export async function fillCountryQuestions(): Promise<void> {
   await expandUkgAccordions();
 
-  await fillAnySelect(findGenderSelect(), [/\bmale\b/i, /\bman\b/i]);
-  await fillAnySelect(findHispanicOriginSelect(), [/not hispanic/i, /not latino/i]);
+  const countryOpts = { allowLast: true, skipIfHidden: false };
 
-  const raceDeadline = Date.now() + 2500;
+  await fillAnySelect(findGenderSelect(), [/\bmale\b/i, /\bman\b/i], countryOpts);
+  await fillAnySelect(findHispanicOriginSelect(), [/not hispanic/i, /not latino/i], countryOpts);
+
+  await sleep(250);
+  const raceDeadline = Date.now() + 4000;
   let race = findRaceSelect();
-  while (!race && Date.now() < raceDeadline) {
-    await sleep(100);
+  while (Date.now() < raceDeadline) {
     race = findRaceSelect();
+    if (race && (isVisible(race) || hispanicOriginIsNotHispanic())) break;
+    await sleep(100);
   }
-  await fillAnySelect(race, [/\bwhite\b/i]);
+  if (race || hispanicOriginIsNotHispanic()) {
+    await fillAnySelect(findRaceSelect(), [/\bwhite\b/i], countryOpts);
+  }
 
-  await fillAnySelect(findVeteranSelect(), [/^no$/i, /not a/i]);
+  await fillAnySelect(findVeteranSelect(), [/^no$/i, /not a/i], countryOpts);
 
   fillDisabilityStatus();
 }
@@ -2206,37 +2304,65 @@ function anySelectIsRequired(el: HTMLElement | null): boolean {
   return ukgSelectIsRequired(el);
 }
 
+function countryQuestionDeclined(select: Element | null): boolean {
+  if (!select) return false;
+  const group = select.closest(".form-group");
+  const box =
+    group?.querySelector<HTMLInputElement>(
+      'input[type="checkbox"][data-automation$="-decline-checkbox"], input[type="checkbox"][data-automation*="decline"]'
+    ) ?? null;
+  return Boolean(box?.checked);
+}
+
+function hispanicOriginIsNotHispanic(): boolean {
+  const hispanic = findHispanicOriginSelect();
+  if (!hispanic) return false;
+  if (hispanic instanceof HTMLSelectElement) {
+    const text = hispanic.selectedOptions[0]?.textContent ?? hispanic.value;
+    return /not hispanic|not latino/i.test(text) || hispanic.value === "No";
+  }
+  const text = hispanic.textContent ?? "";
+  return /not hispanic|not latino/i.test(text) || hispanic.getAttribute("value") === "No";
+}
+
+function countrySelectAnswered(
+  select: HTMLElement | null,
+  opts?: { evenIfHidden?: boolean }
+): boolean {
+  if (!select) return true;
+  if (anySelectHasValue(select)) return true;
+  if (countryQuestionDeclined(select)) return true;
+  if (!anySelectIsRequired(select) && !opts?.evenIfHidden) return true;
+  if (
+    !opts?.evenIfHidden &&
+    !isVisible(select) &&
+    !isVisible(select.closest(".form-group") ?? select)
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function countryQuestionsComplete(): boolean {
-  const selects: Array<HTMLElement | null> = [
-    findGenderSelect(),
-    findHispanicOriginSelect(),
-    findRaceSelect(),
-    findVeteranSelect(),
-  ];
-  for (const select of selects) {
-    if (select && anySelectIsRequired(select) && !anySelectHasValue(select)) {
-      return false;
-    }
+  if (!countrySelectAnswered(findGenderSelect())) return false;
+  if (!countrySelectAnswered(findHispanicOriginSelect())) return false;
+  if (!countrySelectAnswered(findVeteranSelect())) return false;
+
+  if (hispanicOriginIsNotHispanic()) {
+    const race = findRaceSelect();
+    if (!race || !countrySelectAnswered(race, { evenIfHidden: true })) return false;
   }
 
-  const no = byAutomation("disability-status-no");
-  const yes = byAutomation("disability-status-yes");
-  const decline = byAutomation("disability-status-decline");
-  if (no || yes || decline) {
-    if (
-      !disabilityChoiceChecked(no) &&
-      !disabilityChoiceChecked(yes) &&
-      !disabilityChoiceChecked(decline)
-    ) {
-      return false;
-    }
-  } else {
-    const disabilityRadios = [
+  const disabilityHosts = [
+    byAutomation("disability-status-yes"),
+    byAutomation("disability-status-no"),
+    byAutomation("disability-status-decline"),
+  ].filter((el): el is HTMLElement => Boolean(el));
+  if (disabilityHosts.length > 0 && !disabilityHosts.some(disabilityChoiceChecked)) {
+    const named = [
       ...document.querySelectorAll<HTMLInputElement>('input[type="radio"][name="AreYouDisabled"]'),
-    ].filter((r) => isVisible(r) || isVisible(r.closest("label")));
-    if (disabilityRadios.length > 0 && !disabilityRadios.some((r) => r.checked)) {
-      return false;
-    }
+    ];
+    if (named.length === 0 || !named.some((r) => r.checked)) return false;
   }
 
   return true;

@@ -2453,40 +2453,86 @@ function dayIsCheckedInput(row: Element): HTMLInputElement | null {
   );
 }
 
+function workHoursRow(form: HTMLFormElement, day: string): HTMLElement | null {
+  return byTestId<HTMLElement>(`work-hours-row-${day}`, form);
+}
+
+function timeInputsInWorkHoursRow(row: HTMLElement): {
+  start: HTMLInputElement | null;
+  end: HTMLInputElement | null;
+} {
+  const times = Array.from(row.querySelectorAll<HTMLInputElement>("input[type='time']"));
+  const start =
+    row.querySelector<HTMLInputElement>("input[type='time'][id$='_start']") ??
+    byTestId("start-time-1", row)?.querySelector<HTMLInputElement>("input") ??
+    times[0] ??
+    null;
+  const end =
+    row.querySelector<HTMLInputElement>("input[type='time'][id$='_end']") ??
+    byTestId("end-time-1", row)?.querySelector<HTMLInputElement>("input") ??
+    times.find((el) => el !== start) ??
+    null;
+  return { start, end };
+}
+
+function formHasWorkHourTimeInputs(form: HTMLFormElement): boolean {
+  return form.querySelector("input[type='time']") != null;
+}
+
+function timeInputValue(input: HTMLInputElement | null | undefined): string {
+  return (input?.value ?? "").trim();
+}
+
+function timeValueMatches(actual: string, expected: string): boolean {
+  if (!actual) return false;
+  return actual === expected || actual.startsWith(`${expected}:`);
+}
+
+function rowTimeSlotFilled(row: HTMLElement): boolean {
+  const { start, end } = timeInputsInWorkHoursRow(row);
+  if (!start && !end) return false;
+  return timeInputValue(start).length > 0 && timeInputValue(end).length > 0;
+}
+
+function workHoursRowHasCompleteSlot(row: HTMLElement, dayBox: HTMLInputElement): boolean {
+  if (rowTimeSlotFilled(row)) return true;
+
+  const slotBoxes = Array.from(
+    row.querySelectorAll<HTMLInputElement>("input[type='checkbox']")
+  ).filter((el) => el !== dayBox && !el.id.includes("_isChecked") && !el.disabled);
+  if (slotBoxes.some((el) => el.checked)) return true;
+
+  const selects = Array.from(
+    row.querySelectorAll<HTMLElement>(".ant-select:not(.ant-select-disabled)")
+  );
+  if (
+    selects.some((sel) => {
+      const label = selectSelectedLabel(sel);
+      return Boolean(label.trim()) && !/^select|choose|unavailable/i.test(label);
+    })
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 function workHoursHasSelectedSlot(form: HTMLFormElement): boolean {
+  let hasCompleteDay = false;
   for (const row of Array.from(
     form.querySelectorAll<HTMLElement>("[test-id^='work-hours-row-']")
   )) {
     const dayBox = dayIsCheckedInput(row);
     if (!dayBox?.checked) continue;
-
-    const slotBoxes = Array.from(
-      row.querySelectorAll<HTMLInputElement>("input[type='checkbox']")
-    ).filter((el) => el !== dayBox && !el.id.includes("_isChecked") && !el.disabled);
-    if (slotBoxes.some((el) => el.checked)) return true;
-
-    const selects = Array.from(
-      row.querySelectorAll<HTMLElement>(".ant-select:not(.ant-select-disabled)")
-    );
-    if (
-      selects.some((sel) => {
-        const label = selectSelectedLabel(sel);
-        return Boolean(label.trim()) && !/^select|choose|unavailable/i.test(label);
-      })
-    ) {
-      return true;
-    }
-
-    // Row no longer shows "Unavailable" after a day is enabled with slots.
-    const unavailable = Array.from(row.querySelectorAll("span.ant-typography")).some(
-      (el) => /^unavailable$/i.test(el.textContent?.trim() ?? "")
-    );
-    if (!unavailable && (slotBoxes.length > 0 || selects.length > 0)) {
-      // Day enabled but slots not chosen yet.
+    if (workHoursRowHasCompleteSlot(row, dayBox)) {
+      hasCompleteDay = true;
       continue;
     }
+    // Checked day with empty required times — form will not submit.
+    const times = timeInputsInWorkHoursRow(row);
+    if (times.start || times.end) return false;
   }
-  return false;
+  return hasCompleteDay;
 }
 
 export function workHoursIsSatisfied(): boolean {
@@ -2499,27 +2545,118 @@ export function workHoursIsSatisfied(): boolean {
   return workHoursHasSelectedSlot(form);
 }
 
-function clickCheckboxInput(input: HTMLInputElement): void {
-  if (input.checked) return;
+function setCheckboxInput(input: HTMLInputElement, checked: boolean): void {
+  if (input.checked === checked) return;
   const clickTarget = input.closest("label") ?? input;
   clickTarget.dispatchEvent(
     new MouseEvent("click", { bubbles: true, cancelable: true, view: window, buttons: 1 })
   );
-  if (!input.checked) input.click();
+  if (input.checked !== checked) input.click();
 }
 
-const WORK_HOUR_DAY_ORDER = [
+function clickCheckboxInput(input: HTMLInputElement): void {
+  setCheckboxInput(input, true);
+}
+
+function fillTimeInput(input: HTMLInputElement | null, value: string): boolean {
+  if (!input || input.disabled) return false;
+  if (timeValueMatches(timeInputValue(input), value)) return true;
+  setNativeValue(input, value);
+  input.dispatchEvent(new Event("blur", { bubbles: true }));
+  return timeValueMatches(timeInputValue(input), value);
+}
+
+async function clickWorkHoursUpdate(form: HTMLFormElement): Promise<boolean> {
+  const update =
+    byTestId<HTMLButtonElement>("work-hours-update-button", form) ??
+    form.querySelector<HTMLButtonElement>('button[type="submit"]');
+  if (!update || update.disabled) return false;
+  update.click();
+  await sleep(300);
+  return true;
+}
+
+const WORK_HOUR_WEEKDAYS = [
   "monday",
   "tuesday",
   "wednesday",
   "thursday",
   "friday",
-  "saturday",
-  "sunday",
 ] as const;
+const WORK_HOUR_WEEKENDS = ["saturday", "sunday"] as const;
+const WORK_HOUR_DAY_ORDER = [...WORK_HOUR_WEEKDAYS, ...WORK_HOUR_WEEKENDS] as const;
+
+const WORK_HOURS_START = "09:00";
+const WORK_HOURS_END = "18:00";
+
+function workHoursTimeInputsMatchDesired(form: HTMLFormElement): boolean {
+  for (const day of WORK_HOUR_WEEKENDS) {
+    const row = workHoursRow(form, day);
+    if (!row) continue;
+    const dayBox = dayIsCheckedInput(row);
+    if (dayBox?.checked) return false;
+  }
+  let weekdayFilled = false;
+  for (const day of WORK_HOUR_WEEKDAYS) {
+    const row = workHoursRow(form, day);
+    if (!row) continue;
+    const dayBox = dayIsCheckedInput(row);
+    if (!dayBox?.checked) return false;
+    const { start, end } = timeInputsInWorkHoursRow(row);
+    if (
+      !timeValueMatches(timeInputValue(start), WORK_HOURS_START) ||
+      !timeValueMatches(timeInputValue(end), WORK_HOURS_END)
+    ) {
+      return false;
+    }
+    weekdayFilled = true;
+  }
+  return weekdayFilled;
+}
+
+async function fillWorkHoursTimeInputs(form: HTMLFormElement): Promise<boolean> {
+  if (workHoursTimeInputsMatchDesired(form)) {
+    if (workHoursIsSatisfied()) return true;
+    await clickWorkHoursUpdate(form);
+    return workHoursIsSatisfied();
+  }
+
+  for (const day of WORK_HOUR_WEEKENDS) {
+    const row = workHoursRow(form, day);
+    if (!row) continue;
+    const dayBox = dayIsCheckedInput(row);
+    if (!dayBox?.checked) continue;
+    setCheckboxInput(dayBox, false);
+    await sleep(150);
+  }
+
+  for (const day of WORK_HOUR_WEEKDAYS) {
+    const row = workHoursRow(form, day);
+    if (!row) continue;
+    const dayBox = dayIsCheckedInput(row);
+    if (dayBox && !dayBox.checked) {
+      setCheckboxInput(dayBox, true);
+      await sleep(250);
+    }
+    const { start, end } = timeInputsInWorkHoursRow(row);
+    fillTimeInput(start, WORK_HOURS_START);
+    fillTimeInput(end, WORK_HOURS_END);
+    await sleep(80);
+  }
+
+  await clickWorkHoursUpdate(form);
+  return workHoursIsSatisfied() || workHoursTimeInputsMatchDesired(form);
+}
 
 async function fillTimeSlotsInWorkHoursRow(row: HTMLElement): Promise<boolean> {
   const dayBox = dayIsCheckedInput(row);
+
+  const { start, end } = timeInputsInWorkHoursRow(row);
+  if (start || end) {
+    const startOk = fillTimeInput(start, WORK_HOURS_START);
+    const endOk = fillTimeInput(end, WORK_HOURS_END);
+    return startOk && endOk;
+  }
 
   // Preferred: dedicated time-slot checkboxes (up to two per day).
   const slotBoxes = Array.from(
@@ -2544,9 +2681,9 @@ async function fillTimeSlotsInWorkHoursRow(row: HTMLElement): Promise<boolean> {
       search: "9:00",
       fallbacks: ["09:00", "8:00 AM", "8:00", "9:00"],
     });
-    const endOk = await fillAntSelect(selects[1]!, "5:00 PM", {
-      search: "5:00",
-      fallbacks: ["17:00", "6:00 PM", "18:00", "5:00"],
+    const endOk = await fillAntSelect(selects[1]!, "6:00 PM", {
+      search: "6:00",
+      fallbacks: ["18:00", "5:00 PM", "17:00", "6:00"],
     });
     return startOk || endOk;
   }
@@ -2571,17 +2708,22 @@ async function fillTimeSlotsInWorkHoursRow(row: HTMLElement): Promise<boolean> {
 }
 
 /**
- * Fill required Work Hours Availability: enable one weekday and pick time slot(s).
+ * Fill required Work Hours Availability: weekdays 09:00–18:00, weekends off.
  */
 export async function fillWorkHoursAvailability(): Promise<boolean> {
   if (!workHoursIsRequired()) return true;
-  if (workHoursIsSatisfied()) return true;
 
   const form = workHoursForm();
   if (!form) return false;
 
+  if (formHasWorkHourTimeInputs(form)) {
+    return fillWorkHoursTimeInputs(form);
+  }
+
+  if (workHoursIsSatisfied()) return true;
+
   for (const day of WORK_HOUR_DAY_ORDER) {
-    const row = byTestId<HTMLElement>(`work-hours-row-${day}`, form);
+    const row = workHoursRow(form, day);
     if (!row) continue;
     const dayBox = dayIsCheckedInput(row);
     if (!dayBox) continue;
@@ -2598,13 +2740,7 @@ export async function fillWorkHoursAvailability(): Promise<boolean> {
       continue;
     }
 
-    const update =
-      byTestId<HTMLButtonElement>("work-hours-update-button", form) ??
-      form.querySelector<HTMLButtonElement>('button[type="submit"]');
-    if (update && !update.disabled) {
-      update.click();
-      await sleep(300);
-    }
+    await clickWorkHoursUpdate(form);
     return workHoursIsSatisfied() || filled;
   }
 
