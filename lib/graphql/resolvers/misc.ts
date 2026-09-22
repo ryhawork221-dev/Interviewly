@@ -66,6 +66,7 @@ export const miscMutationResolvers = {
             password: await bcrypt.hash(newPassword, 10),
             updatedAt: new Date(),
           },
+          $inc: { sessionVersion: 1 },
         }
       );
       return { ok: true };

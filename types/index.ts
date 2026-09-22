@@ -150,6 +150,11 @@ export interface UserDoc {
   /** User ObjectIds this account may assign/view as interviewees. Empty for bidders; otherwise includes self. */
   accessibleInterviewees: ObjectId[];
   banned: boolean;
+  /**
+   * Incremented to invalidate outstanding JWT logins (password change or ban).
+   * Missing on older accounts; treated as 0.
+   */
+  sessionVersion?: number;
   /** Account role. */
   role: UserRole;
   createdAt: Date;

@@ -460,6 +460,7 @@ export const typeDefs = /* GraphQL */ `
       accessibleInterviewees: [ID!]
     ): MutationResult!
     deleteUser(id: ID!): MutationResult!
+    resetUserPassword(id: ID!, password: String!): MutationResult!
     updatePassword(currentPassword: String!, newPassword: String!): MutationResult!
     updateMyProfile(
       name: String

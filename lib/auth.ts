@@ -6,6 +6,33 @@ import { collections } from "./db";
 import { ObjectId } from "mongodb";
 import { normalizeUserRole, type UserRole } from "./userRole";
 
+/** Missing or non-numeric versions are 0 so existing accounts stay signed in. */
+export function sessionVersionOf(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
+}
+
+/**
+ * JWT logins stay valid until this matches the user document.
+ * False when the account is missing, banned, or the version was bumped.
+ * Database errors fail open so a blip does not sign everyone out.
+ */
+async function sessionStillValid(token: { id?: string; sessionVersion?: number }): Promise<boolean> {
+  const id = token.id;
+  if (!id || !ObjectId.isValid(id)) return false;
+  try {
+    const db = await getDb();
+    const user = await db.collection(collections.users).findOne(
+      { _id: new ObjectId(id) },
+      { projection: { banned: 1, sessionVersion: 1 } }
+    );
+    if (!user || user.banned === true) return false;
+    return sessionVersionOf(user.sessionVersion) === sessionVersionOf(token.sessionVersion);
+  } catch (error) {
+    console.error("Session validation failed", error);
+    return true;
+  }
+}
+
 export const authOptions: NextAuthOptions = {
   providers: [
     CredentialsProvider({
@@ -30,6 +57,7 @@ export const authOptions: NextAuthOptions = {
           email: user.email,
           role,
           avatar: typeof user.avatar === "string" ? user.avatar : null,
+          sessionVersion: sessionVersionOf(user.sessionVersion),
         };
       },
     }),
@@ -41,6 +69,13 @@ export const authOptions: NextAuthOptions = {
         token.email = user.email;
         token.role = normalizeUserRole((user as { role?: UserRole }).role);
         token.avatar = (user as { avatar?: string | null }).avatar ?? null;
+        token.sessionVersion = sessionVersionOf(
+          (user as { sessionVersion?: number }).sessionVersion
+        );
+        return token;
+      }
+      if (!(await sessionStillValid(token))) {
+        return { id: "" };
       }
       if (trigger === "update" && session && typeof session === "object") {
         const next = session as { avatar?: string | null };
@@ -51,6 +86,9 @@ export const authOptions: NextAuthOptions = {
       return token;
     },
     async session({ session, token }) {
+      if (!token?.id) {
+        return {} as typeof session;
+      }
       if (session.user) {
         session.user.id = token.id as string;
         session.user.role = normalizeUserRole(token.role);

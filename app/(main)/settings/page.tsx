@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useSession } from "next-auth/react";
+import { signOut, useSession } from "next-auth/react";
 import { toast } from "sonner";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -195,12 +195,13 @@ export default function SettingsPage() {
     try {
       await toastPromise(updatePassword(currentPassword, newPassword), {
         loading: "Updating password…",
-        success: "Password updated",
+        success: "Password updated. Sign in again.",
         error: (err) => graphqlErrorMessage(err, "Failed to update password"),
       });
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
+      await signOut({ callbackUrl: "/auth" });
     } catch {
       // toastPromise already surfaced the error
     } finally {

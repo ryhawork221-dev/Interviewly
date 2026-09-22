@@ -841,6 +841,19 @@ export async function updateUser(input: {
   );
 }
 
+export async function resetUserPassword(id: string, password: string) {
+  await runMutation(
+    gql`
+      mutation ResetUserPassword($id: ID!, $password: String!) {
+        resetUserPassword(id: $id, password: $password) {
+          ok
+        }
+      }
+    `,
+    { id, password }
+  );
+}
+
 export async function deleteUser(id: string) {
   await runMutation(
     gql`

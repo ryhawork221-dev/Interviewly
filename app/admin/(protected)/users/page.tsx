@@ -13,8 +13,8 @@ import {
   useReactTable,
   type VisibilityState,
 } from "@tanstack/react-table";
-import { useSession } from "next-auth/react";
-import { MoreVertical, Pencil, Trash2 } from "lucide-react";
+import { signOut, useSession } from "next-auth/react";
+import { KeyRound, MoreVertical, Pencil, Trash2 } from "lucide-react";
 import { DataTable } from "@/components/data-table/data-table";
 import { DataTableColumnHeader } from "@/components/data-table/data-table-column-header";
 import { DataTableToolbar } from "@/components/data-table/data-table-toolbar";
@@ -51,6 +51,7 @@ import {
   loadProfileOptions,
   loadTemplateOptions,
   loadUsers,
+  resetUserPassword,
   updateUser,
 } from "@/lib/graphql/api";
 import { profileBadgeStyle, resolveProfileColor } from "@/lib/profileTimelineColor";
@@ -443,7 +444,7 @@ function EditUserDialog({
                     onCheckedChange={(checked) => setBanned(checked === true)}
                   />
                   <Label htmlFor="edit-banned" className="font-normal">
-                    Banned (cannot sign in)
+                    Banned (signs them out and blocks sign-in)
                   </Label>
                 </div>
                 <div className="flex flex-col gap-1.5">
@@ -520,12 +521,119 @@ function EditUserDialog({
   );
 }
 
+function ResetPasswordDialog({
+  user,
+  open,
+  onOpenChange,
+  isSelf,
+  onSubmit,
+}: {
+  user: User | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  isSelf: boolean;
+  onSubmit: (userId: string, password: string) => Promise<void>;
+}) {
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setPassword("");
+    setConfirmPassword("");
+    setError("");
+    setSaving(false);
+  }, [open, user?._id]);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    setError("");
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters");
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError("Password and confirmation do not match");
+      return;
+    }
+    setSaving(true);
+    try {
+      await onSubmit(user._id, password);
+      onOpenChange(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to reset password");
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <form onSubmit={(e) => void handleSubmit(e)}>
+          <DialogHeader>
+            <DialogTitle>Reset password</DialogTitle>
+            <DialogDescription>
+              {user
+                ? `Set a new password for ${user.email}. Current sessions for this account will be signed out.`
+                : "Set a new password. Current sessions for this account will be signed out."}
+              {isSelf ? " You will need to sign in again." : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-4 py-2">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="reset-password">New password (min. 8 characters)</Label>
+              <Input
+                id="reset-password"
+                type="password"
+                required
+                minLength={8}
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="reset-password-confirm">Confirm password</Label>
+              <Input
+                id="reset-password-confirm"
+                type="password"
+                required
+                minLength={8}
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="••••••••"
+              />
+            </div>
+            {error ? (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            ) : null}
+          </div>
+          <DialogFooter>
+            <DialogClose render={<Button type="button" variant="outline">Cancel</Button>} />
+            <Button type="submit" disabled={saving || !user}>
+              {saving ? "Resetting…" : "Reset password"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function UserRowActionsMenu({
   user,
   myUserId,
   saving,
   deleting,
   onEdit,
+  onResetPassword,
   onDelete,
 }: {
   user: User;
@@ -533,6 +641,7 @@ function UserRowActionsMenu({
   saving: boolean;
   deleting: boolean;
   onEdit: () => void;
+  onResetPassword: () => void;
   onDelete: () => void;
 }) {
   const isSelf = user._id === myUserId;
@@ -547,10 +656,14 @@ function UserRowActionsMenu({
         >
           <MoreVertical className="size-4 text-muted-foreground" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-40">
+        <DropdownMenuContent align="end" className="w-44">
           <DropdownMenuItem disabled={busy} onClick={onEdit}>
             <Pencil />
             Edit
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={busy} onClick={onResetPassword}>
+            <KeyRound />
+            Reset password
           </DropdownMenuItem>
           {!isSelf ? (
             <>
@@ -585,6 +698,7 @@ export default function UserManagementPage() {
 
   const [createOpen, setCreateOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [resetPasswordUser, setResetPasswordUser] = useState<User | null>(null);
   const [addEmail, setAddEmail] = useState("");
   const [addPassword, setAddPassword] = useState("");
   const [addBanned, setAddBanned] = useState(true);
@@ -679,6 +793,20 @@ export default function UserManagementPage() {
       setSaving(null);
     }
   }, []);
+
+  const handleResetPassword = useCallback(
+    async (userId: string, password: string) => {
+      try {
+        await resetUserPassword(userId, password);
+      } catch (err) {
+        throw err instanceof Error ? err : new Error("Failed to reset password");
+      }
+      if (userId === myUserId) {
+        await signOut({ callbackUrl: "/admin/auth" });
+      }
+    },
+    [myUserId],
+  );
 
   const handleAddUser = async (e: FormEvent) => {
     e.preventDefault();
@@ -1039,6 +1167,7 @@ export default function UserManagementPage() {
             saving={saving === row.original._id}
             deleting={deletingId === row.original._id}
             onEdit={() => setEditingUser(row.original)}
+            onResetPassword={() => setResetPasswordUser(row.original)}
             onDelete={() => void handleDeleteUser(row.original)}
           />
         ),
@@ -1201,6 +1330,16 @@ export default function UserManagementPage() {
         intervieweeOptions={intervieweeOptions}
         saving={editingUser != null && saving === editingUser._id}
         onSave={handleUpdate}
+      />
+
+      <ResetPasswordDialog
+        user={resetPasswordUser}
+        open={resetPasswordUser != null}
+        isSelf={resetPasswordUser?._id === myUserId}
+        onOpenChange={(open) => {
+          if (!open) setResetPasswordUser(null);
+        }}
+        onSubmit={handleResetPassword}
       />
 
       <DataTable

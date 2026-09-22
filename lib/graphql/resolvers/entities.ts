@@ -438,6 +438,7 @@ export const entityMutationResolvers = {
       const nextRole =
         args.role !== undefined ? normalizeUserRole(args.role) : normalizeUserRole(existing.role);
       const update: Record<string, unknown> = { updatedAt: new Date() };
+      const becomingBanned = args.banned === true && existing.banned !== true;
       if (typeof args.banned === "boolean") update.banned = args.banned;
       if (args.role !== undefined) update.role = nextRole;
       if (args.name !== undefined) update.name = String(args.name ?? "").trim();
@@ -467,9 +468,34 @@ export const entityMutationResolvers = {
         if (!ids.some((id) => id.equals(oid))) ids.unshift(oid);
         update.accessibleInterviewees = ids;
       }
-      const result = await ctx.db
-        .collection(collections.users)
-        .updateOne({ _id: oid }, { $set: update });
+      const result = await ctx.db.collection(collections.users).updateOne(
+        { _id: oid },
+        becomingBanned ? { $set: update, $inc: { sessionVersion: 1 } } : { $set: update }
+      );
+      if (result.matchedCount === 0) throw notFound("User not found");
+      return { ok: true };
+    }
+  ),
+  resetUserPassword: requireAdmin(
+    async (_p: unknown, args: { id: string; password?: string }, ctx: GraphQLContext) => {
+      const oid = requireValidId(args.id);
+      const password = typeof args.password === "string" ? args.password : "";
+      if (password.length < 8) throw badRequest("Password must be at least 8 characters");
+      const existing = await ctx.db.collection(collections.users).findOne(
+        { _id: oid },
+        { projection: { _id: 1 } }
+      );
+      if (!existing) throw notFound("User not found");
+      const result = await ctx.db.collection(collections.users).updateOne(
+        { _id: oid },
+        {
+          $set: {
+            password: await bcrypt.hash(password, 10),
+            updatedAt: new Date(),
+          },
+          $inc: { sessionVersion: 1 },
+        }
+      );
       if (result.matchedCount === 0) throw notFound("User not found");
       return { ok: true };
     }
