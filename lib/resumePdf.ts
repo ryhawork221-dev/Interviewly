@@ -4,8 +4,8 @@ import path from "path";
 
 /**
  * Shared HTML → PDF pipeline for resume templates (Puppeteer).
- * Fixes multi-page gaps caused by page-break-inside: avoid on large experience blocks,
- * double margins, and missing print media emulation.
+ * Fixes multi-page gaps caused by unbreakable sections: page-break-inside: avoid on
+ * large experience blocks, and CSS grid containers Chrome will not fragment.
  */
 
 function ensurePuppeteerCacheDir(): void {
@@ -94,30 +94,67 @@ body {
   padding: 0 !important;
 }
 
-/* Whole roles with many bullets must split across pages (avoid = huge bottom gaps). */
+/*
+ * Chrome print will not split a CSS grid box. Combined with break-inside: avoid on a
+ * whole job, the next section is pushed to a new page and the rest of the current
+ * page stays blank. Single-column grids become normal flow so they can split.
+ * Keep avoid only on short rows and individual bullets.
+ */
+.resume-section,
+.section-content,
+.entry,
+.entry-main,
+.skills,
+.project-entry {
+  display: block !important;
+  overflow: visible !important;
+}
+
+.resume-section,
+.section-content,
+.entry,
+.entry-main,
+.skills,
+.project-entry,
 .experience-item,
 .education-item,
 .certification-item {
-  page-break-inside: auto !important;
   break-inside: auto !important;
+  page-break-inside: auto !important;
+}
+
+.resume-section > .section-label {
+  margin-bottom: 9px !important;
+}
+
+.entry-meta {
+  margin-top: 6px !important;
 }
 
 .experience-header,
 .education-header,
 .certification-header,
-.section-title {
+.section-title,
+.section-label,
+.entry-title,
+.entry-company,
+.project-name {
   break-after: avoid;
   page-break-after: avoid;
 }
 
-.description-list li {
+.description-list li,
+.bullet-list li {
   break-inside: avoid;
   page-break-inside: avoid;
   orphans: 2;
   widows: 2;
 }
 
-.skill-block {
+.skill-block,
+.skill-entry,
+.education-entry,
+.cert-entry {
   break-inside: avoid;
   page-break-inside: avoid;
 }
