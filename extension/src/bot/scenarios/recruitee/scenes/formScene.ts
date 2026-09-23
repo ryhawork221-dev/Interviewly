@@ -6,6 +6,7 @@ import type { BotSceneHandler } from "../../base";
 import {
   attachResumeFile,
   clickSubmit,
+  coverLetterIsSatisfied,
   fillProfileFields,
   getForm,
   isSubmitButtonEnabled,
@@ -54,11 +55,9 @@ export class RecruiteeFormScene implements BotSceneHandler {
     }
     console.log("[bot] invalid fields to fill", fields);
 
+    // Include file cover-letter so ChatGPT text → PDF blob via the panel.
     const questionFields = fields.filter(
-      (field) =>
-        field.source === "question" &&
-        field.type !== "file" &&
-        answers[field.id] == null
+      (field) => field.source === "question" && answers[field.id] == null
     );
     if (questionFields.length > 0) {
       if (!config.qaPath) throw new Error("Q&A path missing — form has questions to answer");
@@ -72,6 +71,11 @@ export class RecruiteeFormScene implements BotSceneHandler {
   async validate(): Promise<boolean> {
     if (!resumeIsSatisfied()) {
       console.log("[bot] form not yet valid — resume upload pending");
+      return false;
+    }
+
+    if (!coverLetterIsSatisfied()) {
+      console.log("[bot] form not yet valid — cover letter pending");
       return false;
     }
 

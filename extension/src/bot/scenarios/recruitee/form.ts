@@ -3,11 +3,13 @@ import {
   type BotFormField,
   type BotProfileDetail,
 } from "../../types";
-import { loadPageResume } from "../../pageSession";
+import { loadPageCoverLetter, loadPageResume } from "../../pageSession";
 import {
   type CustomQuestion,
+  attachCoverLetterFile,
   attachResumeFile,
   checkSingleCheckbox,
+  coverLetterIsSatisfied,
   customQuestionHasValue,
   customQuestions,
   extractCheckboxOptions,
@@ -15,12 +17,14 @@ import {
   extractSelectOptions,
   fieldIsFilledByName,
   fillCheckboxGroup,
+  fillCoverLetterText,
   fillRadio,
   fillSelectInContainer,
   fillTextInContainer,
   fillTextInputByName,
   fillTextareaInContainer,
   getForm,
+  isCoverLetterRequired,
   isResumeRequired,
   isSingleCheckboxQuestion,
   requiredProfileFieldNames,
@@ -33,6 +37,9 @@ import {
   profileLabelForName,
   RECRUITEE_PROFILE_FIELDS,
 } from "./profileMap";
+
+const COVER_LETTER_FILE_DESCRIPTION =
+  "Provide the full cover letter body as plain text (paragraphs separated by blank lines). It will be converted to PDF and uploaded.";
 
 function customQuestionFieldType(question: CustomQuestion): BotFormField["type"] {
   switch (question.control) {
@@ -78,6 +85,18 @@ export async function extractForm(options: {
       source: "profile",
     };
     if (!onlyInvalid || !resumeIsSatisfied()) fields.push(resumeField);
+  }
+
+  if (isCoverLetterRequired()) {
+    const coverField: BotFormField = {
+      id: RECRUITEE_PROFILE_FIELDS.coverLetter,
+      label: "Cover letter",
+      type: "file",
+      required: true,
+      source: "question",
+      description: COVER_LETTER_FILE_DESCRIPTION,
+    };
+    if (!onlyInvalid || !coverLetterIsSatisfied()) fields.push(coverField);
   }
 
   for (const name of requiredProfileFieldNames(form)) {
@@ -143,6 +162,28 @@ export async function fillForm(
             resume?.dataBase64 &&
             attachResumeFile(resume.dataBase64, resume.filename ?? "resume.pdf")
           ) {
+            filled.push(field.id);
+          } else if (field.required) {
+            missingRequired.push(field.id);
+          }
+        }
+        continue;
+      }
+
+      if (field.id === RECRUITEE_PROFILE_FIELDS.coverLetter) {
+        if (coverLetterIsSatisfied()) {
+          filled.push(field.id);
+        } else {
+          const blob = loadPageCoverLetter(field.id);
+          const text = Array.isArray(answers[field.id])
+            ? (answers[field.id] as string[]).join("\n")
+            : String(answers[field.id] ?? "");
+          if (
+            blob?.dataBase64 &&
+            attachCoverLetterFile(blob.dataBase64, blob.filename ?? "cover letter.pdf")
+          ) {
+            filled.push(field.id);
+          } else if (text.trim() && fillCoverLetterText(text)) {
             filled.push(field.id);
           } else if (field.required) {
             missingRequired.push(field.id);
@@ -228,6 +269,11 @@ export function validateForm(fields: BotFormField[]): { valid: boolean; missing:
   const missing: string[] = [];
   for (const field of fields) {
     if (!field.required) continue;
+
+    if (field.id === RECRUITEE_PROFILE_FIELDS.coverLetter) {
+      if (!coverLetterIsSatisfied()) missing.push(field.id);
+      continue;
+    }
 
     if (
       field.source === "profile" &&

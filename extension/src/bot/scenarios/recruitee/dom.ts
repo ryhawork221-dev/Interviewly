@@ -260,15 +260,17 @@ export function resumeIsSatisfied(): boolean {
   return resumeUploadComplete();
 }
 
-export function attachResumeFile(dataBase64: string, filename: string): boolean {
-  if (resumeUploadComplete()) return true;
-
-  const input = resumeInput();
+function attachFileToInput(
+  input: HTMLInputElement | null,
+  dataBase64: string,
+  filename: string,
+  fallbackName: string
+): boolean {
   if (!(input instanceof HTMLInputElement)) return false;
 
   try {
     const bytes = Uint8Array.from(atob(dataBase64), (c) => c.charCodeAt(0));
-    const file = new File([bytes], filename || "resume.pdf", { type: "application/pdf" });
+    const file = new File([bytes], filename || fallbackName, { type: "application/pdf" });
     const dt = new DataTransfer();
     dt.items.add(file);
     input.files = dt.files;
@@ -278,6 +280,106 @@ export function attachResumeFile(dataBase64: string, filename: string): boolean 
   } catch {
     return false;
   }
+}
+
+export function attachResumeFile(dataBase64: string, filename: string): boolean {
+  if (resumeUploadComplete()) return true;
+  return attachFileToInput(resumeInput(), dataBase64, filename, "resume.pdf");
+}
+
+// --- Cover letter ----------------------------------------------------------
+
+export function coverLetterFileInput(): HTMLInputElement | null {
+  const form = getForm();
+  if (!form) return null;
+  return form.querySelector<HTMLInputElement>(
+    `input[type="file"][name="${RECRUITEE_PROFILE_FIELDS.coverLetter}"]`
+  );
+}
+
+export function coverLetterTextarea(): HTMLTextAreaElement | null {
+  const form = getForm();
+  if (!form) return null;
+  const byName = form.querySelector<HTMLTextAreaElement>(
+    'textarea[name="candidate.coverLetter"], textarea[name="candidate.cover_letter"], textarea[name^="candidate.coverLetter"]'
+  );
+  if (byName) return byName;
+  const section = form
+    .querySelector("[data-cy='cover-letter-switch-button']")
+    ?.closest("section");
+  return section?.querySelector<HTMLTextAreaElement>("textarea") ?? null;
+}
+
+function coverLetterSection(): Element | null {
+  const file = coverLetterFileInput();
+  if (file) return file.closest("section") ?? file.parentElement;
+  const textarea = coverLetterTextarea();
+  if (textarea) return textarea.closest("section") ?? textarea.parentElement;
+  const form = getForm();
+  const switchBtn = form?.querySelector("[data-cy='cover-letter-switch-button']");
+  return switchBtn?.closest("section") ?? null;
+}
+
+export function isCoverLetterRequired(): boolean {
+  const input = coverLetterFileInput();
+  if (input && controlIsRequired(input)) return true;
+  const textarea = coverLetterTextarea();
+  if (textarea && controlIsRequired(textarea)) return true;
+  const section = coverLetterSection();
+  if (!section) return false;
+  const heading = section.querySelector(":scope > label, label, legend");
+  const text = heading?.textContent ?? "";
+  return /\*/.test(text) && /cover\s*letter/i.test(text);
+}
+
+function fileFieldUploadComplete(
+  container: Element | null,
+  input: HTMLInputElement | null
+): boolean {
+  if (container?.querySelector('button[aria-label="Remove"]')) return true;
+  if (input instanceof HTMLInputElement && (input.files?.length ?? 0) > 0) return true;
+  if (!container) return false;
+  return Array.from(container.querySelectorAll<HTMLElement>("div[title]")).some((el) => {
+    const title = (el.getAttribute("title") ?? "").trim();
+    return title.length > 0 && !/upload/i.test(title);
+  });
+}
+
+export function coverLetterUploadComplete(): boolean {
+  return fileFieldUploadComplete(coverLetterSection(), coverLetterFileInput());
+}
+
+function coverLetterTextHasValue(): boolean {
+  return (coverLetterTextarea()?.value ?? "").trim().length > 0;
+}
+
+export function coverLetterIsSatisfied(): boolean {
+  if (!isCoverLetterRequired()) return true;
+  return coverLetterUploadComplete() || coverLetterTextHasValue();
+}
+
+export function attachCoverLetterFile(dataBase64: string, filename: string): boolean {
+  if (coverLetterUploadComplete()) return true;
+  return attachFileToInput(coverLetterFileInput(), dataBase64, filename, "cover letter.pdf");
+}
+
+export function fillCoverLetterText(value: string): boolean {
+  if (!value.trim()) return false;
+  if (coverLetterTextHasValue()) return true;
+
+  let textarea = coverLetterTextarea();
+  if (!textarea) {
+    const form = getForm();
+    const switchBtn = form?.querySelector<HTMLButtonElement>(
+      "[data-cy='cover-letter-switch-button']"
+    );
+    switchBtn?.click();
+    textarea = coverLetterTextarea();
+  }
+  if (!textarea) return false;
+
+  setNativeValue(textarea, value.trim());
+  return coverLetterTextHasValue();
 }
 
 const PROFILE_NAMES_IN_ORDER = [

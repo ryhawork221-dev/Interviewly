@@ -3,6 +3,7 @@ import type { BotProfileDetail } from "../../types";
 /** Recruitee `name` attribute keys for standard application fields. */
 export const RECRUITEE_PROFILE_FIELDS = {
   resume: "candidate.cv",
+  coverLetter: "candidate.coverLetterFile",
   name: "candidate.name",
   email: "candidate.email",
   phone: "candidate.phone",
@@ -28,6 +29,8 @@ export function profileLabelForName(name: string): string {
       return "Phone number";
     case RECRUITEE_PROFILE_FIELDS.resume:
       return "CV or resume";
+    case RECRUITEE_PROFILE_FIELDS.coverLetter:
+      return "Cover letter";
     default:
       return name;
   }
