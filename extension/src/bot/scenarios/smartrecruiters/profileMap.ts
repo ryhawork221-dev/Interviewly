@@ -120,7 +120,7 @@ function formatCity(profile: BotProfileDetail): string {
   return city || state || profile.addressLine1?.trim() || "";
 }
 
-/** National phone digits (US country code is selected by default). */
+/** National phone digits. SmartRecruiters country defaults vary; US (+1) is selected in fillPhone. */
 export function formatPhoneNational(phone?: string): string {
   const digits = (phone ?? "").replace(/\D/g, "");
   if (digits.length === 11 && digits.startsWith("1")) return digits.slice(1);

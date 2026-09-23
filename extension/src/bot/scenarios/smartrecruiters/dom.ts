@@ -10,6 +10,7 @@ import {
   profileQuestionKind,
   type ProfileScreeningKind,
   isProfileQuestionLabel,
+  formatPhoneNational,
   SMARTRECRUITERS_PROFILE_COUNTRY,
   SMARTRECRUITERS_PROFILE_FIELDS,
   SMARTRECRUITERS_SECTION_FIELDS,
@@ -856,57 +857,176 @@ function phoneInput(): HTMLInputElement | null {
   );
 }
 
+function phoneFieldHost(): Element | null {
+  const phoneRoot = phoneHost() ?? document.querySelector("oc-phone-number");
+  return phoneRoot ? deepQuerySelector(phoneRoot, "spl-phone-field") : null;
+}
+
+function phoneCountrySelect(): Element | null {
+  const host = phoneHost() ?? phoneFieldHost();
+  if (!host) return null;
+  return (
+    deepQuerySelector(host, "spl-select.c-spl-phone-field-select") ??
+    deepQuerySelector(host, 'spl-select[splarialabel="Country code"]')
+  );
+}
+
+function parsePhoneFieldJson(): Record<string, unknown> | null {
+  const phoneField = phoneFieldHost();
+  const raw = phoneField?.getAttribute("value") ?? "";
+  if (!raw.trim().startsWith("{")) return null;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function phoneCountryIso(): string {
+  const parsed = parsePhoneFieldJson();
+  const fromJson = typeof parsed?.country === "string" ? parsed.country.trim().toUpperCase() : "";
+  if (fromJson) return fromJson;
+
+  const select = phoneCountrySelect();
+  const fromSelect = (select?.getAttribute("value") ?? "").trim().toUpperCase();
+  return fromSelect;
+}
+
+/** US / NANP (+1) numbers: 10 national digits, or 11 starting with 1. */
+function isNanpPhone(value: string): boolean {
+  const trimmed = value.trim();
+  if (/(?:^|\s)\+1\b/.test(trimmed) || trimmed.startsWith("+1")) return true;
+  const digits = trimmed.replace(/\D/g, "");
+  return digits.length === 10 || (digits.length === 11 && digits.startsWith("1"));
+}
+
+function phoneUsOption(select: Element): HTMLElement | null {
+  const options = Array.from(select.querySelectorAll("spl-select-option")).filter(
+    (el): el is HTMLElement => el instanceof HTMLElement
+  );
+  return options.find((o) => (o.getAttribute("value") ?? "").toUpperCase() === "US") ?? null;
+}
+
+function syncPhoneCountrySelect(select: Element): void {
+  select.setAttribute("value", "US");
+  try {
+    (select as HTMLElement & { value?: string }).value = "US";
+  } catch {
+    // some hosts expose value as a non-writable property
+  }
+  dispatchComposed(select, "input");
+  dispatchComposed(select, "change");
+}
+
+async function ensurePhoneCountryUnitedStates(): Promise<boolean> {
+  if (phoneCountryIso() === "US") return true;
+
+  const select = phoneCountrySelect();
+  if (!select) return false;
+
+  const trigger = deepQuerySelector<HTMLButtonElement>(
+    select,
+    "button.c-spl-select-field, button[role='combobox']"
+  );
+  trigger?.click();
+  await sleep(200);
+
+  const search = deepQuerySelector<HTMLInputElement>(select, "input.c-spl-dropdown-search__input");
+  if (search) {
+    search.focus();
+    setNativeValue(search, SMARTRECRUITERS_PROFILE_COUNTRY);
+    dispatchComposed(search, "input");
+    await sleep(250);
+  }
+
+  const deadline = Date.now() + 4000;
+  while (Date.now() < deadline) {
+    const match = phoneUsOption(select);
+    if (match) {
+      clickSelectOption(match);
+      await sleep(300);
+      if (phoneCountryIso() === "US") return true;
+      break;
+    }
+    await sleep(150);
+  }
+
+  syncPhoneCountrySelect(select);
+  await sleep(150);
+  return phoneCountryIso() === "US";
+}
+
+function syncPhoneFieldValue(national: string, countryIso?: string): void {
+  const phoneField = phoneFieldHost();
+  if (!phoneField) return;
+
+  const parsed = parsePhoneFieldJson();
+  const payload = parsed
+    ? {
+        ...parsed,
+        ...(countryIso ? { country: countryIso } : {}),
+        value: national,
+        number: national,
+        nationalNumber: national,
+        phoneNumber: national,
+      }
+    : countryIso
+      ? { country: countryIso, value: national }
+      : national;
+  const next = typeof payload === "string" ? payload : JSON.stringify(payload);
+
+  phoneField.setAttribute("value", next);
+  try {
+    (phoneField as HTMLElement & { value?: unknown }).value =
+      typeof payload === "string" ? payload : payload;
+  } catch {
+    (phoneField as HTMLElement & { value?: string }).value = next;
+  }
+  dispatchComposed(phoneField, "input");
+  dispatchComposed(phoneField, "change");
+}
+
 export function phoneHasValue(): boolean {
   const input = phoneInput();
   const digits = (input?.value ?? "").replace(/\D/g, "");
-  return digits.length >= 10;
+  if (digits.length < 10) return false;
+  if (isNanpPhone(digits) && phoneCountryIso() !== "US") return false;
+  return true;
 }
 
-export function fillPhone(value: string): boolean {
+export async function fillPhone(value: string): Promise<boolean> {
   if (!value.trim()) return false;
-  if (phoneHasValue()) return true;
+
+  const national = formatPhoneNational(value);
+  const useUsCountry = isNanpPhone(value) || isNanpPhone(national);
+
+  if (useUsCountry) {
+    await ensurePhoneCountryUnitedStates();
+  } else if (phoneHasValue()) {
+    return true;
+  }
 
   const input = phoneInput();
   if (!input) return false;
 
-  const trimmed = value.trim();
-  const digits = trimmed.replace(/\D/g, "");
-  input.focus();
-  setNativeValue(input, trimmed);
-  dispatchComposed(input, "blur");
-  syncHostValue(input, trimmed, ["spl-input"]);
+  const existingDigits = (input.value ?? "").replace(/\D/g, "");
+  if (existingDigits !== national) {
+    input.focus();
+    setNativeValue(input, national);
+    dispatchComposed(input, "blur");
+    syncHostValue(input, national, ["spl-input"]);
+  } else if (useUsCountry) {
+    dispatchComposed(input, "input");
+    dispatchComposed(input, "change");
+    dispatchComposed(input, "blur");
+  }
 
-  const phoneRoot = phoneHost() ?? document.querySelector("oc-phone-number");
-  const phoneField = phoneRoot
-    ? deepQuerySelector(phoneRoot, "spl-phone-field")
-    : null;
-  if (phoneField) {
-    const existing = phoneField.getAttribute("value") ?? "";
-    let next = trimmed;
-    try {
-      const parsed =
-        existing.trim().startsWith("{") ? (JSON.parse(existing) as Record<string, unknown>) : null;
-      if (parsed && typeof parsed === "object") {
-        next = JSON.stringify({
-          ...parsed,
-          number: digits,
-          nationalNumber: digits,
-          phoneNumber: digits,
-        });
-      }
-    } catch {
-      // keep plain string
-    }
-    phoneField.setAttribute("value", next);
-    try {
-      (phoneField as HTMLElement & { value?: unknown }).value = next.startsWith("{")
-        ? JSON.parse(next)
-        : next;
-    } catch {
-      (phoneField as HTMLElement & { value?: string }).value = next;
-    }
-    dispatchComposed(phoneField, "input");
-    dispatchComposed(phoneField, "change");
+  syncPhoneFieldValue(national, useUsCountry ? "US" : undefined);
+
+  const select = phoneCountrySelect();
+  if (useUsCountry && select && phoneCountryIso() !== "US") {
+    syncPhoneCountrySelect(select);
   }
 
   return phoneHasValue();
