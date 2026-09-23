@@ -15,7 +15,7 @@ import { ULTIPRO_SCENES } from "./scenes/constants";
 
 export function detectScene(): Scene {
   if (looksUnreachable()) return DEFAULT_SCENES.unreachable;
-  // "This opportunity is currently not available."
+  // Unavailable, or unpublished detail with an X post link instead of Apply.
   if (isClosedPage()) return DEFAULT_SCENES.closed;
   // ApplicationSubmitted confirmation, or OpportunityDetail "You've already applied".
   if (isSuccessPage()) return DEFAULT_SCENES.success;

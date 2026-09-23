@@ -164,15 +164,44 @@ export function isJobDescriptionPage(url: string = location.href): boolean {
 }
 
 /**
+ * Unpublished opportunity detail keeps the X/Twitter share control and omits
+ * Apply now / Quick apply (`OpportunityIsClosed` / `!isPublished()`).
+ */
+export function hasSharePostInsteadOfApply(): boolean {
+  if (hasApplyNowButton() || !isOpportunityDetailUrl() || isApplyFormPage()) return false;
+  return document.querySelector("[data-automation='twitter-share-button'], #twitterShare") != null;
+}
+
+/** Page data marks the posting closed (`"OpportunityIsClosed":true`). */
+function opportunityMarkedClosed(): boolean {
+  for (const script of document.scripts) {
+    if (/"OpportunityIsClosed"\s*:\s*true/.test(script.textContent ?? "")) return true;
+  }
+  return false;
+}
+
+/** Sidebar "Closed:" label rendered when `!isPublished()`. */
+function hasClosedStatusLabel(): boolean {
+  const updated = document.querySelector("[data-automation='job-updated-date']");
+  if (!updated) return false;
+  const label = (updated.parentElement?.textContent ?? "").replace(/\s+/g, " ");
+  return /\bClosed\s*:/.test(label);
+}
+
+/**
  * Opportunity unavailable / internal-only / removed posting.
  * (`data-automation="opportunity-internal-only-message"` —
  * "This opportunity is currently not available.")
+ * Also an unpublished detail page that shows the X post link instead of Apply.
  */
 export function isClosedPage(): boolean {
   const msg = document.querySelector<HTMLElement>(
     '[data-automation="opportunity-internal-only-message"]'
   );
   if (msg && isVisible(msg)) return true;
+  if (opportunityMarkedClosed() || hasClosedStatusLabel() || hasSharePostInsteadOfApply()) {
+    return true;
+  }
   const text = (document.body?.innerText ?? "").replace(/\s+/g, " ");
   return (
     /this opportunity is currently not available/i.test(text) ||
