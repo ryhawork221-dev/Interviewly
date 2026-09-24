@@ -34,7 +34,10 @@ import {
   isCountryRequired,
   isEducationRequired,
   isExperienceRequired,
+  isNumericTextQuestion,
+  questionPlaceholder,
   isResumeRequired,
+  numericFillValue,
   questionFileUploadHasValue,
   requiredProfileFieldNames,
   resumeIsSatisfied,
@@ -77,7 +80,7 @@ function customQuestionFieldType(question: CustomQuestion): BotFormField["type"]
     case "currency-range":
       return "text";
     default:
-      return "text";
+      return isNumericTextQuestion(question.element, question.label) ? "number" : "text";
   }
 }
 
@@ -200,7 +203,9 @@ export async function extractForm(options: {
           ? fileQuestionDescription(question.label)
           : question.control === "currency-range"
             ? CURRENCY_RANGE_DESCRIPTION
-            : undefined,
+            : question.control === "text" || question.control === "textarea"
+              ? questionPlaceholder(question.element) || undefined
+              : undefined,
       options: fieldOptions?.length ? fieldOptions : undefined,
     });
   }
@@ -333,8 +338,11 @@ export async function fillForm(
         case "currency-range":
           ok = await fillCurrencyRange(question.element, answer);
           break;
-        default:
-          ok = Boolean(value) && fillTextInContainer(question.element, String(value));
+        default: {
+          const text =
+            field.type === "number" ? numericFillValue(String(value)) : String(value);
+          ok = Boolean(text) && fillTextInContainer(question.element, text);
+        }
       }
 
       if (ok) filled.push(field.id);

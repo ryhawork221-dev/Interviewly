@@ -1008,6 +1008,33 @@ export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
   return questions;
 }
 
+const NUMERIC_PLACEHOLDER_RE = /\bnumber\b|\bdigits?\b/i;
+const NUMERIC_LABEL_RE = /\bhow many\b|\bnumber of\b|\byears? of experience\b/i;
+
+/** Free-text question expecting a number (e.g. placeholder "Enter number here", "How many years…"). */
+export function isNumericTextQuestion(container: Element, label: string): boolean {
+  const input = container.querySelector<HTMLInputElement>(VISIBLE_TEXT_INPUT_SELECTOR);
+  if (!input) return false;
+  if (input.type === "number") return true;
+  const mode = (input.getAttribute("inputmode") ?? "").toLowerCase();
+  if (mode === "numeric" || mode === "decimal") return true;
+  if (NUMERIC_PLACEHOLDER_RE.test(input.placeholder ?? "")) return true;
+  return NUMERIC_LABEL_RE.test(label);
+}
+
+export function questionPlaceholder(container: Element): string {
+  const input =
+    container.querySelector<HTMLInputElement>(VISIBLE_TEXT_INPUT_SELECTOR) ??
+    container.querySelector<HTMLTextAreaElement>("textarea");
+  return (input?.placeholder ?? "").replace(/\s+/g, " ").trim();
+}
+
+/** Strip words/symbols so numeric answers like "3 years" or "5+" become "3" / "5". */
+export function numericFillValue(value: string): string {
+  const match = value.replace(/,/g, "").match(/\d+(?:\.\d+)?/);
+  return match ? match[0] : "";
+}
+
 function reactSelectRoot(container: Element): Element | null {
   return (
     container.querySelector(".css-dktw4y-container, .css-fyq6mk-container") ??
