@@ -293,13 +293,7 @@ export function isChatGptComposerReady(): boolean {
 
 /** True when this chat already has at least one message (skip re-seed if still alive). */
 export function hasChatGptConversation(): boolean {
-  if (
-    document.querySelectorAll('[data-message-author-role="assistant"]').length > 0 ||
-    document.querySelectorAll('[data-message-author-role="user"]').length > 0
-  ) {
-    return true;
-  }
-  return document.querySelectorAll("article").length > 0;
+  return assistantMessageRoots().length > 0 || document.querySelectorAll("article, [data-turn-key]").length > 0;
 }
 
 async function waitUntil(
@@ -667,7 +661,7 @@ function isStreaming(): boolean {
 }
 
 function assistantCount(): number {
-  return document.querySelectorAll('[data-message-author-role="assistant"]').length;
+  return assistantMessageRoots().length;
 }
 
 const LANGUAGE_TAGS = new Set([
@@ -685,8 +679,32 @@ function isLanguageTag(value: string): boolean {
   return LANGUAGE_TAGS.has(value.trim().toLowerCase());
 }
 
+/**
+ * Latest ChatGPT UI puts `data-conversation-role="assistant"` on a screen-reader
+ * heading, with the JSON in a sibling `[data-markdown-text-style="assistant-message"]`
+ * `pre > code` block. Older threads still use `[data-message-author-role="assistant"]`.
+ */
+function assistantMessageRoots(): HTMLElement[] {
+  const markdown = [
+    ...document.querySelectorAll<HTMLElement>('[data-markdown-text-style="assistant-message"]'),
+  ];
+  if (markdown.length) return markdown;
+
+  const legacy = [
+    ...document.querySelectorAll<HTMLElement>('[data-message-author-role="assistant"]'),
+  ];
+  if (legacy.length) return legacy;
+
+  const roots: HTMLElement[] = [];
+  for (const turn of document.querySelectorAll<HTMLElement>("[data-turn-key]")) {
+    if (!turn.querySelector('[data-conversation-role="assistant"]')) continue;
+    roots.push(turn);
+  }
+  return roots;
+}
+
 function getLastAssistantRoot(): HTMLElement | null {
-  const messages = document.querySelectorAll<HTMLElement>('[data-message-author-role="assistant"]');
+  const messages = assistantMessageRoots();
   return messages[messages.length - 1] ?? null;
 }
 

@@ -12,9 +12,24 @@ export async function execReadAssistantCode(tabId: number, frameId: number): Pro
       const zwsp = /[\u200B-\u200D\uFEFF]/g;
       const clean = (value: string) => value.replace(zwsp, "").trim();
 
-      const assistants = document.querySelectorAll('[data-message-author-role="assistant"]');
+      const markdown = document.querySelectorAll(
+        '[data-markdown-text-style="assistant-message"]'
+      );
+      const legacy = document.querySelectorAll('[data-message-author-role="assistant"]');
+      const turns = [...document.querySelectorAll("[data-turn-key]")].filter((turn) =>
+        turn.querySelector('[data-conversation-role="assistant"]')
+      );
+      const assistants = markdown.length ? markdown : legacy.length ? legacy : turns;
       const root = assistants[assistants.length - 1];
       if (!root) return "";
+
+      const codes = root.querySelectorAll("code");
+      for (let i = codes.length - 1; i >= 0; i--) {
+        const text = clean(codes[i]?.textContent ?? "");
+        if (text && !/^(json|javascript|typescript|ts|js|text|txt|code)$/i.test(text)) {
+          return text;
+        }
+      }
 
       const readCm = (start: Element | null): string => {
         let node: (Element & {

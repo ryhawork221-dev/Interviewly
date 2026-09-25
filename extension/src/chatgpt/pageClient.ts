@@ -235,10 +235,52 @@ export function extractChatGptAnswer(result: {
 
   const code = (result.code ?? "").trim();
   const text = (result.text ?? "").trim();
-  for (const candidate of [code, sliceJson(code), text, sliceJson(text)]) {
-    if (!candidate || isStub(candidate)) continue;
-    const json = populatedJson(candidate);
-    if (json) return { valid: true, answer: json };
+  for (const candidate of [code, text]) {
+    if (!candidate) continue;
+    for (const objectText of balancedObjects(candidate).reverse()) {
+      if (isStub(objectText)) continue;
+      const json = populatedJson(objectText);
+      if (json) return { valid: true, answer: json };
+    }
+    const sliced = sliceJson(candidate);
+    if (sliced && !isStub(sliced)) {
+      const json = populatedJson(sliced);
+      if (json) return { valid: true, answer: json };
+    }
   }
   return { valid: false, answer: "" };
+}
+
+/** Every balanced `{...}` in order, so a later answers object wins over a seed `{ "answers": {} }`. */
+function balancedObjects(raw: string): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] !== "{") continue;
+    let depth = 0;
+    let inString = false;
+    let escape = false;
+    for (let j = i; j < raw.length; j++) {
+      const ch = raw[j]!;
+      if (inString) {
+        if (escape) escape = false;
+        else if (ch === "\\") escape = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+        continue;
+      }
+      if (ch === "{") depth += 1;
+      else if (ch === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          out.push(raw.slice(i, j + 1));
+          i = j;
+          break;
+        }
+      }
+    }
+  }
+  return out;
 }
