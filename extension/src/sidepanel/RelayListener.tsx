@@ -38,7 +38,7 @@ import {
 const PATH_KEY = "relayListeningPath";
 const PROMPT_KEY = "relayListeningPromptId";
 /** Rotate to a fresh ChatGPT chat after this many job prompts in the current conversation. */
-const NEW_CHAT_EVERY_PROMPTS = 50;
+const NEW_CHAT_EVERY_PROMPTS = 30;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
