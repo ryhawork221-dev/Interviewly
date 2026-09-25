@@ -91,30 +91,12 @@ export async function execInsertPromptText(
           view.dispatch(view.state.tr.insertText(prompt, from, to));
           if (landed()) return { ok: true as const, method: "pm-view" };
         } catch {
-          /* try the next method */
+          /* one execCommand below */
         }
       }
 
-      try {
-        const dataTransfer = new DataTransfer();
-        dataTransfer.setData("text/plain", prompt);
-        editor.dispatchEvent(
-          new ClipboardEvent("paste", {
-            bubbles: true,
-            cancelable: true,
-            clipboardData: dataTransfer,
-          })
-        );
-        if (landed()) return { ok: true as const, method: "paste" };
-      } catch {
-        /* try execCommand */
-      }
-
       focus();
-      const chunk = 2000;
-      for (let i = 0; i < prompt.length; i += chunk) {
-        document.execCommand("insertText", false, prompt.slice(i, i + chunk));
-      }
+      document.execCommand("insertText", false, prompt);
       if (landed()) return { ok: true as const, method: "execCommand" };
       return { ok: false as const };
     },
@@ -122,4 +104,60 @@ export async function execInsertPromptText(
   });
   const result = results?.[0]?.result as { ok?: boolean; method?: string } | undefined;
   return { ok: Boolean(result?.ok), method: result?.method };
+}
+
+/** Remove typed composer text after a file attach so the prompt is not sent twice. */
+export async function execClearPromptText(tabId: number, frameId: number): Promise<void> {
+  await chrome.scripting.executeScript({
+    target: { tabId, frameIds: [frameId] },
+    world: "MAIN",
+    func: () => {
+      const editor =
+        document.querySelector<HTMLElement>(
+          "form[data-chatgpt-composer] .ProseMirror[contenteditable='true']"
+        ) ?? document.querySelector<HTMLElement>(".ProseMirror[contenteditable='true']");
+      if (!editor) return;
+
+      type View = {
+        dispatch?: (tr: unknown) => void;
+        state?: {
+          doc: { content: { size: number } };
+          tr: { delete: (from: number, to: number) => unknown };
+        };
+      };
+
+      const viewOf = (node: Node): View | null => {
+        const view = (node as Node & { pmViewDesc?: { view?: View } }).pmViewDesc?.view;
+        return view?.state?.tr && typeof view.dispatch === "function" ? view : null;
+      };
+
+      let view = viewOf(editor);
+      if (!view && editor instanceof Element) {
+        for (const child of editor.querySelectorAll("*")) {
+          view = viewOf(child);
+          if (view) break;
+        }
+      }
+      if (view?.state && view.dispatch) {
+        const size = view.state.doc.content.size;
+        if (size > 2) {
+          try {
+            view.dispatch(view.state.tr.delete(1, size - 1));
+            return;
+          } catch {
+            /* select-all fallback */
+          }
+        }
+      }
+
+      editor.focus();
+      const selection = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(editor);
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      document.execCommand("selectAll", false);
+      document.execCommand("delete", false);
+    },
+  });
 }

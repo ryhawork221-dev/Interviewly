@@ -160,8 +160,8 @@ async function selectAllInComposer(debuggee: chrome.debugger.Debuggee): Promise<
 }
 
 /**
- * Select-all + trusted insert into the focused ChatGPT composer.
- * Long text is inserted in chunks so ProseMirror does not freeze on one insertText.
+ * Select-all + one trusted insert into the focused ChatGPT composer.
+ * Long prompts are attached as a file instead; chunked insertText is too slow.
  */
 export async function cdpInsertTextChatGpt(
   tabId: number,
@@ -173,11 +173,7 @@ export async function cdpInsertTextChatGpt(
   const debuggee = await findChatGptFrameDebuggee(tabId, logicalFrameId);
   await selectAllInComposer(debuggee);
   await sleep(20);
-  const chunk = 1000;
-  for (let i = 0; i < text.length; i += chunk) {
-    await sendCommandOn(debuggee, "Input.insertText", { text: text.slice(i, i + chunk) });
-    if (i + chunk < text.length) await sleep(20);
-  }
+  await sendCommandOn(debuggee, "Input.insertText", { text });
   logCdp("insertText", {
     tabId,
     logicalFrameId,

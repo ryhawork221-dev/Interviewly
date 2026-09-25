@@ -116,37 +116,25 @@ export async function execAttachPromptFile(
         return true;
       };
 
-      // Prefer drop — ChatGPT's composer is a drop target and does not need a wired file input.
-      const dropTargets: Element[] = [];
-      const composerBody = document.querySelector("[data-composer-body]");
-      const promptEl =
-        document.querySelector("form[data-chatgpt-composer] .ProseMirror[contenteditable='true']") ??
-        document.querySelector("#prompt-textarea") ??
-        document.querySelector(".ProseMirror[contenteditable='true']");
-      if (composerBody) dropTargets.push(composerBody);
-      if (promptEl && promptEl !== composerBody) dropTargets.push(promptEl);
-      if (form && !dropTargets.includes(form)) dropTargets.push(form);
-      for (const target of dropTargets) {
-        if (dropOnto(target)) {
-          if (alreadyAttached()) return { ok: true, method: "drop" };
-          // Drop may be async — still report attempted so caller waits for chip.
-          return { ok: true, method: "drop" };
-        }
-      }
-
-      // Search form + document for file inputs (menu portals may live outside the form).
+      // File input only. Dropping onto the ProseMirror also types the file contents into the editor.
       const inputs = [
         ...root.querySelectorAll<HTMLInputElement>('input[type="file"]'),
         ...document.querySelectorAll<HTMLInputElement>('input[type="file"]'),
       ].filter((input, index, all) => all.indexOf(input) === index && acceptOk(input));
 
-      for (let i = inputs.length - 1; i >= 0; i--) {
-        const input = inputs[i]!;
+      const unrestricted = inputs.filter((input) => !(input.accept ?? "").trim());
+      const ordered = [...unrestricted, ...inputs.filter((input) => !unrestricted.includes(input))];
+      for (let i = ordered.length - 1; i >= 0; i--) {
+        const input = ordered[i]!;
         if (!setFiles(input)) continue;
         if (callReactOnChange(input)) return { ok: true, method: "react-onchange" };
         input.dispatchEvent(new Event("input", { bubbles: true }));
         input.dispatchEvent(new Event("change", { bubbles: true }));
         return { ok: true, method: "input-change" };
+      }
+
+      if (form && dropOnto(form)) {
+        return { ok: true, method: "drop" };
       }
 
       return { ok: false };

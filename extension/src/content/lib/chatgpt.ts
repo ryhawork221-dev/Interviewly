@@ -382,6 +382,8 @@ function promptLooksSet(prompt: string): boolean {
 }
 
 const LOCAL_INSERT_MAX_CHARS = 400;
+/** Longer than this is attached once as a file. Do not also type it into the editor. */
+const FILE_PROMPT_MIN_CHARS = 1200;
 
 function pastePlainText(target: HTMLElement, text: string): boolean {
   try {
@@ -456,8 +458,8 @@ async function insertPromptInPage(prompt: string): Promise<boolean> {
   const inserted = await chrome.runtime
     .sendMessage({ action: "chatgptInsertPromptText", text: prompt })
     .catch((error: unknown) => ({ ok: false, error: String(error) }));
-  const landed = await waitUntil(() => promptIsReady(prompt), {
-    timeoutMs: 8000,
+  const landed = await waitUntil(() => promptLooksSet(prompt), {
+    timeoutMs: 4000,
     intervalMs: 150,
     label: "page-insert-landed",
   });
@@ -480,6 +482,9 @@ async function attachPromptFile(prompt: string): Promise<boolean> {
     intervalMs: 200,
     label: "attach-landed",
   });
+  if (landed) {
+    await chrome.runtime.sendMessage({ action: "chatgptClearPromptText" }).catch(() => {});
+  }
   logChatGpt("attach-file", {
     ms: Date.now() - started,
     attached,
@@ -497,8 +502,8 @@ async function cdpInsertPrompt(prompt: string): Promise<boolean> {
   const insert = await chrome.runtime
     .sendMessage({ action: "chatgptCdpInsertText", logicalFrameId, text: prompt })
     .catch((error: unknown) => ({ ok: false, error: String(error) }));
-  const landed = await waitUntil(() => promptIsReady(prompt), {
-    timeoutMs: 8000,
+  const landed = await waitUntil(() => promptLooksSet(prompt), {
+    timeoutMs: 4000,
     intervalMs: 150,
     label: "insert-landed",
   });
@@ -513,16 +518,32 @@ async function cdpInsertPrompt(prompt: string): Promise<boolean> {
 
 async function fillComposer(prompt: string): Promise<void> {
   const started = Date.now();
-  if (promptIsReady(prompt)) {
+  const inputEl = getPromptInput() ?? getComposerHost();
+  if (!inputEl) throw new Error("Prompt input not found.");
+
+  if (prompt.length >= FILE_PROMPT_MIN_CHARS) {
+    if (hasPromptFileAttachment() && !isFileUploading()) {
+      await chrome.runtime.sendMessage({ action: "chatgptClearPromptText" }).catch(() => {});
+      logChatGpt("fill:file-already", { ms: Date.now() - started, snapshot: getComposerSnapshot() });
+      return;
+    }
+    if (promptLooksSet(prompt)) {
+      logChatGpt("fill:already-set", { ms: 0, snapshot: getComposerSnapshot() });
+      return;
+    }
+    await clearComposerAttachments();
+    const attached = await attachPromptFile(prompt);
+    logChatGpt("fill-file", { ms: Date.now() - started, ok: attached, snapshot: getComposerSnapshot() });
+    if (attached || hasPromptFileAttachment()) return;
+    throw new Error("Unable to attach prompt file.");
+  }
+
+  if (promptLooksSet(prompt)) {
     logChatGpt("fill:already-set", { ms: 0, snapshot: getComposerSnapshot() });
     return;
   }
 
   await clearComposerAttachments();
-
-  const inputEl = getPromptInput() ?? getComposerHost();
-  if (!inputEl) throw new Error("Prompt input not found.");
-
   clickLikeUser(inputEl);
 
   if (inputEl instanceof HTMLTextAreaElement) {
@@ -545,18 +566,14 @@ async function fillComposer(prompt: string): Promise<void> {
     }
   }
 
-  if (prompt.length <= LOCAL_INSERT_MAX_CHARS) {
-    const local = setPromptValueLocal(prompt);
-    logChatGpt("fill-local", { ms: Date.now() - started, ok: local, snapshot: getComposerSnapshot() });
-    if (local || promptIsReady(prompt)) return;
+  if (setPromptValueLocal(prompt) || promptLooksSet(prompt)) {
+    logChatGpt("fill-local", { ms: Date.now() - started, snapshot: getComposerSnapshot() });
+    return;
   }
 
   const inserted = await cdpInsertPrompt(prompt);
   logChatGpt("fill-cdp", { ms: Date.now() - started, ok: inserted, snapshot: getComposerSnapshot() });
-  if (inserted || promptIsReady(prompt)) return;
-
-  const attached = await attachPromptFile(prompt);
-  if (attached || promptIsReady(prompt)) return;
+  if (inserted || promptLooksSet(prompt)) return;
 
   throw new Error("Unable to set prompt text (composer not accepting input).");
 }
