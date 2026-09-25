@@ -15,18 +15,31 @@ export async function execAttachPromptFile(
     world: "MAIN",
     func: (prompt: string, name: string) => {
       const form =
+        document.querySelector("form[data-chatgpt-composer]") ??
+        document.querySelector("form[data-thread-find-composer]") ??
         document.querySelector("form[data-type='unified-composer']") ??
-        document.querySelector("form");
+        document.querySelector("[data-composer-body]")?.closest("form") ??
+        document.querySelector(".ProseMirror[contenteditable='true']")?.closest("form") ??
+        null;
       const root: ParentNode = form ?? document;
 
       const alreadyAttached = () =>
         [...root.querySelectorAll<HTMLElement>(
-          '[role="group"], [class*="file-tile"], [data-testid*="file"], button[name="expand-file-tile"]'
+          '[data-composer-attachments] [class*="composer-attachment"], [role="group"], [class*="file-tile"], [data-testid*="file"], button[name="expand-file-tile"]'
         )].some((node) => {
           if (node.getAttribute("name") === "expand-file-tile") return true;
           const label = `${node.getAttribute("aria-label") ?? ""} ${node.innerText ?? ""}`;
-          return /\.txt\b/i.test(label) || /document/i.test(label);
-        });
+          return (
+            /\.txt\b/i.test(label) ||
+            /pasted text/i.test(label) ||
+            /document/i.test(label)
+          );
+        }) ||
+        [...root.querySelectorAll("button")].some((btn) =>
+          /remove pasted text|remove prompt|remove file|remove attachment/i.test(
+            btn.getAttribute("aria-label") ?? ""
+          )
+        );
       if (alreadyAttached()) return { ok: true, method: "already" };
 
       const file = new File([prompt], name, { type: "text/plain" });
@@ -106,7 +119,10 @@ export async function execAttachPromptFile(
       // Prefer drop — ChatGPT's composer is a drop target and does not need a wired file input.
       const dropTargets: Element[] = [];
       const composerBody = document.querySelector("[data-composer-body]");
-      const promptEl = document.querySelector("#prompt-textarea");
+      const promptEl =
+        document.querySelector("form[data-chatgpt-composer] .ProseMirror[contenteditable='true']") ??
+        document.querySelector("#prompt-textarea") ??
+        document.querySelector(".ProseMirror[contenteditable='true']");
       if (composerBody) dropTargets.push(composerBody);
       if (promptEl && promptEl !== composerBody) dropTargets.push(promptEl);
       if (form && !dropTargets.includes(form)) dropTargets.push(form);

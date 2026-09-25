@@ -3,6 +3,10 @@ import { parseJsonFromChatGpt } from "../../parseResumeJson";
 
 const SELECTORS = {
   input: [
+    "form[data-chatgpt-composer] .ProseMirror[contenteditable='true']",
+    "form[data-thread-find-composer] .ProseMirror[contenteditable='true']",
+    "[data-composer-body] .ProseMirror[contenteditable='true']",
+    ".ProseMirror[aria-label='Ask ChatGPT']",
     "div#prompt-textarea.ProseMirror",
     "#prompt-textarea[contenteditable='true']",
     "#prompt-textarea[contenteditable='plaintext-only']",
@@ -15,6 +19,7 @@ const SELECTORS = {
     "textarea[data-id='root']",
     "[contenteditable='true'][data-placeholder]",
     "[contenteditable='plaintext-only'][data-placeholder]",
+    "p[data-placeholder='Ask ChatGPT']",
     "p[data-placeholder='Ask anything']",
     "p[data-placeholder='Work on anything.']",
     "p[data-placeholder='Work on anything']",
@@ -22,6 +27,9 @@ const SELECTORS = {
     "[data-placeholder]",
   ],
   sendBtn: [
+    "form[data-chatgpt-composer] button[type='submit'][aria-label='Send']",
+    "form[data-chatgpt-composer] button[aria-label='Send']",
+    "[data-composer-footer-responsive] button[type='submit']",
     "#composer-submit-button",
     "button[data-testid='send-button']",
     "button[data-testid='composer-send-button']",
@@ -61,17 +69,27 @@ function isVisible(el: HTMLElement): boolean {
 
 function getFirstElement<T extends Element>(selectors: string[]): T | null {
   for (const selector of selectors) {
-    const el = document.querySelector(selector);
-    if (el instanceof HTMLElement && isVisible(el)) return el as unknown as T;
+    for (const el of document.querySelectorAll(selector)) {
+      if (el instanceof HTMLElement && isVisible(el)) return el as unknown as T;
+    }
   }
   return null;
+}
+
+function isComposerShell(el: HTMLElement): HTMLElement | null {
+  return el.closest<HTMLElement>(
+    "form[data-chatgpt-composer], form[data-thread-find-composer], [data-composer-body], [data-composer-input-layout]"
+  );
 }
 
 function isVisiblePromptInput(el: HTMLElement): boolean {
   if (el instanceof HTMLTextAreaElement && el.classList.contains("wcDTda_fallbackTextarea")) {
     return false;
   }
-  return isVisible(el);
+  if (isVisible(el)) return true;
+  // An empty ProseMirror collapses to 0×0; the composer shell around it stays on screen.
+  const shell = isComposerShell(el);
+  return Boolean(shell && isVisible(shell));
 }
 
 function isEditable(el: HTMLElement): boolean {
@@ -89,16 +107,29 @@ function resolveEditable(el: HTMLElement): HTMLElement | null {
   return isVisiblePromptInput(el) ? el : null;
 }
 
+function getComposerForm(): HTMLElement | null {
+  return (
+    document.querySelector<HTMLElement>("form[data-chatgpt-composer]") ??
+    document.querySelector<HTMLElement>("form[data-thread-find-composer]") ??
+    document.querySelector<HTMLElement>('form[data-type="unified-composer"]') ??
+    document.querySelector<HTMLElement>("[data-composer-body]")?.closest("form") ??
+    document.querySelector<HTMLElement>(".ProseMirror[contenteditable='true']")?.closest("form") ??
+    null
+  );
+}
+
 function getPromptInput(): HTMLElement | null {
-  for (const selector of SELECTORS.input) {
-    const el = document.querySelector(selector);
-    if (!(el instanceof HTMLElement) || !isVisiblePromptInput(el)) continue;
-    const resolved = resolveEditable(el);
-    if (resolved) return resolved;
+  const form = getComposerForm();
+  const roots: ParentNode[] = form ? [form, document] : [document];
+  for (const root of roots) {
+    for (const selector of SELECTORS.input) {
+      for (const el of root.querySelectorAll(selector)) {
+        if (!(el instanceof HTMLElement) || !isVisiblePromptInput(el)) continue;
+        const resolved = resolveEditable(el);
+        if (resolved) return resolved;
+      }
+    }
   }
-  const form =
-    document.querySelector("form[data-type='unified-composer']") ??
-    document.querySelector("form");
   const fromForm = form?.querySelector<HTMLElement>(
     "[contenteditable='true'], [contenteditable='plaintext-only'], textarea"
   );
@@ -107,20 +138,15 @@ function getPromptInput(): HTMLElement | null {
 }
 
 function getComposerHost(): HTMLElement | null {
+  const form = getComposerForm();
   return (
     getPromptInput() ??
+    form?.querySelector<HTMLElement>(".ProseMirror[contenteditable='true'], #prompt-textarea, [data-placeholder]") ??
     document.querySelector<HTMLElement>("#prompt-textarea") ??
-    document.querySelector<HTMLElement>("[data-placeholder]") ??
-    document.querySelector<HTMLElement>(".ProseMirror")
+    document.querySelector<HTMLElement>(".ProseMirror[contenteditable='true']")
   );
 }
 
-function getComposerForm(): HTMLElement | null {
-  return (
-    document.querySelector<HTMLElement>('form[data-type="unified-composer"]') ??
-    document.querySelector("form")
-  );
-}
 
 const REMOVE_FILE_BTN_RE = /remove (file|attachment)|remove prompt|pasted text/i;
 
@@ -135,16 +161,36 @@ function isPromptFileLabel(label: string): boolean {
   );
 }
 
+function attachmentLabel(el: HTMLElement): string {
+  return `${el.getAttribute("aria-label") ?? ""} ${el.innerText ?? el.textContent ?? ""}`;
+}
+
 function promptFileTiles(): HTMLElement[] {
   const form = getComposerForm();
   if (!form) return [];
+  const tiles: HTMLElement[] = [];
+  const seen = new Set<HTMLElement>();
+  const push = (node: HTMLElement) => {
+    if (seen.has(node)) return;
+    seen.add(node);
+    tiles.push(node);
+  };
+
+  // Current composer: chips live under [data-composer-attachments], e.g. "Pasted text(…).txt".
+  for (const chip of form.querySelectorAll<HTMLElement>(
+    '[data-composer-attachments] [class*="composer-attachment"]'
+  )) {
+    if (chip.parentElement?.closest('[class*="composer-attachment"]')) continue;
+    const label = attachmentLabel(chip);
+    if (isPromptFileLabel(label) || /\.txt\b/i.test(label) || label.trim().length > 0) push(chip);
+  }
+
   const nodes = form.querySelectorAll<HTMLElement>(
     '[role="group"], [class*="file-tile"], [data-testid*="file"]'
   );
-  const tiles: HTMLElement[] = [];
   for (const node of nodes) {
-    const label = `${node.getAttribute("aria-label") ?? ""} ${node.innerText ?? ""}`;
-    if (isPromptFileLabel(label) || /\.txt\b/i.test(label)) tiles.push(node);
+    const label = attachmentLabel(node);
+    if (isPromptFileLabel(label) || /\.txt\b/i.test(label)) push(node);
   }
   return tiles;
 }
@@ -154,8 +200,15 @@ function hasPromptFileAttachment(): boolean {
   if (!form) return false;
   if (form.querySelector('button[name="expand-file-tile"]')) return true;
   if (promptFileTiles().length > 0) return true;
-  return Boolean(
-    form.querySelector('[data-testid="library-file-icon"], [data-library-file-icon-kind="document"]')
+  if (form.querySelector('[data-testid="library-file-icon"], [data-library-file-icon-kind="document"]')) {
+    return true;
+  }
+  const attachments = form.querySelector("[data-composer-attachments]");
+  if (!attachments) return false;
+  const label = attachments.textContent ?? "";
+  if (isPromptFileLabel(label) || /\.txt\b/i.test(label)) return true;
+  return [...attachments.querySelectorAll("button")].some((btn) =>
+    REMOVE_FILE_BTN_RE.test(btn.getAttribute("aria-label") ?? "")
   );
 }
 
@@ -166,6 +219,12 @@ function isVisibleIndicator(el: Element | null): boolean {
 function isFileUploading(): boolean {
   const form = getComposerForm();
   if (!form) return false;
+  const attachments = form.querySelector("[data-composer-attachments]");
+  if (
+    attachments?.querySelector("[role='progressbar'], [class*='animate-spin'], [aria-busy='true']")
+  ) {
+    return true;
+  }
   if (isVisibleIndicator(form.querySelector(".cursor-wait"))) return true;
   if (isVisibleIndicator(form.querySelector('[aria-busy="true"]'))) return true;
   for (const tile of promptFileTiles()) {
@@ -305,6 +364,11 @@ function composerText(): string {
   const input = getPromptInput();
   if (!input) return "";
   if (input instanceof HTMLTextAreaElement) return input.value;
+  // Placeholder paragraph ("Ask ChatGPT") is not entered text.
+  const emptyOnly =
+    Boolean(input.querySelector("[data-empty-paragraph]")) &&
+    !input.querySelector("p:not([data-empty-paragraph])");
+  if (emptyOnly) return "";
   return (input.innerText ?? input.textContent ?? "").replace(/\u00a0/g, " ");
 }
 
@@ -459,16 +523,37 @@ async function fillComposer(prompt: string): Promise<void> {
   throw new Error("Unable to set prompt text (composer not accepting input).");
 }
 
+function getSendButton(): HTMLButtonElement | null {
+  const form = getComposerForm();
+  const roots: ParentNode[] = form ? [form, document] : [document];
+  const seen = new Set<HTMLButtonElement>();
+  const candidates: HTMLButtonElement[] = [];
+  for (const root of roots) {
+    for (const selector of SELECTORS.sendBtn) {
+      for (const el of root.querySelectorAll(selector)) {
+        if (!(el instanceof HTMLButtonElement) || seen.has(el)) continue;
+        seen.add(el);
+        if (!isSubmitEnabled(el) || el.hidden) continue;
+        const style = getComputedStyle(el);
+        if (style.display === "none" || style.visibility === "hidden") continue;
+        candidates.push(el);
+      }
+    }
+  }
+  return candidates.find((el) => isVisible(el)) ?? candidates[0] ?? null;
+}
+
 function clickSendPrompt(): boolean {
-  const btn = getFirstElement<HTMLButtonElement>(SELECTORS.sendBtn);
-  if (!btn || !isSubmitEnabled(btn)) return false;
+  const btn = getSendButton();
+  if (!btn) return false;
+  // Synthetic click only. requestSubmit/HTMLElement.click() would submit the form
+  // and reload the iframe when React does not cancel the default action.
   clickLikeUser(btn);
   return true;
 }
 
 function isSendButtonAvailable(): boolean {
-  const btn = getFirstElement<HTMLButtonElement>(SELECTORS.sendBtn);
-  return Boolean(btn && isSubmitEnabled(btn));
+  return Boolean(getSendButton());
 }
 
 function sendViaEnterKey(): boolean {
