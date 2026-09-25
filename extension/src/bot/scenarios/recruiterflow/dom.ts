@@ -76,7 +76,7 @@ export function getForm(): HTMLFormElement | null {
 }
 
 export function hasApplyForm(): boolean {
-  if (hasApplySuccess()) return false;
+  if (isSuccessPage()) return false;
   if (isClosedPage()) return false;
   const form = getForm();
   if (!form) return false;
@@ -101,8 +101,39 @@ export function hasApplySuccess(): boolean {
   return /thank you for applying/i.test(text);
 }
 
+/** Toast can auto-hide, so remember once it has been seen on this page. */
+let alreadyAppliedSeen = false;
+
+/**
+ * Status toast after submit:
+ * `.rf-careers-status-success-text` "You have already applied to this job."
+ */
+export function hasAlreadyAppliedToast(): boolean {
+  if (alreadyAppliedSeen) return true;
+  const nodes = document.querySelectorAll(
+    ".rf-careers-status-success-text, .rf-careers-status-message-container"
+  );
+  for (const node of Array.from(nodes)) {
+    const text = (node.textContent ?? "").replace(/\s+/g, " ").trim();
+    if (/already applied/i.test(text)) {
+      alreadyAppliedSeen = true;
+      return true;
+    }
+  }
+  return false;
+}
+
+export async function waitForAlreadyAppliedToast(timeoutMs = 5000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (hasAlreadyAppliedToast() || hasApplySuccess()) return hasAlreadyAppliedToast();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  return hasAlreadyAppliedToast();
+}
+
 export function isSuccessPage(): boolean {
-  return hasApplySuccess();
+  return hasApplySuccess() || hasAlreadyAppliedToast();
 }
 
 export function isClosedPage(): boolean {
