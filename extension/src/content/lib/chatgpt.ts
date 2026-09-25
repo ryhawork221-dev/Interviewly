@@ -477,12 +477,23 @@ async function attachPromptFile(prompt: string): Promise<boolean> {
   const attached = await chrome.runtime
     .sendMessage({ action: "chatgptAttachPromptFile", text: prompt, fileName: "prompt.txt" })
     .catch((error: unknown) => ({ ok: false, error: String(error) }));
-  const landed = await waitUntil(() => hasPromptFileAttachment() && !isFileUploading(), {
-    timeoutMs: 15000,
-    intervalMs: 200,
-    label: "attach-landed",
-  });
-  if (landed) {
+  const landed = await waitUntil(
+    () => (hasPromptFileAttachment() && !isFileUploading()) || promptLooksSet(prompt),
+    { timeoutMs: 8000, intervalMs: 200, label: "attach-landed" }
+  );
+  if (!hasPromptFileAttachment() && promptLooksSet(prompt)) {
+    await waitUntil(() => hasPromptFileAttachment(), {
+      timeoutMs: 1500,
+      intervalMs: 150,
+      label: "paste-became-file",
+    });
+  }
+  if (hasPromptFileAttachment()) {
+    await waitUntil(() => hasPromptFileAttachment() && !isFileUploading(), {
+      timeoutMs: 15000,
+      intervalMs: 200,
+      label: "file-upload-done",
+    });
     await chrome.runtime.sendMessage({ action: "chatgptClearPromptText" }).catch(() => {});
   }
   logChatGpt("attach-file", {
@@ -534,7 +545,7 @@ async function fillComposer(prompt: string): Promise<void> {
     await clearComposerAttachments();
     const attached = await attachPromptFile(prompt);
     logChatGpt("fill-file", { ms: Date.now() - started, ok: attached, snapshot: getComposerSnapshot() });
-    if (attached || hasPromptFileAttachment()) return;
+    if (attached || hasPromptFileAttachment() || promptLooksSet(prompt)) return;
     throw new Error("Unable to attach prompt file.");
   }
 

@@ -116,7 +116,41 @@ export async function execAttachPromptFile(
         return true;
       };
 
-      // File input only. Dropping onto the ProseMirror also types the file contents into the editor.
+      // One paste. ChatGPT turns a long paste into a single "Pasted text….txt" chip.
+      // The hidden file inputs on the empty home composer are not wired, so onChange never attaches.
+      const editor =
+        document.querySelector<HTMLElement>(
+          "form[data-chatgpt-composer] .ProseMirror[contenteditable='true']"
+        ) ??
+        document.querySelector<HTMLElement>("[data-composer-body] .ProseMirror[contenteditable='true']") ??
+        document.querySelector<HTMLElement>(".ProseMirror[contenteditable='true']");
+      if (editor) {
+        editor.focus();
+        const selection = window.getSelection();
+        if (selection) {
+          const paragraph = editor.querySelector("p") ?? editor;
+          const range = document.createRange();
+          range.selectNodeContents(paragraph);
+          range.collapse(false);
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
+        try {
+          const dataTransfer = new DataTransfer();
+          dataTransfer.setData("text/plain", prompt);
+          editor.dispatchEvent(
+            new ClipboardEvent("paste", {
+              bubbles: true,
+              cancelable: true,
+              clipboardData: dataTransfer,
+            })
+          );
+          return { ok: true, method: "paste" };
+        } catch {
+          /* fall through to the file input */
+        }
+      }
+
       const inputs = [
         ...root.querySelectorAll<HTMLInputElement>('input[type="file"]'),
         ...document.querySelectorAll<HTMLInputElement>('input[type="file"]'),
