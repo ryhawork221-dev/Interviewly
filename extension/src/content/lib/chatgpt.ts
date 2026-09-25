@@ -364,12 +364,14 @@ function composerText(): string {
   const input = getPromptInput();
   if (!input) return "";
   if (input instanceof HTMLTextAreaElement) return input.value;
-  // Placeholder paragraph ("Ask ChatGPT") is not entered text.
+  const raw = (input.innerText ?? input.textContent ?? "").replace(/\u00a0/g, " ");
+  // Placeholder paragraph ("Ask ChatGPT") is not entered text. Keep real text even if
+  // the empty-paragraph attribute has not been cleared yet.
   const emptyOnly =
     Boolean(input.querySelector("[data-empty-paragraph]")) &&
     !input.querySelector("p:not([data-empty-paragraph])");
-  if (emptyOnly) return "";
-  return (input.innerText ?? input.textContent ?? "").replace(/\u00a0/g, " ");
+  if (emptyOnly && raw.replace(/\s+/g, "").length === 0) return "";
+  return raw;
 }
 
 function promptLooksSet(prompt: string): boolean {
@@ -447,6 +449,46 @@ function setPromptValueLocal(prompt: string): boolean {
   return promptIsReady(prompt);
 }
 
+async function insertPromptInPage(prompt: string): Promise<boolean> {
+  const started = Date.now();
+  const host = getPromptInput() ?? getComposerHost();
+  if (host) clickLikeUser(host);
+  const inserted = await chrome.runtime
+    .sendMessage({ action: "chatgptInsertPromptText", text: prompt })
+    .catch((error: unknown) => ({ ok: false, error: String(error) }));
+  const landed = await waitUntil(() => promptIsReady(prompt), {
+    timeoutMs: 8000,
+    intervalMs: 150,
+    label: "page-insert-landed",
+  });
+  logChatGpt("page-insert", {
+    ms: Date.now() - started,
+    inserted,
+    looksSet: landed,
+    snapshot: getComposerSnapshot(),
+  });
+  return landed;
+}
+
+async function attachPromptFile(prompt: string): Promise<boolean> {
+  const started = Date.now();
+  const attached = await chrome.runtime
+    .sendMessage({ action: "chatgptAttachPromptFile", text: prompt, fileName: "prompt.txt" })
+    .catch((error: unknown) => ({ ok: false, error: String(error) }));
+  const landed = await waitUntil(() => hasPromptFileAttachment() && !isFileUploading(), {
+    timeoutMs: 15000,
+    intervalMs: 200,
+    label: "attach-landed",
+  });
+  logChatGpt("attach-file", {
+    ms: Date.now() - started,
+    attached,
+    looksSet: landed,
+    snapshot: getComposerSnapshot(),
+  });
+  return landed;
+}
+
 async function cdpInsertPrompt(prompt: string): Promise<boolean> {
   const logicalFrameId = getLogicalFrameId();
   const started = Date.now();
@@ -496,18 +538,9 @@ async function fillComposer(prompt: string): Promise<void> {
     }
   } else {
     const editableRoot = getContentEditableRoot(inputEl) ?? inputEl;
-    clearContentEditable(editableRoot);
-    pastePlainText(editableRoot, prompt);
-    dispatchInputEvents(editableRoot);
-    logChatGpt("fill-paste", { ms: Date.now() - started, snapshot: getComposerSnapshot() });
-
-    if (
-      await waitUntil(() => promptIsReady(prompt), {
-        timeoutMs: 8000,
-        intervalMs: 150,
-        label: "paste-landed",
-      })
-    ) {
+    clickLikeUser(editableRoot);
+    if (await insertPromptInPage(prompt)) {
+      logChatGpt("fill-page", { ms: Date.now() - started, snapshot: getComposerSnapshot() });
       return;
     }
   }
@@ -516,9 +549,14 @@ async function fillComposer(prompt: string): Promise<void> {
     const local = setPromptValueLocal(prompt);
     logChatGpt("fill-local", { ms: Date.now() - started, ok: local, snapshot: getComposerSnapshot() });
     if (local || promptIsReady(prompt)) return;
-    const inserted = await cdpInsertPrompt(prompt);
-    if (inserted || promptIsReady(prompt)) return;
   }
+
+  const inserted = await cdpInsertPrompt(prompt);
+  logChatGpt("fill-cdp", { ms: Date.now() - started, ok: inserted, snapshot: getComposerSnapshot() });
+  if (inserted || promptIsReady(prompt)) return;
+
+  const attached = await attachPromptFile(prompt);
+  if (attached || promptIsReady(prompt)) return;
 
   throw new Error("Unable to set prompt text (composer not accepting input).");
 }

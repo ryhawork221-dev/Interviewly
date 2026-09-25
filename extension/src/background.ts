@@ -6,6 +6,7 @@ import {
   releaseChatGptTabKeepAlive,
 } from "./chatgpt/keepAlive";
 import { execAttachPromptFile } from "./chatgpt/attachPromptFileMain";
+import { execInsertPromptText } from "./chatgpt/insertPromptTextMain";
 import { execReadAssistantCode } from "./chatgpt/readAssistantCodeMain";
 import {
   CHATGPT_PAGE_PORT,
@@ -244,6 +245,25 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     void releaseAllChatGptTabKeepAlives()
       .then(() => sendResponse({ ok: true }))
       .catch(() => sendResponse({ ok: true }));
+    return true;
+  }
+
+  if (msg?.action === "chatgptInsertPromptText") {
+    const tabId = sender.tab?.id;
+    const frameId = sender.frameId;
+    const text = typeof msg.text === "string" ? msg.text : "";
+    if (tabId == null || typeof frameId !== "number" || !text) {
+      sendResponse({ ok: false });
+      return true;
+    }
+    void execInsertPromptText(tabId, frameId, text)
+      .then((result) => sendResponse(result))
+      .catch((error) =>
+        sendResponse({
+          ok: false,
+          error: error instanceof Error ? error.message : "MAIN-world prompt insert failed",
+        })
+      );
     return true;
   }
 
