@@ -13,12 +13,14 @@ import {
   extractSelect2Options,
   extractSelectElementOptions,
   extractSelectOptions,
+  extractMenuMultiOptions,
   fieldGroups,
   fillCheckboxGroup,
   fillRadio,
   fillSelect,
   fillSelect2,
   fillSelectElement,
+  fillMenuMulti,
   fillTextInput,
   fillYesNoCheckbox,
   findCompanionSelect,
@@ -51,6 +53,7 @@ function fieldType(group: Element): BotFormField["type"] {
     case "select2":
       return "select";
     case "select2-multi":
+    case "menu-multi":
       return "multiselect";
     case "checkbox-multi":
       return "multiselect";
@@ -152,7 +155,10 @@ export async function extractForm(options: {
       seenIds.add(field.id);
 
       const type = controlType(group);
-      if (
+      if (!parseCompoundSubFieldId(field.id) && loadSelectOptions && type === "menu-multi") {
+        const optionsList = await extractMenuMultiOptions(group);
+        field.options = optionsList.length > 0 ? optionsList : undefined;
+      } else if (
         !parseCompoundSubFieldId(field.id) &&
         loadSelectOptions &&
         (type === "select" ||
@@ -245,9 +251,14 @@ async function fillOneGroup(
     return Boolean(value && (await fillSelect2(group, value)));
   }
 
+  if (type === "menu-multi") {
+    const value = fieldValue(field, group, profileDetail, answers);
+    return Boolean(value && (await fillMenuMulti(group, value)));
+  }
+
   if (type === "select") {
     const value = fieldValueString(field, group, profileDetail, answers);
-    return Boolean(value && fillSelect(group, value));
+    return Boolean(value && (await fillSelect(group, value)));
   }
 
   const value = fieldValueString(field, group, profileDetail, answers);

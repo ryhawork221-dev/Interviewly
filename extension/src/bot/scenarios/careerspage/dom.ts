@@ -193,6 +193,7 @@ export type FieldControl =
   | "select"
   | "select2"
   | "select2-multi"
+  | "menu-multi"
   | "radio"
   | "checkbox"
   | "checkbox-multi";
@@ -290,9 +291,22 @@ export function hasCompoundCompanions(group: Element): boolean {
 /** `Group Label::selectId` — primary keeps the plain group label as id. */
 export const COMPOUND_SUB_SEP = "::";
 
+/**
+ * Stable id for a companion select. Shadow Manatal salary rows omit id/name on the
+ * hidden `<select>` and put the visible name on the column label (Currency, Frequency).
+ */
+function companionKey(select: HTMLSelectElement): string {
+  if (select.id) return select.id;
+  if (select.name) return select.name;
+  const labeled = cleanLabelText(select.parentElement?.querySelector("label")?.textContent ?? "");
+  if (labeled) return labeled.toLowerCase();
+  const combo = comboboxForSelect(select);
+  if (combo?.id) return combo.id;
+  return "companion";
+}
+
 export function compoundSubFieldId(groupLabel: string, select: HTMLSelectElement): string {
-  const sub = (select.id || select.name || "companion").trim();
-  return `${groupLabel}${COMPOUND_SUB_SEP}${sub}`;
+  return `${groupLabel}${COMPOUND_SUB_SEP}${companionKey(select)}`;
 }
 
 export function parseCompoundSubFieldId(
@@ -308,6 +322,10 @@ export function parseCompoundSubFieldId(
 
 /** Humanize companion control id: current_currency → Currency */
 export function companionSubLabel(select: HTMLSelectElement): string {
+  if (!select.id && !select.name) {
+    const labeled = cleanLabelText(select.parentElement?.querySelector("label")?.textContent ?? "");
+    if (labeled) return labeled;
+  }
   const raw = (select.id || select.name || "option").trim();
   const leaf = raw.includes("_") ? (raw.split("_").pop() ?? raw) : raw;
   const cleaned = leaf.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_]+/g, " ").trim();
@@ -319,9 +337,7 @@ export function findCompanionSelect(group: Element, subId: string): HTMLSelectEl
   const byId = group.querySelector(`#${CSS.escape(subId)}`);
   if (byId instanceof HTMLSelectElement) return byId;
   return (
-    getCompoundCompanionSelects(group).find(
-      (select) => select.id === subId || select.name === subId
-    ) ?? null
+    getCompoundCompanionSelects(group).find((select) => companionKey(select) === subId) ?? null
   );
 }
 
@@ -332,6 +348,7 @@ function plainSelects(group: Element): HTMLSelectElement[] {
 
 export function controlType(group: Element): FieldControl | null {
   if (group.querySelector('input[type="file"]')) return "file";
+  if (group.querySelector('[data-testid="m-multi-select-trigger"]')) return "menu-multi";
   if (isRadioGroup(group)) return "radio";
   if (isCheckboxGroup(group)) return "checkbox-multi";
   if (questionCheckbox(group)) return "checkbox";
@@ -384,7 +401,13 @@ function isTermsOnlyGroup(group: Element): boolean {
 
 export function fieldGroups(form: HTMLFormElement): Element[] {
   return formFieldGroupElements(form).filter((group) => {
-    if (!group.querySelector("input, select, textarea, button[role='checkbox']")) return false;
+    if (
+      !group.querySelector(
+        "input, select, textarea, button[role='checkbox'], button[data-testid='m-multi-select-trigger']"
+      )
+    ) {
+      return false;
+    }
     if (isTermsOnlyGroup(group)) return false;
 
     const label = normalizedLabel(group);
@@ -410,6 +433,198 @@ function normalizeChoice(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+/** Radix combobox sitting immediately before its visually hidden `<select>`. */
+function comboboxForSelect(select: HTMLSelectElement): HTMLButtonElement | null {
+  const prev = select.previousElementSibling;
+  if (prev instanceof HTMLButtonElement && prev.getAttribute("role") === "combobox") return prev;
+  const parent = select.parentElement;
+  const btn = parent?.querySelector<HTMLButtonElement>('button[role="combobox"]');
+  if (btn && btn.parentElement === parent) return btn;
+  return null;
+}
+
+/** Visible combobox text. "-" is the empty placeholder on Manatal selects. */
+function comboboxHasValue(combo: HTMLElement): boolean {
+  const text = (combo.textContent ?? "").replace(/\s+/g, " ").trim();
+  if (!text) return false;
+  if (text === "-" || text === "—" || text === "–") return false;
+  if (/^(select|choose)\b/i.test(text)) return false;
+  return true;
+}
+
+/**
+ * Currency options render as `USDUS Dollar` (code glued to the name).
+ * Keep frequency labels like `Monthly` (value `month`) intact.
+ */
+function optionDisplayLabel(option: HTMLOptionElement): string {
+  const value = option.value.trim();
+  const text = (option.textContent ?? "").replace(/\s+/g, " ").trim();
+  if (/^[A-Z]{3}$/.test(value) && text.startsWith(value) && text.length > value.length) {
+    const rest = text.slice(value.length).trim();
+    if (rest) return rest;
+  }
+  return text || value;
+}
+
+function choiceMatch(candidate: string, wanted: string): boolean {
+  const c = normalizeChoice(candidate);
+  const w = normalizeChoice(wanted);
+  if (!c || !w) return false;
+  if (c === w) return true;
+  if (c.length >= 3 && w.length >= 3 && (c.includes(w) || w.includes(c))) return true;
+  return false;
+}
+
+function optionMatchesChoice(option: HTMLOptionElement, wanted: string): boolean {
+  return (
+    choiceMatch(option.value, wanted) ||
+    choiceMatch(option.textContent ?? "", wanted) ||
+    choiceMatch(optionDisplayLabel(option), wanted)
+  );
+}
+
+function popupHosts(): ParentNode[] {
+  const hosts: ParentNode[] = [document];
+  const shadow = document.querySelector("#application-root")?.shadowRoot;
+  if (shadow) hosts.push(shadow);
+  return hosts;
+}
+
+function openPopupContainers(): HTMLElement[] {
+  const sel = '[role="listbox"], [role="menu"], [data-radix-popper-content-wrapper]';
+  const found: HTMLElement[] = [];
+  for (const host of popupHosts()) {
+    found.push(...Array.from(host.querySelectorAll<HTMLElement>(sel)).filter((el) => isDisplayed(el)));
+  }
+  return found;
+}
+
+function openListOptions(): HTMLElement[] {
+  const sel =
+    '[role="option"], [role="menuitemcheckbox"], [role="menuitem"], [role="menuitemradio"], [data-radix-collection-item]';
+  const visible = (el: HTMLElement) =>
+    isDisplayed(el) && (el.textContent ?? "").replace(/\s+/g, " ").trim().length > 0;
+
+  const fromPopups: HTMLElement[] = [];
+  for (const popup of openPopupContainers()) {
+    fromPopups.push(...Array.from(popup.querySelectorAll<HTMLElement>(sel)).filter(visible));
+  }
+  if (fromPopups.length > 0) return fromPopups;
+
+  const anywhere: HTMLElement[] = [];
+  for (const host of popupHosts()) {
+    anywhere.push(...Array.from(host.querySelectorAll<HTMLElement>(sel)).filter(visible));
+  }
+  return anywhere;
+}
+
+function dispatchPointerClick(el: HTMLElement): void {
+  const opts: MouseEventInit = { bubbles: true, composed: true, cancelable: true };
+  el.dispatchEvent(new PointerEvent("pointerdown", opts));
+  el.dispatchEvent(new MouseEvent("mousedown", opts));
+  el.dispatchEvent(new PointerEvent("pointerup", opts));
+  el.dispatchEvent(new MouseEvent("mouseup", opts));
+  el.click();
+}
+
+async function closePopup(trigger: HTMLElement): Promise<void> {
+  if (trigger.getAttribute("aria-expanded") !== "true") return;
+  trigger.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "Escape",
+      code: "Escape",
+      keyCode: 27,
+      bubbles: true,
+      composed: true,
+    })
+  );
+  await sleep(80);
+  if (trigger.getAttribute("aria-expanded") === "true") {
+    dispatchPointerClick(trigger);
+    await sleep(80);
+  }
+}
+
+function popupSearchInput(): HTMLInputElement | null {
+  for (const popup of openPopupContainers()) {
+    const input = Array.from(popup.querySelectorAll<HTMLInputElement>("input")).find(
+      (el) => el.type !== "checkbox" && el.type !== "hidden" && el.type !== "radio" && !el.readOnly
+    );
+    if (input) return input;
+  }
+  return null;
+}
+
+async function waitForListOptions(): Promise<HTMLElement[]> {
+  const deadline = Date.now() + 3000;
+  let options: HTMLElement[] = [];
+  while (Date.now() < deadline) {
+    options = openListOptions();
+    if (options.length > 0) return options;
+    await sleep(100);
+  }
+  return options;
+}
+
+function optionIsChosen(el: HTMLElement): boolean {
+  if (el.getAttribute("aria-selected") === "true") return true;
+  if (el.getAttribute("aria-checked") === "true") return true;
+  if (el.getAttribute("data-state") === "checked") return true;
+  const input = el.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  return input?.checked === true;
+}
+
+function findListedOption(options: HTMLElement[], wanted: string): HTMLElement | null {
+  const textOf = (el: HTMLElement) => (el.textContent ?? "").replace(/\s+/g, " ").trim();
+  return (
+    options.find((el) => choiceMatch(textOf(el), wanted)) ??
+    options.find((el) => choiceMatch(el.getAttribute("data-value") ?? "", wanted)) ??
+    null
+  );
+}
+
+async function chooseComboboxOption(
+  combo: HTMLButtonElement,
+  select: HTMLSelectElement,
+  value: string
+): Promise<boolean> {
+  if (comboboxHasValue(combo)) return true;
+  if (!value.trim()) return false;
+
+  if (combo.getAttribute("aria-expanded") !== "true") {
+    dispatchPointerClick(combo);
+    await sleep(200);
+  }
+
+  let options = await waitForListOptions();
+  let match = findListedOption(options, value);
+  if (!match) {
+    const search = popupSearchInput();
+    if (search) {
+      search.focus();
+      setNativeValue(search, value.trim());
+      await sleep(250);
+      options = await waitForListOptions();
+      match = findListedOption(options, value);
+    }
+  }
+
+  if (!match) {
+    const nativeOptions = selectableOptions(select);
+    const index = nativeOptions.findIndex((option) => optionMatchesChoice(option, value));
+    if (index >= 0 && options[index]) match = options[index] ?? null;
+  }
+
+  if (!match) {
+    await closePopup(combo);
+    return false;
+  }
+
+  if (!optionIsChosen(match)) dispatchPointerClick(match);
+  await sleep(200);
+  return comboboxHasValue(combo);
+}
+
 function isPlaceholderSelectOption(option: HTMLOptionElement): boolean {
   const text = (option.textContent ?? "").trim().toLowerCase();
   return option.value === "" || /^--\s*select/i.test(text) || /^select\b/i.test(text);
@@ -427,14 +642,14 @@ export function extractSelectOptions(group: Element): string[] {
   const select2 = select2NativeSelect(group);
   if (select2) {
     return selectableOptions(select2)
-      .map((option) => (option.textContent ?? option.value).trim())
+      .map((option) => optionDisplayLabel(option))
       .filter(Boolean);
   }
 
   const select = plainSelects(group)[0];
   if (!select) return [];
   return selectableOptions(select)
-    .map((option) => (option.textContent ?? option.value).trim())
+    .map((option) => optionDisplayLabel(option))
     .filter(Boolean);
 }
 
@@ -516,17 +731,22 @@ export async function fillSelect2(
   return select2HasValue(group);
 }
 
-export function fillSelect(group: Element, value: string): boolean {
+export async function fillSelect(group: Element, value: string): Promise<boolean> {
   const select = plainSelects(group)[0];
   if (!select) return false;
+
+  const combo = comboboxForSelect(select);
+  if (combo) {
+    if (comboboxHasValue(combo)) return true;
+    return chooseComboboxOption(combo, select, value);
+  }
+
   if (selectHasValue(select)) return true;
 
   const wanted = normalizeChoice(value);
   const options = selectableOptions(select);
   const match =
-    options.find((option) => normalizeChoice(option.textContent ?? option.value) === wanted) ??
-    options.find((option) => normalizeChoice(option.textContent ?? option.value).includes(wanted)) ??
-    options.find((option) => wanted.includes(normalizeChoice(option.textContent ?? option.value))) ??
+    options.find((option) => optionMatchesChoice(option, wanted)) ??
     options[0];
 
   if (!match) return false;
@@ -544,11 +764,14 @@ function selectHasValue(select: HTMLSelectElement): boolean {
 
 export function extractSelectElementOptions(select: HTMLSelectElement): string[] {
   return selectableOptions(select)
-    .map((option) => (option.textContent ?? option.value).trim())
+    .map((option) => optionDisplayLabel(option))
     .filter(Boolean);
 }
 
 export function selectElementHasValue(select: HTMLSelectElement): boolean {
+  const combo = comboboxForSelect(select);
+  if (combo) return comboboxHasValue(combo);
+
   const group = select.closest(".form-group");
   const isCompanion =
     group != null && getCompoundCompanionSelects(group).some((s) => s === select);
@@ -559,15 +782,21 @@ export function selectElementHasValue(select: HTMLSelectElement): boolean {
   return selectHasValue(select);
 }
 
-export function fillSelectElement(select: HTMLSelectElement, value: string): boolean {
+export async function fillSelectElement(select: HTMLSelectElement, value: string): Promise<boolean> {
+  const combo = comboboxForSelect(select);
+  if (combo) {
+    if (comboboxHasValue(combo)) return true;
+    const ok = await chooseComboboxOption(combo, select, value);
+    if (!ok) return false;
+    select.setAttribute("data-bot-filled", "1");
+    return true;
+  }
+
   const wanted = normalizeChoice(value);
   if (!wanted) return false;
 
   const options = selectableOptions(select);
-  const match =
-    options.find((option) => normalizeChoice(option.textContent ?? option.value) === wanted) ??
-    options.find((option) => normalizeChoice(option.textContent ?? option.value).includes(wanted)) ??
-    options.find((option) => wanted.includes(normalizeChoice(option.textContent ?? option.value)));
+  const match = options.find((option) => optionMatchesChoice(option, value));
 
   if (!match) return false;
   select.value = match.value;
@@ -784,6 +1013,94 @@ export function acceptTermsIfPresent(): void {
   if (toggle) toggle.click();
 }
 
+function menuMultiTrigger(group: Element): HTMLButtonElement | null {
+  return group.querySelector<HTMLButtonElement>('[data-testid="m-multi-select-trigger"]');
+}
+
+function menuMultiHasValue(group: Element): boolean {
+  const trigger = menuMultiTrigger(group);
+  if (!trigger) return false;
+  if (trigger.querySelector('[data-testid*="chip"], [data-testid*="tag"], [data-testid*="badge"]')) {
+    return true;
+  }
+  const text = (trigger.textContent ?? "").replace(/\s+/g, " ").trim();
+  if (!text || text === "-" || /^(select|choose)\b/i.test(text)) return false;
+  const placeholder = trigger.querySelector('[data-testid="m-multi-select-placeholder"]');
+  if (placeholder && !(placeholder.textContent ?? "").trim() && text === (placeholder.textContent ?? "").trim()) {
+    return false;
+  }
+  return true;
+}
+
+function nationalityAliases(choice: string): string[] {
+  const trimmed = choice.trim();
+  if (/^united states( of america)?$/i.test(trimmed) || /^u\.?s\.?a?\.?$/i.test(trimmed)) {
+    return ["United States", "United States of America", "USA", "U.S.A.", "American"];
+  }
+  return [trimmed];
+}
+
+export async function extractMenuMultiOptions(group: Element): Promise<string[]> {
+  const trigger = menuMultiTrigger(group);
+  if (!trigger) return [];
+  if (trigger.getAttribute("aria-expanded") !== "true") {
+    dispatchPointerClick(trigger);
+    await sleep(200);
+  }
+  try {
+    const options = await waitForListOptions();
+    return options
+      .map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim())
+      .filter(Boolean);
+  } finally {
+    await closePopup(trigger);
+  }
+}
+
+export async function fillMenuMulti(group: Element, value: string | string[]): Promise<boolean> {
+  if (menuMultiHasValue(group)) return true;
+  const trigger = menuMultiTrigger(group);
+  if (!trigger) return false;
+
+  const wanted = (Array.isArray(value) ? value : [value])
+    .flatMap((entry) => String(entry).split(","))
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (wanted.length === 0) return false;
+
+  if (trigger.getAttribute("aria-expanded") !== "true") {
+    dispatchPointerClick(trigger);
+    await sleep(200);
+  }
+
+  try {
+    for (const choice of wanted) {
+      const aliases = nationalityAliases(choice);
+      let match: HTMLElement | null = null;
+      for (const alias of aliases) {
+        let options = await waitForListOptions();
+        match = findListedOption(options, alias);
+        if (match) break;
+        const search = popupSearchInput();
+        if (!search) continue;
+        search.focus();
+        setNativeValue(search, alias);
+        await sleep(250);
+        options = await waitForListOptions();
+        match = findListedOption(options, alias);
+        if (match) break;
+      }
+      if (!match) return false;
+      if (!optionIsChosen(match)) dispatchPointerClick(match);
+      await sleep(150);
+    }
+  } finally {
+    await closePopup(trigger);
+  }
+
+  return menuMultiHasValue(group);
+}
+
 export function groupIsFilled(group: Element): boolean {
   const type = controlType(group);
   switch (type) {
@@ -793,11 +1110,16 @@ export function groupIsFilled(group: Element): boolean {
       return nativeInputHasValue(group) && companionSelectsHaveValue(group);
     case "select": {
       const select = plainSelects(group)[0];
-      return select ? selectHasValue(select) : false;
+      if (!select) return false;
+      const combo = comboboxForSelect(select);
+      if (combo) return comboboxHasValue(combo);
+      return selectHasValue(select);
     }
     case "select2":
     case "select2-multi":
       return select2HasValue(group);
+    case "menu-multi":
+      return menuMultiHasValue(group);
     case "radio":
       return radioHasValue(group);
     case "checkbox-multi":

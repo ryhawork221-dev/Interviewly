@@ -17,6 +17,8 @@ const PROFILE_KIND_BY_LABEL: Record<string, ProfileKind> = {
   "phone number": "phone",
   "what is your phone number?": "phone",
   country: "country",
+  nationality: "country",
+  nationalities: "country",
   address: "address",
   "current address": "address",
   "what is your current address?": "address",
