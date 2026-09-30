@@ -107,11 +107,37 @@ function resolveEditable(el: HTMLElement): HTMLElement | null {
   return isVisiblePromptInput(el) ? el : null;
 }
 
+function scoreComposerForm(form: HTMLElement): number {
+  const placement = form.getAttribute("data-composer-placement") ?? "";
+  const input = form.querySelector<HTMLElement>(".ProseMirror[contenteditable='true'], #prompt-textarea");
+  const shell = input ? isComposerShell(input) : null;
+  const visible =
+    (input && isVisiblePromptInput(input)) ||
+    Boolean(shell && isVisible(shell)) ||
+    isVisible(form);
+  let score = visible ? 10 : 0;
+  if (placement === "thread") score += 3;
+  else if (placement === "home") score -= 1;
+  const textLen = (input?.innerText ?? input?.textContent ?? "").replace(/\s+/g, "").length;
+  if (textLen > 0) score += 2;
+  return score;
+}
+
 function getComposerForm(): HTMLElement | null {
+  const forms: HTMLElement[] = [];
+  for (const selector of [
+    "form[data-chatgpt-composer]",
+    "form[data-thread-find-composer]",
+    'form[data-type="unified-composer"]',
+  ]) {
+    for (const el of document.querySelectorAll(selector)) {
+      if (el instanceof HTMLElement && !forms.includes(el)) forms.push(el);
+    }
+  }
+  if (forms.length > 0) {
+    return forms.reduce((best, form) => (scoreComposerForm(form) > scoreComposerForm(best) ? form : best));
+  }
   return (
-    document.querySelector<HTMLElement>("form[data-chatgpt-composer]") ??
-    document.querySelector<HTMLElement>("form[data-thread-find-composer]") ??
-    document.querySelector<HTMLElement>('form[data-type="unified-composer"]') ??
     document.querySelector<HTMLElement>("[data-composer-body]")?.closest("form") ??
     document.querySelector<HTMLElement>(".ProseMirror[contenteditable='true']")?.closest("form") ??
     null
@@ -182,7 +208,7 @@ function promptFileTiles(): HTMLElement[] {
   )) {
     if (chip.parentElement?.closest('[class*="composer-attachment"]')) continue;
     const label = attachmentLabel(chip);
-    if (isPromptFileLabel(label) || /\.txt\b/i.test(label) || label.trim().length > 0) push(chip);
+    if (isPromptFileLabel(label) || /\.txt\b/i.test(label)) push(chip);
   }
 
   const nodes = form.querySelectorAll<HTMLElement>(
@@ -368,7 +394,21 @@ function composerText(): string {
   return raw;
 }
 
+function promptHead(prompt: string): string {
+  return prompt.replace(/\s+/g, " ").trim().slice(0, 20);
+}
+
+function literalPasteMatches(prompt: string): boolean {
+  const form = getComposerForm();
+  const span = form?.querySelector("[data-prompt-literal-paste]");
+  if (!span) return false;
+  const text = (span.textContent ?? "").replace(/\s+/g, " ").trim();
+  const head = promptHead(prompt);
+  return head ? text.includes(head) : text.length > 0;
+}
+
 function promptLooksSet(prompt: string): boolean {
+  if (literalPasteMatches(prompt)) return true;
   const text = composerText().replace(/\s+/g, " ").trim();
   const head = prompt.replace(/\s+/g, " ").trim().slice(0, 32);
   if (!head) return text.length > 0;
@@ -472,8 +512,11 @@ async function attachPromptFile(prompt: string): Promise<boolean> {
     .sendMessage({ action: "chatgptAttachPromptFile", text: prompt, fileName: "prompt.txt" })
     .catch((error: unknown) => ({ ok: false, error: String(error) }));
   const landed = await waitUntil(
-    () => (hasPromptFileAttachment() && !isFileUploading()) || promptLooksSet(prompt),
-    { timeoutMs: 8000, intervalMs: 200, label: "attach-landed" }
+    () =>
+      (hasPromptFileAttachment() && !isFileUploading()) ||
+      promptLooksSet(prompt) ||
+      literalPasteMatches(prompt),
+    { timeoutMs: 12000, intervalMs: 200, label: "attach-landed" }
   );
   if (!hasPromptFileAttachment() && promptLooksSet(prompt)) {
     await waitUntil(() => hasPromptFileAttachment(), {
@@ -540,6 +583,15 @@ async function fillComposer(prompt: string): Promise<void> {
     const attached = await attachPromptFile(prompt);
     logChatGpt("fill-file", { ms: Date.now() - started, ok: attached, snapshot: getComposerSnapshot() });
     if (attached || hasPromptFileAttachment() || promptLooksSet(prompt)) return;
+    clickLikeUser(inputEl);
+    if (await insertPromptInPage(prompt)) {
+      logChatGpt("fill-file-fallback-page", { ms: Date.now() - started, snapshot: getComposerSnapshot() });
+      return;
+    }
+    if ((await cdpInsertPrompt(prompt)) || promptLooksSet(prompt)) {
+      logChatGpt("fill-file-fallback-cdp", { ms: Date.now() - started, snapshot: getComposerSnapshot() });
+      return;
+    }
     throw new Error("Unable to attach prompt file.");
   }
 
