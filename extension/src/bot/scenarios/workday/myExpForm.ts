@@ -1,5 +1,6 @@
 import { assertQuestionAnswers } from "../../answers";
 import { requestAnswers } from "../../contentRequests";
+import { WithheldError } from "../../errors";
 import { loadPageAnswers } from "../../pageSession";
 import type {
   BotApplicationResume,
@@ -156,8 +157,12 @@ function includeMyExperienceQaField(fieldEl: Element): boolean {
   if (
     panelLabel.startsWith("Work-Experience-") ||
     panelLabel.startsWith("Professional-Experience-") ||
-    panelLabel.startsWith("Education-")
+    panelLabel.startsWith("Education-") ||
+    panelLabel.startsWith("Certifications-")
   ) {
+    return false;
+  }
+  if (fieldEl.closest('[aria-labelledby="Certifications-section"]')) {
     return false;
   }
   if (
@@ -522,6 +527,31 @@ async function fillRequiredSkills(root: Element): Promise<void> {
   console.log(LOG_PREFIX, "skills fill done", { ok });
 }
 
+/** Required Certification is a Workday catalog prompt we cannot fill — withhold. */
+function requiredCertificationUnfilled(root: Element | null): boolean {
+  if (!root) return false;
+  const section = sectionByLabel(root, "Certifications-section");
+  if (!section) return false;
+
+  const field =
+    formField(section, "certification") ??
+    section.querySelector('[data-automation-id="formField-certification"]');
+  if (field && fieldVisible(field) && isRequiredField(field) && !formFieldFilled(field)) {
+    return true;
+  }
+
+  for (const other of section.querySelectorAll('[data-automation-id^="formField-"]')) {
+    if (!formFieldFilled(other)) return true;
+  }
+  return false;
+}
+
+function assertNoRequiredCertification(root: Element | null): void {
+  if (!requiredCertificationUnfilled(root)) return;
+  console.log(LOG_PREFIX, "required Certification field present — withholding");
+  throw new WithheldError("Workday My Experience requires a Certification");
+}
+
 function skillsSectionValid(root: Element | null): boolean {
   if (!root) return true;
   const section = sectionByLabel(root, "Skills-section");
@@ -646,6 +676,7 @@ export async function myExperienceFormValid(): Promise<boolean> {
   const deleteRemaining = getExtraEntryDeleteButton() != null;
   const linkedInInvalid = linkedInNeedsClear();
   const root = getExperiencePageRoot();
+  assertNoRequiredCertification(root);
   const expEduValid = experienceEducationValid(root);
   const { valid: questionsValid, missing } = root
     ? await validateQuestionsForm({ root, includeField: includeMyExperienceQaField })
@@ -701,6 +732,7 @@ export async function prepareMyExperiencePage(
   qaPath: string,
   applicationResume: BotApplicationResume
 ): Promise<void> {
+  assertNoRequiredCertification(getExperiencePageRoot());
   await clickAllDeleteButtons();
   await ensureMyExperienceResume(dataBase64, filename);
   await fillExperienceEducationFromResume(applicationResume);
