@@ -1,4 +1,8 @@
-import { dispatchRealMouseClick } from "./bot/dispatchRealMouseClick";
+import {
+  dispatchRealMouseClick,
+  dispatchRealTyping,
+  type RealTypingSegment,
+} from "./bot/dispatchRealMouseClick";
 import {
   cdpInsertTextChatGpt,
   keepChatGptTabAlive,
@@ -201,6 +205,39 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({
           ok: false,
           error: error instanceof Error ? error.message : "Trusted mouse click failed",
+        })
+      );
+
+    return true;
+  }
+
+  if (msg?.action === "botDispatchRealTyping") {
+    const tabId = sender.tab?.id;
+    const raw: unknown[] = Array.isArray(msg.segments) ? msg.segments : [];
+    const segments = raw.filter(
+      (s): s is RealTypingSegment =>
+        typeof s === "object" &&
+        s != null &&
+        Number.isFinite((s as RealTypingSegment).clientX) &&
+        Number.isFinite((s as RealTypingSegment).clientY) &&
+        typeof (s as RealTypingSegment).text === "string"
+    );
+
+    if (tabId == null) {
+      sendResponse({ ok: false, error: "No sender tab" });
+      return;
+    }
+    if (segments.length === 0 || segments.length !== raw.length) {
+      sendResponse({ ok: false, error: "Invalid typing segments" });
+      return;
+    }
+
+    void dispatchRealTyping(tabId, segments, msg.pressTabAfter !== false)
+      .then(() => sendResponse({ ok: true }))
+      .catch((error) =>
+        sendResponse({
+          ok: false,
+          error: error instanceof Error ? error.message : "Trusted typing failed",
         })
       );
 

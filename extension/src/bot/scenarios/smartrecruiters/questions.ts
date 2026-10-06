@@ -15,7 +15,9 @@ import {
   hasConsentSection,
   isCompoundQuestion,
   isMultiselectContainer,
+  isNumericScreeningQuestion,
   isScreeningQuestionRendered,
+  numericQuestionUnits,
   parseCompoundSubFieldId,
   parseScreeningDefinition,
   profileScreeningQuestionMatches,
@@ -36,6 +38,7 @@ function questionFieldType(question: ScreeningQuestionDef): BotFormField["type"]
   if (question.type === "select") return "select";
   if (question.type === "checkbox") return "checkbox";
   if (question.type === "textarea") return "textarea";
+  if (isNumericScreeningQuestion(question)) return "number";
   if (question.element && isMultiselectContainer(question.element)) return "multiselect";
   if (question.options.length > 0) return "radio";
   return "text";
@@ -115,11 +118,18 @@ function toBotField(question: ScreeningQuestionDef, source: BotFormField["source
       ? questionTextMaxLength(question.element, question.id)
       : undefined;
   const placeholder = questionPlaceholder(question);
+  const units = fieldType === "number" ? numericQuestionUnits(question) : "";
+  const description = [
+    placeholderDescription(placeholder),
+    units ? `Amount in ${units}; answer with the number only.` : undefined,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return {
     id: question.id,
     label: question.label,
-    description: placeholderDescription(placeholder),
+    description: description || undefined,
     type: fieldType,
     required: question.required || source === "profile",
     source,

@@ -169,6 +169,11 @@ export type BotCoordinatorRequest =
       clientY: number;
     }
   | {
+      action: "botDispatchRealTyping";
+      segments: { clientX: number; clientY: number; text: string }[];
+      pressTabAfter?: boolean;
+    }
+  | {
       action: "botDone";
       applicationId: string;
       reason: "success" | "closed" | "stopped" | "withheld" | "error";

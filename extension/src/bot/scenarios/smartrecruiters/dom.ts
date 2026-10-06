@@ -2785,6 +2785,37 @@ export function questionTextMaxLength(
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
+/** "15,000 USD monthly" → "15000"; null when the answer has no number. */
+function numericAnswerValue(value: string): string | null {
+  const match = value.replace(/(\d),(?=\d{3}\b)/g, "$1").match(/\d+(?:\.\d+)?/);
+  return match ? match[0] : null;
+}
+
+function isNumericTextQuestion(
+  input: HTMLInputElement | HTMLTextAreaElement | null,
+  questionType?: string
+): boolean {
+  return questionType === "currency" || questionType === "number" || input?.type === "number";
+}
+
+/** Currency / number screening questions (`spl-number-field`, `input[type=number]`). */
+export function isNumericScreeningQuestion(question: ScreeningQuestionDef): boolean {
+  if (question.type === "currency" || question.type === "number") return true;
+  const container = question.element ?? findQuestionContainer(question.id, question.label);
+  if (!container) return false;
+  if (container.querySelector("sr-question-field-currency")) return true;
+  return textQuestionInput(container, question.id)?.type === "number";
+}
+
+/** Units shown next to a number field (e.g. "USD"). */
+export function numericQuestionUnits(question: ScreeningQuestionDef): string {
+  const host = deepQuerySelector<Element>(
+    document,
+    `spl-number-field[id="question_${question.id}"], spl-number-field[name="question_${question.id}"]`
+  );
+  return host?.getAttribute("units")?.trim() ?? "";
+}
+
 function fillTextQuestion(
   container: Element | null,
   questionId: string,
@@ -2797,7 +2828,15 @@ function fillTextQuestion(
   const input = textQuestionInput(root, questionId);
   if (!input) return false;
 
-  const clamped = clampToMaxLength(value, textInputMaxLength(input));
+  const numeric = isNumericTextQuestion(input, questionType);
+  // Number inputs sanitize non-numeric text to "", leaving the spl-number-field at NaN.
+  const normalized = numeric ? numericAnswerValue(value) : value;
+  if (!normalized) {
+    console.warn("[smartrecruiters] numeric question answer has no number", { questionId, value });
+    return false;
+  }
+
+  const clamped = clampToMaxLength(normalized, textInputMaxLength(input));
   if (!clamped) return false;
 
   // Re-fill when prior GPT answer exceeded maxlength (aria-invalid / over limit).
@@ -2821,6 +2860,13 @@ function fillTextQuestion(
   if (host) {
     host.setAttribute("value", clamped);
     dispatchComposed(host, "change");
+    if (host.matches("spl-number-field")) {
+      const inner = deepQuerySelector<Element>(host, "spl-input");
+      if (inner) {
+        inner.setAttribute("value", clamped);
+        dispatchComposed(inner, "change");
+      }
+    }
   }
 
   return textQuestionHasValue(root, questionId, questionType);
@@ -2898,8 +2944,8 @@ export function textQuestionHasValue(
   if (input?.getAttribute("aria-invalid") === "true") return false;
   const maxLen = textInputMaxLength(input);
   if (maxLen != null && value.length > maxLen) return false;
-  if (questionType === "currency" || input?.type === "number") {
-    return !isEmptyNumberValue(value);
+  if (isNumericTextQuestion(input, questionType)) {
+    return !isEmptyNumberValue(value) && numericAnswerValue(value) != null;
   }
   return true;
 }
@@ -2911,7 +2957,12 @@ export function textQuestionMatchesAnswer(
   questionType?: string
 ): boolean {
   if (!textQuestionHasValue(container, questionId, questionType)) return false;
-  const current = normalizeChoice(textQuestionInput(container, questionId)?.value ?? "");
+  const input = textQuestionInput(container, questionId);
+  if (isNumericTextQuestion(input, questionType)) {
+    const want = numericAnswerValue(value);
+    return want != null && Number(want) === Number(numericAnswerValue(input?.value ?? ""));
+  }
+  const current = normalizeChoice(input?.value ?? "");
   const wanted = normalizeChoice(value);
   if (current === wanted) return true;
   return current.includes(wanted) || wanted.includes(current);

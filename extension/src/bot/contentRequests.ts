@@ -173,6 +173,21 @@ export async function requestOpenTabUntilLoadedAndClose(
   }
 }
 
+/** Trusted click + keyboard typing per segment via Chrome DevTools Protocol. */
+export async function requestRealTyping(
+  segments: { clientX: number; clientY: number; text: string }[],
+  pressTabAfter = true
+): Promise<void> {
+  const res = await sendCoordinator<{ ok: boolean; error?: string }>({
+    action: "botDispatchRealTyping",
+    segments,
+    pressTabAfter,
+  });
+  if (!res?.ok) {
+    throw new Error(res?.error ?? "Trusted typing failed");
+  }
+}
+
 /** Trusted viewport click via Chrome DevTools Protocol (background service worker). */
 export async function requestRealMouseClick(clientX: number, clientY: number): Promise<void> {
   const res = await sendCoordinator<{ ok: boolean; error?: string }>({

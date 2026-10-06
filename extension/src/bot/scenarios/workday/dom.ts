@@ -1,5 +1,6 @@
 // Workday Careers DOM helpers (myworkdayjobs.com).
 
+import { requestRealTyping } from "../../contentRequests";
 import { isWorkdayMaintenanceUrl } from "./workdayUrls";
 
 export function sleep(ms: number): Promise<void> {
@@ -109,6 +110,12 @@ export function commitWorkdayInput(el: HTMLInputElement | HTMLTextAreaElement): 
   el.blur();
 }
 
+/** Section div (`…-dateSectionMonth`) — the input's own id also contains "dateSection". */
+function dateSectionOf(input: HTMLInputElement): HTMLElement | null {
+  const section = input.parentElement?.closest('[id*="dateSection"]');
+  return section instanceof HTMLElement ? section : null;
+}
+
 function dateSpinbuttons(wrapper: Element): HTMLInputElement[] {
   const selectors = [
     '[data-automation-id="dateSectionMonth-input"]',
@@ -123,16 +130,22 @@ function dateSpinbuttons(wrapper: Element): HTMLInputElement[] {
   return inputs;
 }
 
-function updateDateSectionDisplay(input: HTMLInputElement): void {
-  const display = document.getElementById(input.id.replace("-input", "-display"));
-  if (!display) return;
-  const label = input.getAttribute("aria-label") ?? "";
-  const value = input.value.trim();
-  if (label === "Month" || label === "Day") {
-    display.textContent = value.padStart(2, "0");
-    return;
-  }
-  display.textContent = value;
+/**
+ * Workday renders each section's display (MM / DD / YYYY placeholder or digits) from its own
+ * form state, so it is the source of truth — the spinbutton `value` can hold text React ignored.
+ */
+function dateSectionDisplayFilled(input: HTMLInputElement): boolean {
+  const display =
+    dateSectionOf(input)?.querySelector('[data-automation-id$="-display"]') ??
+    document.getElementById(input.id.replace(/-input$/, "-display"));
+  if (!display) return input.value.trim().length > 0;
+  return /^\d+$/.test((display.textContent ?? "").trim());
+}
+
+function dateHelpTextHasPlaceholder(wrapper: Element): boolean {
+  const help = wrapper.parentElement?.querySelector('[id^="helpText-"][aria-hidden="true"]');
+  const text = (help?.textContent ?? "").replace(/^current value is\s*/i, "").trim();
+  return /\b(MM|DD|YYYY)\b/.test(text);
 }
 
 function hiddenDateInput(wrapper: Element): HTMLInputElement | null {
@@ -180,9 +193,10 @@ export function dateWrapperIsValid(wrapper: Element | null): boolean {
   for (const input of inputs) {
     if (input.getAttribute("aria-invalid") === "true") return false;
     if (!input.value.trim()) return false;
+    if (!dateSectionDisplayFilled(input)) return false;
   }
 
-  return true;
+  return !dateHelpTextHasPlaceholder(wrapper);
 }
 
 function dateWrapperNeedsCommit(wrapper: Element): boolean {
@@ -227,31 +241,75 @@ export async function resyncWorkdayDateWrapper(wrapper: Element): Promise<boolea
   return dateWrapperIsValid(wrapper);
 }
 
-/** Commit or nudge-resync when spinbuttons show values but Workday still reports invalid. */
+/** Retype (trusted keys) when spinbuttons hold values but Workday still reports invalid. */
 export async function fixWorkdayDateWrapperIfNeeded(wrapper: Element | null): Promise<boolean> {
   if (!wrapper) return false;
   if (dateWrapperIsValid(wrapper)) return true;
   if (!dateWrapperHasValue(wrapper)) return false;
 
-  commitWorkdayDateWrapper(wrapper);
-  if (dateWrapperIsValid(wrapper)) return true;
+  const target = readDateFromWrapper(wrapper);
+  if (target && (await fillWorkdayDateWrapper(wrapper, target))) return true;
 
   return resyncWorkdayDateWrapper(wrapper);
 }
 
+const DATE_SETTLE_MS = 300;
+
+function dateSectionText(input: HTMLInputElement, date: Date): string {
+  const id = input.getAttribute("data-automation-id") ?? "";
+  if (id === "dateSectionMonth-input") return String(date.getMonth() + 1).padStart(2, "0");
+  if (id === "dateSectionDay-input") return String(date.getDate()).padStart(2, "0");
+  return String(date.getFullYear());
+}
+
+/** Viewport point on the section that actually receives the click (not covered by an overlay). */
+function dateSectionClickPoint(input: HTMLInputElement): { x: number; y: number } | null {
+  const section = dateSectionOf(input) ?? input;
+  const rect = section.getBoundingClientRect();
+  if (rect.width === 0 || rect.height === 0) return null;
+  const x = rect.left + rect.width / 2;
+  const y = rect.top + rect.height / 2;
+  const hit = document.elementFromPoint(x, y);
+  if (!hit || !section.contains(hit)) return null;
+  return { x, y };
+}
+
+/**
+ * Workday spinbuttons keep their own typed-digit state and ignore synthetic key/input events,
+ * so type with real (CDP) keystrokes and Tab out so Workday re-validates on blur.
+ */
+async function fillWorkdayDateWrapperTrusted(wrapper: Element, date: Date): Promise<boolean> {
+  const inputs = dateSpinbuttons(wrapper);
+  if (inputs.length === 0) return false;
+
+  wrapper.scrollIntoView({ block: "center", inline: "nearest" });
+  await sleep(150);
+
+  const segments: { clientX: number; clientY: number; text: string }[] = [];
+  for (const input of inputs) {
+    const point = dateSectionClickPoint(input);
+    if (!point) return false;
+    segments.push({ clientX: point.x, clientY: point.y, text: dateSectionText(input, date) });
+  }
+
+  try {
+    await requestRealTyping(segments, true);
+  } catch (error) {
+    console.log("[bot] workday trusted date typing failed", error);
+    return false;
+  }
+
+  // Tab lands on the calendar icon inside the same field; leave it so the field-level blur fires.
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && wrapper.parentElement?.contains(active)) active.blur();
+  await sleep(DATE_SETTLE_MS);
+  return dateWrapperIsValid(wrapper);
+}
+
 async function fillDateSpinbutton(input: HTMLInputElement, value: string): Promise<void> {
-  const section = input.closest('[id*="dateSection"]');
-  if (section instanceof HTMLElement) section.click();
+  dateSectionOf(input)?.click();
 
   await typingText(input, value);
-
-  const num = parseInt(value, 10);
-  if (!isNaN(num)) {
-    input.setAttribute("aria-valuenow", String(num));
-    input.setAttribute("aria-valuetext", value);
-    input.removeAttribute("aria-invalid");
-  }
-  updateDateSectionDisplay(input);
 
   input.dispatchEvent(
     new KeyboardEvent("keydown", { key: "Tab", code: "Tab", bubbles: true })
@@ -263,25 +321,22 @@ async function fillDateSpinbutton(input: HTMLInputElement, value: string): Promi
 function commitWorkdayDateSpinbutton(el: HTMLInputElement): void {
   const value = el.value.trim();
   if (!value) return;
-  const section = el.closest('[id*="dateSection"]');
-  if (section instanceof HTMLElement) section.click();
+  dateSectionOf(el)?.click();
   el.focus();
   el.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
   setNativeValue(el, value);
-  const num = parseInt(value, 10);
-  if (!isNaN(num)) {
-    el.setAttribute("aria-valuenow", String(num));
-    el.setAttribute("aria-valuetext", value);
-    el.removeAttribute("aria-invalid");
-  }
-  updateDateSectionDisplay(el);
   el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
   el.blur();
 }
 
-/** Fill month/day/year spinbuttons and sync Workday's hidden date value. */
+/** Fill month/day/year spinbuttons (trusted keys first, synthetic fallback). */
 export async function fillWorkdayDateWrapper(wrapper: Element, date: Date): Promise<boolean> {
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+
+  if (await fillWorkdayDateWrapperTrusted(wrapper, date)) {
+    console.log("[bot] workday date filled (trusted)", { id: wrapper.id });
+    return true;
+  }
 
   const monthInput = wrapper.querySelector<HTMLInputElement>(
     '[data-automation-id="dateSectionMonth-input"]'
@@ -299,11 +354,16 @@ export async function fillWorkdayDateWrapper(wrapper: Element, date: Date): Prom
 
   syncHiddenDateValue(wrapper, date);
   commitWorkdayDateWrapper(wrapper);
-  return dateWrapperIsValid(wrapper);
+  await sleep(DATE_SETTLE_MS);
+  const ok = dateWrapperIsValid(wrapper);
+  console.log("[bot] workday date filled (synthetic)", { id: wrapper.id, ok });
+  return ok;
 }
 
 /** Commit Workday date spinbuttons (month/day/year) so the form accepts the date on submit. */
 export function commitWorkdayDateWrapper(wrapper: Element): void {
+  // Re-pasting into an accepted date can reset Workday's section state.
+  if (dateWrapperIsValid(wrapper)) return;
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 
   const inputs = dateSpinbuttons(wrapper);
