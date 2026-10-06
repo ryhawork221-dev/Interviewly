@@ -175,6 +175,7 @@ export async function fillMyInformationForm(profile: BotProfileDetail): Promise<
   }
 
   if (profile.firstName?.trim()) fillInputById("name--legalName--firstName", profile.firstName.trim());
+  fillMiddleName(profile.middleName);
   if (profile.lastName?.trim()) fillInputById("name--legalName--lastName", profile.lastName.trim());
   if (profile.email?.trim()) fillInputById(EMAIL_INPUT_ID, profile.email.trim());
   if (profile.addressLine1?.trim()) fillInputById("address--addressLine1", profile.addressLine1.trim());
@@ -211,6 +212,20 @@ export async function fillMyInformationForm(profile: BotProfileDetail): Promise<
   }
 
   console.log(LOG_PREFIX, "fill form — done");
+}
+
+const MIDDLE_NAME_INPUT_ID = "name--legalName--middleName";
+const MIDDLE_NAME_FALLBACK = "NA";
+
+function middleNameRequired(): boolean {
+  return document.getElementById(MIDDLE_NAME_INPUT_ID)?.getAttribute("aria-required") === "true";
+}
+
+/** Profile middle name; required fields with no profile value get "NA". */
+function fillMiddleName(middleName?: string): void {
+  if (!fieldExists(MIDDLE_NAME_INPUT_ID) || inputByIdHasValue(MIDDLE_NAME_INPUT_ID)) return;
+  const value = middleName?.trim() || (middleNameRequired() ? MIDDLE_NAME_FALLBACK : "");
+  if (value) fillInputById(MIDDLE_NAME_INPUT_ID, value);
 }
 
 function buttonFilled(buttonId: string): boolean {
@@ -250,6 +265,9 @@ export function myInformationFormValid(): boolean {
   }
   if (fieldExists("name--legalName--firstName")) {
     checks.firstName = inputByIdHasValue("name--legalName--firstName");
+  }
+  if (fieldExists(MIDDLE_NAME_INPUT_ID) && middleNameRequired()) {
+    checks.middleName = inputByIdHasValue(MIDDLE_NAME_INPUT_ID);
   }
   if (fieldExists("name--legalName--lastName")) {
     checks.lastName = inputByIdHasValue("name--legalName--lastName");
