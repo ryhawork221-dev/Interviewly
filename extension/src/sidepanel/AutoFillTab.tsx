@@ -577,7 +577,8 @@ export default function AutoFillTab() {
     const firstPosition = 0;
     const totalCount = 1000;
     const totalRequests = 100;
-    const requestDelayMs = 2000;
+    const minRequestDelayMs = 10000;
+    const maxRequestDelayMs = 20000;
 
     jrRunningRef.current = true;
     setJrRunning(true);
@@ -687,9 +688,7 @@ export default function AutoFillTab() {
         if (list.length < 10) break;
         if (fetched >= totalCount) break;
 
-        if (requestDelayMs > 0) {
-          await sleep(requestDelayMs);
-        }
+        await sleep(minRequestDelayMs + Math.floor(Math.random() * (maxRequestDelayMs - minRequestDelayMs + 1)));
       }
     } catch (e) {
       setJrError(e instanceof Error ? e.message : "JobRight full fetch failed");
