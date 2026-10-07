@@ -1,16 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CheckIcon,
+  ChevronDownIcon,
   CirclePauseIcon,
   CircleSlashIcon,
   Loader2Icon,
   RefreshCwIcon,
   XIcon,
 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { Field, FieldLabel } from "@/components/ui/field";
-import { WithHelp } from "./HelpTip";
+import { ButtonGroup } from "@/components/ui/button-group";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { HelpTip } from "./HelpTip";
 import { Marker, MarkerContent, MarkerIcon } from "@/components/ui/marker";
 import { cn } from "@/lib/utils";
 import { fetchWithAuth } from "../api";
@@ -258,7 +266,7 @@ function readPersistedBotApplyLogs(raw: unknown): BotApplyLogPersisted {
 
   if (currentLog?.status === "running") {
     const stopped: BotApplyLogEntry = {
-      ...currentLog,
+      ...closePendingQaExchanges(currentLog),
       status: "stopped",
       finishedAt: Date.now(),
     };
@@ -271,6 +279,14 @@ function readPersistedBotApplyLogs(raw: unknown): BotApplyLogPersisted {
   return { currentLog, recentLogs };
 }
 
+interface BotApplyQaExchange {
+  id?: string;
+  questions: string;
+  /** Undefined while waiting for ChatGPT. */
+  answers?: Record<string, string | string[]>;
+  error?: string;
+}
+
 interface BotApplyLogEntry {
   applicationId: string;
   company: string;
@@ -280,6 +296,87 @@ interface BotApplyLogEntry {
   startedAt: number;
   finishedAt?: number;
   scenarioId?: string;
+  qaExchanges?: BotApplyQaExchange[];
+}
+
+function closePendingQaExchanges(entry: BotApplyLogEntry): BotApplyLogEntry {
+  if (!entry.qaExchanges?.some((x) => x.answers === undefined && !x.error)) return entry;
+  return {
+    ...entry,
+    qaExchanges: entry.qaExchanges.map((x) =>
+      x.answers === undefined && !x.error ? { ...x, error: "No answer received" } : x
+    ),
+  };
+}
+
+interface QaLogQuestion {
+  id: string;
+  label: string;
+}
+
+function parseQuestionsPayload(raw: string): QaLogQuestion[] {
+  const bracket = raw.indexOf("[");
+  if (bracket < 0) return [];
+  try {
+    const parsed = JSON.parse(raw.slice(bracket)) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((q): q is { id?: unknown; label?: unknown } => Boolean(q) && typeof q === "object")
+      .map((q) => ({
+        id: typeof q.id === "string" ? q.id : "",
+        label: typeof q.label === "string" && q.label.trim() ? q.label.trim() : String(q.id ?? ""),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function qaAnswerText(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) return value.map((v) => v.trim()).filter(Boolean).join(", ");
+  return (value ?? "").trim();
+}
+
+function QaExchangeList({ exchange }: { exchange: BotApplyQaExchange }) {
+  const questions = parseQuestionsPayload(exchange.questions);
+  const pending = exchange.answers === undefined && !exchange.error;
+
+  return (
+    <ol className="space-y-1.5">
+      {questions.map((q, i) => {
+        const label = q.label.trim();
+        const answer = qaAnswerText(exchange.answers?.[q.id]);
+        const emptyAnswer = !pending && !answer;
+        return (
+          <li key={`${q.id}-${i}`} className="min-w-0">
+            <p
+              className={cn(
+                "wrap-break-word font-medium",
+                !label || emptyAnswer ? "text-destructive" : "text-foreground"
+              )}
+            >
+              {label || "-"}
+            </p>
+            {pending ? (
+              <p className="flex items-center gap-1 text-muted-foreground">
+                <Loader2Icon className="size-3 animate-spin" />
+                Waiting for answer…
+              </p>
+            ) : (
+              <p
+                className={cn(
+                  "wrap-break-word whitespace-pre-wrap",
+                  answer ? "text-muted-foreground" : "text-destructive"
+                )}
+              >
+                {answer || "-"}
+              </p>
+            )}
+          </li>
+        );
+      })}
+      {exchange.error ? <li className="text-destructive">{exchange.error}</li> : null}
+    </ol>
+  );
 }
 
 function profileDisplayName(
@@ -310,11 +407,20 @@ function formatScenarioHeadline(entry: BotApplyLogEntry, now: number): string {
   return `${id} - ${elapsedSeconds(entry, now)}s`;
 }
 
-function BotApplyLogRow({ entry, now }: { entry: BotApplyLogEntry; now: number }) {
+function BotApplyLogRow({
+  entry,
+  now,
+  defaultOpen = false,
+}: {
+  entry: BotApplyLogEntry;
+  now: number;
+  defaultOpen?: boolean;
+}) {
   const headline = formatScenarioHeadline(entry, now);
   const company = entry.company.trim() || "Unknown company";
   const title = entry.jobTitle.trim() || "Unknown title";
   const profile = entry.profileName.trim() || "Unknown profile";
+  const exchanges = entry.qaExchanges ?? [];
   let icon = <Loader2Icon className="animate-spin" />;
   let colorClass = "text-muted-foreground";
 
@@ -338,25 +444,45 @@ function BotApplyLogRow({ entry, now }: { entry: BotApplyLogEntry; now: number }
   }
 
   return (
-    <Marker
-      className="items-start text-[11px] leading-snug text-muted-foreground"
-      role={entry.status === "running" ? "status" : undefined}
-    >
-      <MarkerIcon className={cn("mt-0.5 size-3.5 [&_svg:not([class*='size-'])]:size-3.5", colorClass)}>
-        {icon}
-      </MarkerIcon>
-      <MarkerContent className={cn("min-w-0 flex-1", colorClass)}>
-        <span className="flex items-baseline gap-2">
-          <span className="min-w-0 flex-1 truncate font-semibold">{headline}</span>
-          <span className="max-w-[50%] shrink-0 truncate italic text-right" title={profile}>
-            {profile}
+    <Collapsible defaultOpen={defaultOpen} className="group/log w-full min-w-0 py-1.5">
+      <Marker
+        className="items-start text-[11px] leading-snug text-muted-foreground"
+        role={entry.status === "running" ? "status" : undefined}
+      >
+        <MarkerIcon className={cn("mt-0.5 size-3.5 [&_svg:not([class*='size-'])]:size-3.5", colorClass)}>
+          {icon}
+        </MarkerIcon>
+        <MarkerContent className={cn("min-w-0 flex-1", colorClass)}>
+          <span className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 truncate font-semibold">{headline}</span>
+            <span className="max-w-[45%] shrink-0 truncate italic text-right" title={profile}>
+              {profile}
+            </span>
+            <CollapsibleTrigger className="inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground">
+              <ChevronDownIcon className="size-3 opacity-60 transition-transform group-data-open/log:rotate-180" />
+            </CollapsibleTrigger>
           </span>
-        </span>
-        <span className="block truncate" title={`${company} · ${title}`}>
-          {company} · <span className="italic">{title}</span>
-        </span>
-      </MarkerContent>
-    </Marker>
+          <span className="block truncate" title={`${company} · ${title}`}>
+            {company} · <span className="italic">{title}</span>
+          </span>
+        </MarkerContent>
+      </Marker>
+      <CollapsibleContent>
+        <div style={{ paddingLeft: "1rem" }}>
+          {exchanges.length > 0 ? (
+            <div className="mt-0.5 max-h-64 space-y-2 divide-y overflow-auto rounded-md bg-muted/60 p-2 text-[10px] leading-snug [scrollbar-width:thin]">
+              {exchanges.map((exchange, i) => (
+                <div key={exchange.id ?? i} className="pt-2 first:pt-0">
+                  <QaExchangeList exchange={exchange} />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-0.5 text-[10px] text-muted-foreground">No ChatGPT questions</p>
+          )}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -383,22 +509,26 @@ function BotApplyActivityLog({
           <MarkerContent className="shimmer wrap-break-word text-destructive">{error}</MarkerContent>
         </Marker>
       ) : null}
-      {current && <BotApplyLogRow entry={current} now={now} />}
-      {recent.map((entry) => (
-        <BotApplyLogRow
-          key={`${entry.applicationId}-${entry.finishedAt ?? 0}`}
-          entry={entry}
-          now={now}
-        />
-      ))}
+      <div className="divide-y">
+        {current && <BotApplyLogRow entry={current} now={now} defaultOpen />}
+        {recent.map((entry) => (
+          <BotApplyLogRow
+            key={`${entry.applicationId}-${entry.finishedAt ?? 0}`}
+            entry={entry}
+            now={now}
+          />
+        ))}
+      </div>
     </div>
   );
 }
 
 export default function BotApplySection() {
+  const [refreshingPaths, setRefreshingPaths] = useState(false);
   const [pathOptions, setPathOptions] = useState<QaPathOption[]>([]);
   const [path, setPath] = useState("");
   const [profiles, setProfiles] = useState<ExtensionProfile[]>([]);
+  const [profileId, setProfileId] = useState("");
   const [remainingCounts, setRemainingCounts] = useState<Record<string, number>>({});
   const [running, setRunning] = useState(false);
   const [status, setStatus] = useState("Idle");
@@ -413,9 +543,28 @@ export default function BotApplySection() {
   const runningRef = useRef(false);
   const claimedApplicationIdRef = useRef<string | null>(null);
   const profilesRef = useRef<ExtensionProfile[]>([]);
+  const profileIdRef = useRef("");
   const currentLogRef = useRef<BotApplyLogEntry | null>(null);
   const emailPollAfterRef = useRef<Record<string, number>>({});
   const logsHydratedRef = useRef(false);
+  const updateQaExchangesRef = useRef(
+    (
+      _applicationId: string,
+      _update: (exchanges: BotApplyQaExchange[]) => BotApplyQaExchange[]
+    ) => {}
+  );
+
+  updateQaExchangesRef.current = (applicationId, update) => {
+    const current = currentLogRef.current;
+    if (!current) return;
+    if (applicationId && current.applicationId !== applicationId) return;
+    const next: BotApplyLogEntry = {
+      ...current,
+      qaExchanges: update(current.qaExchanges ?? []),
+    };
+    currentLogRef.current = next;
+    setCurrentLog(next);
+  };
 
   useEffect(() => {
     chrome.storage.local.get(BOT_APPLY_LOG_STORAGE_KEY, (data) => {
@@ -438,6 +587,10 @@ export default function BotApplySection() {
   }, [profiles]);
 
   useEffect(() => {
+    profileIdRef.current = profileId;
+  }, [profileId]);
+
+  useEffect(() => {
     currentLogRef.current = currentLog;
   }, [currentLog]);
 
@@ -450,7 +603,11 @@ export default function BotApplySection() {
   const finalizeCurrentLog = useCallback((status: BotApplyLogStatus) => {
     const current = currentLogRef.current;
     if (!current) return;
-    const completed: BotApplyLogEntry = { ...current, status, finishedAt: Date.now() };
+    const completed: BotApplyLogEntry = {
+      ...closePendingQaExchanges(current),
+      status,
+      finishedAt: Date.now(),
+    };
     setRecentLogs((prev) => [completed, ...prev].slice(0, 10));
     setCurrentLog(null);
     currentLogRef.current = null;
@@ -469,8 +626,7 @@ export default function BotApplySection() {
       });
       const next: Record<string, number> = {};
       for (const row of rows) {
-        const remaining = row.bot?.applying ?? 0;
-        if (remaining > 0) next[row.profileId] = remaining;
+        next[row.profileId] = row.bot?.applying ?? 0;
       }
       setRemainingCounts(next);
     } catch {
@@ -511,12 +667,17 @@ export default function BotApplySection() {
     setError("");
     setStatus("Fetching next bot application…");
 
-    let next = await gqlClaimNextBotApplication();
+    const claimProfileId = () => profileIdRef.current || undefined;
+    let next = await gqlClaimNextBotApplication(claimProfileId());
     while (runningRef.current && !next) {
-      setStatus("No bot applications — waiting for new ones…");
+      setStatus(
+        claimProfileId()
+          ? "No bot applications for this profile — waiting for new ones…"
+          : "No bot applications — waiting for new ones…"
+      );
       await sleep(5000);
       if (!runningRef.current) return;
-      next = await gqlClaimNextBotApplication();
+      next = await gqlClaimNextBotApplication(claimProfileId());
     }
     if (!next) return;
 
@@ -671,17 +832,26 @@ export default function BotApplySection() {
     ): boolean | undefined => {
       if (msg?.action === "botRequestAnswers") {
         const applicationId = msg.applicationId ?? "";
-        const questions = msg.questions ?? "";
-        void askChatGptWithFileBlobs(applicationId, qaPathRef.current, questions)
-          .then(({ answers, coverLetterBlobs }) =>
-            sendResponse({ ok: true, answers, coverLetterBlobs })
-          )
-          .catch((e) =>
-            sendResponse({
-              ok: false,
-              error: e instanceof Error ? e.message : "ChatGPT request failed",
-            })
+        const questions = typeof msg.questions === "string" ? msg.questions : "";
+        const exchangeId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const patchExchange = (patch: Partial<BotApplyQaExchange>) =>
+          updateQaExchangesRef.current(applicationId, (list) =>
+            list.map((x) => (x.id === exchangeId ? { ...x, ...patch } : x))
           );
+        updateQaExchangesRef.current(applicationId, (list) => [
+          { id: exchangeId, questions },
+          ...list,
+        ]);
+        void askChatGptWithFileBlobs(applicationId, qaPathRef.current, questions)
+          .then(({ answers, coverLetterBlobs }) => {
+            patchExchange({ answers });
+            sendResponse({ ok: true, answers, coverLetterBlobs });
+          })
+          .catch((e) => {
+            const error = e instanceof Error ? e.message : "ChatGPT request failed";
+            patchExchange({ error });
+            sendResponse({ ok: false, error });
+          });
         return true;
       }
       if (msg?.action === "botRequestGreenhouseCode") {
@@ -967,6 +1137,18 @@ export default function BotApplySection() {
     }
   }, []);
 
+  const onRefreshPaths = useCallback(async () => {
+    setRefreshingPaths(true);
+    const started = Date.now();
+    try {
+      await refreshPaths();
+    } finally {
+      const remaining = 500 - (Date.now() - started);
+      if (remaining > 0) await sleep(remaining);
+      setRefreshingPaths(false);
+    }
+  }, [refreshPaths]);
+
   useEffect(() => {
     void refreshPaths();
     const onStorage = (
@@ -1029,62 +1211,132 @@ export default function BotApplySection() {
     }
   }, [finalizeCurrentLog, path, retryRunAfterDelay, runNextApplication]);
 
+  const totalRemaining = profiles.reduce((sum, p) => sum + (remainingCounts[p._id] ?? 0), 0);
+  const selectedProfileName = profileId
+    ? profiles.find((p) => p._id === profileId)?.profile?.info?.name?.trim() || profileId
+    : "All";
+  const selectedProfileCount = profileId ? remainingCounts[profileId] ?? 0 : totalRemaining;
+  const selectedPath = pathOptions.find((o) => o.path === path);
+  const selectedPathLabel = selectedPath ? formatQaPathLabel(selectedPath) : "No listening paths";
+
   return (
     <div className="space-y-3">
-      <Field className="gap-1">
-        <WithHelp help="Opens the earliest bot job, sends profile + resume to the tab, then the content script detects scenes and applies on its own. It messages this panel for ChatGPT answers and application updates.">
-          <FieldLabel>Q&amp;A path (ChatGPT)</FieldLabel>
-        </WithHelp>
-        <div className="flex items-center gap-2">
-          <NativeSelect
-            size="sm"
-            className="min-w-0 flex-1"
-            value={path}
-            onChange={(e) => setPath(e.target.value)}
-            disabled={running || pathOptions.length === 0}
+      <div className="flex items-end gap-2">
+        <div className="flex min-w-0 flex-[1.4] flex-col gap-1">
+          <div className="flex items-center gap-1">
+            <span className="text-[11px] text-muted-foreground">Profile</span>
+            <HelpTip>
+              Opens the earliest bot job, sends profile + resume to the tab, then the content script
+              detects scenes and applies on its own. It messages this panel for ChatGPT answers and
+              application updates.
+            </HelpTip>
+          </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            disabled={profiles.length === 0}
+            render={
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full justify-between px-2.5 font-normal"
+              />
+            }
           >
-            {pathOptions.length === 0 ? (
-              <NativeSelectOption value="">No listening paths available</NativeSelectOption>
-            ) : (
-              pathOptions.map((o) => (
-                <NativeSelectOption key={o.path} value={o.path}>
-                  {formatQaPathLabel(o)}
-                </NativeSelectOption>
-              ))
-            )}
-          </NativeSelect>
+            <span className="min-w-0 flex-1 truncate text-left">{selectedProfileName}</span>
+            <span className="flex shrink-0 items-center gap-1">
+              {selectedProfileCount > 0 ? (
+                <Badge
+                  variant="destructive"
+                  className="h-4 min-w-4 bg-destructive px-1 text-[10px] leading-none text-white"
+                >
+                  {selectedProfileCount}
+                </Badge>
+              ) : null}
+              <ChevronDownIcon className="size-3.5 opacity-60" />
+            </span>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="min-w-40">
+            <DropdownMenuItem className="text-xs" onClick={() => setProfileId("")}>
+              {profileId === "" ? <CheckIcon className="size-3.5" /> : <span className="size-3.5" />}
+              <span className="min-w-0 flex-1 truncate">All</span>
+              {totalRemaining > 0 ? (
+                <Badge
+                  variant="destructive"
+                  className="ml-auto h-4 min-w-4 bg-destructive px-1 text-[10px] leading-none text-white"
+                >
+                  {totalRemaining}
+                </Badge>
+              ) : null}
+            </DropdownMenuItem>
+            {profiles.map((p) => {
+              const name = p.profile?.info?.name?.trim() || p._id;
+              const remaining = remainingCounts[p._id] ?? 0;
+              return (
+                <DropdownMenuItem
+                  key={p._id}
+                  className="text-xs"
+                  onClick={() => setProfileId(p._id)}
+                >
+                  {profileId === p._id ? <CheckIcon className="size-3.5" /> : <span className="size-3.5" />}
+                  <span className="min-w-0 flex-1 truncate">{name}</span>
+                  {remaining > 0 ? (
+                    <Badge
+                      variant="destructive"
+                      className="ml-auto h-4 min-w-4 bg-destructive px-1 text-[10px] leading-none text-white"
+                    >
+                      {remaining}
+                    </Badge>
+                  ) : null}
+                </DropdownMenuItem>
+              );
+            })}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="text-[11px] text-muted-foreground">Listening path</span>
+        <ButtonGroup className="w-full min-w-0">
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              disabled={running || pathOptions.length === 0}
+              render={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="min-w-0 flex-1 justify-between rounded-l-[min(var(--radius-md),12px)]! rounded-r-none! px-2.5 font-normal"
+                />
+              }
+            >
+              <span className="min-w-0 flex-1 truncate text-left">{selectedPathLabel}</span>
+              <ChevronDownIcon className="size-3.5 shrink-0 opacity-60" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="min-w-40">
+              {pathOptions.map((o) => (
+                <DropdownMenuItem
+                  key={o.path}
+                  className="text-xs"
+                  onClick={() => setPath(o.path)}
+                >
+                  {path === o.path ? <CheckIcon className="size-3.5" /> : <span className="size-3.5" />}
+                  <span className="min-w-0 flex-1 truncate">{formatQaPathLabel(o)}</span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button
             type="button"
             variant="outline"
             size="icon-sm"
+            className="rounded-l-none! rounded-r-[min(var(--radius-md),12px)]!"
             title="Refresh listening paths"
-            onClick={() => void refreshPaths()}
-            disabled={running}
+            onClick={() => void onRefreshPaths()}
+            disabled={running || refreshingPaths}
           >
-            <RefreshCwIcon />
+            <RefreshCwIcon className={refreshingPaths ? "animate-spin" : undefined} />
           </Button>
+        </ButtonGroup>
         </div>
-      </Field>
-
-      {Object.keys(remainingCounts).length > 0 && (() => {
-        const profilesWithRemaining = profiles.filter((p) => (remainingCounts[p._id] ?? 0) > 0);
-        const totalRemaining = profilesWithRemaining.reduce(
-          (sum, p) => sum + (remainingCounts[p._id] ?? 0),
-          0
-        );
-        return (
-          <div className="text-[11px] text-muted-foreground">
-            <div className="mb-0.5 font-semibold text-foreground">
-              Remaining bot applications ({totalRemaining})
-            </div>
-            {profilesWithRemaining.map((p) => (
-              <div key={p._id}>
-                {(p.profile?.info?.name || p._id)}: {remainingCounts[p._id]}
-              </div>
-            ))}
-          </div>
-        );
-      })()}
+      </div>
 
       <div className="flex flex-wrap gap-2">
         <Button

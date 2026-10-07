@@ -10,7 +10,7 @@ import {
   releaseChatGptTabKeepAlive,
 } from "./chatgpt/keepAlive";
 import { execAttachPromptFile } from "./chatgpt/attachPromptFileMain";
-import { execInsertPromptText } from "./chatgpt/insertPromptTextMain";
+import { execClearPromptText, execInsertPromptText } from "./chatgpt/insertPromptTextMain";
 import { execReadAssistantCode } from "./chatgpt/readAssistantCodeMain";
 import {
   CHATGPT_PAGE_PORT,
@@ -282,6 +282,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     void releaseAllChatGptTabKeepAlives()
       .then(() => sendResponse({ ok: true }))
       .catch(() => sendResponse({ ok: true }));
+    return true;
+  }
+
+  if (msg?.action === "chatgptClearPromptText") {
+    const tabId = sender.tab?.id;
+    const frameId = sender.frameId;
+    if (tabId == null || typeof frameId !== "number") {
+      sendResponse({ ok: false });
+      return true;
+    }
+    void execClearPromptText(tabId, frameId)
+      .then(() => sendResponse({ ok: true }))
+      .catch((error) =>
+        sendResponse({
+          ok: false,
+          error: error instanceof Error ? error.message : "MAIN-world prompt clear failed",
+        })
+      );
     return true;
   }
 

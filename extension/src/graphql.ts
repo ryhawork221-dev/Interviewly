@@ -799,14 +799,16 @@ function mapBotNextApplication(app: BotClaimedApplication): BotNextApplication {
 }
 
 /** Atomically claims the earliest applying bot application by setting status to processing. */
-export async function gqlClaimNextBotApplication(): Promise<BotNextApplication | null> {
+export async function gqlClaimNextBotApplication(
+  profileId?: string
+): Promise<BotNextApplication | null> {
   try {
     const res = await extensionApollo.mutate<{
       claimNextBotApplication: BotClaimedApplication | null;
     }>({
       mutation: gql`
-        mutation ClaimNextBotApplication {
-          claimNextBotApplication {
+        mutation ClaimNextBotApplication($profileId: ID) {
+          claimNextBotApplication(profileId: $profileId) {
             _id
             associatedProfile
             templateId
@@ -820,6 +822,7 @@ export async function gqlClaimNextBotApplication(): Promise<BotNextApplication |
           }
         }
       `,
+      variables: { profileId: profileId || null },
     });
 
     const app = res.data?.claimNextBotApplication;

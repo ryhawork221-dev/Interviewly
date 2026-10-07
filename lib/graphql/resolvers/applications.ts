@@ -329,22 +329,31 @@ export const applicationMutationResolvers = {
     }
   ),
 
-  claimNextBotApplication: requireAuth(async (_p: unknown, _args: unknown, ctx: GraphQLContext) => {
-    const { profileIds } = await loadAppAccess(ctx);
-    const filter: Document = { status: "applying", bot: true };
-    if (!ctx.isAdmin) {
-      if (!profileIds.length) return null;
-      filter.associatedProfile = { $in: profileIds };
-    }
+  claimNextBotApplication: requireAuth(
+    async (_p: unknown, args: { profileId?: string | null }, ctx: GraphQLContext) => {
+      const { profileIds } = await loadAppAccess(ctx);
+      const filter: Document = { status: "applying", bot: true };
+      const requested = typeof args.profileId === "string" ? args.profileId.trim() : "";
+      if (requested) {
+        if (!ObjectId.isValid(requested)) throw badRequest("Invalid profile ID");
+        if (!ctx.isAdmin && !profileIds.some((pid) => pid.toString() === requested)) {
+          throw forbidden();
+        }
+        filter.associatedProfile = new ObjectId(requested);
+      } else if (!ctx.isAdmin) {
+        if (!profileIds.length) return null;
+        filter.associatedProfile = { $in: profileIds };
+      }
 
-    const claimed = await ctx.db.collection(collections.applications).findOneAndUpdate(
-      filter,
-      { $set: { status: "processing", updatedAt: new Date() } },
-      { sort: { createdAt: 1 }, returnDocument: "after" }
-    );
-    if (!claimed) return null;
-    return serializeApplication(claimed as WithId<Document>);
-  }),
+      const claimed = await ctx.db.collection(collections.applications).findOneAndUpdate(
+        filter,
+        { $set: { status: "processing", updatedAt: new Date() } },
+        { sort: { createdAt: 1 }, returnDocument: "after" }
+      );
+      if (!claimed) return null;
+      return serializeApplication(claimed as WithId<Document>);
+    }
+  ),
 
   releaseBotApplication: requireAuth(async (_p: unknown, args: { id: string }, ctx: GraphQLContext) => {
     if (!ObjectId.isValid(args.id)) throw badRequest("Invalid ID");

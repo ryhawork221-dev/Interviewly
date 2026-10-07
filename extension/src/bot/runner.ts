@@ -11,6 +11,13 @@ import {
   requestStop,
   savePageConfig,
 } from "./pageSession";
+import {
+  beginProgress,
+  logProgress,
+  resetProgress,
+  setProgressScenario,
+  setProgressScene,
+} from "./progress";
 import { selectScenario } from "./scenarios/registry";
 import { waitForSceneTransition } from "./scenarios/base";
 import { DEFAULT_SCENES, type BotStartConfig, type Scene } from "./types";
@@ -23,6 +30,7 @@ let runnerActive = false;
 
 export function stopBotRunner(): void {
   requestStop();
+  logProgress("stop requested");
 }
 
 export function maybeResumeBotApply(): void {
@@ -40,6 +48,12 @@ export async function startBotRunner(): Promise<void> {
 
   runnerActive = true;
   clearStop();
+
+  const scenario = selectScenario(location.href);
+  beginProgress({
+    applicationId: config.applicationId,
+    scenarioId: scenario?.id,
+  });
 
   try {
     await runLoop(config);
@@ -60,16 +74,26 @@ export async function startBotRunner(): Promise<void> {
 async function runLoop(config: BotStartConfig): Promise<void> {
   const scenario = selectScenario(location.href);
   const sceneWaitMs = scenario?.sceneWaitMs ?? DEFAULT_SCENE_WAIT_MS;
+  setProgressScenario(scenario?.id);
 
   let scene: Scene = scenario?.detectScene() ?? DEFAULT_SCENES.unknown;
   let retry = 0;
+  let lastLoggedScene: Scene | null = null;
 
   while (!isStopped()) {
+    setProgressScene(scene);
+    if (scene !== lastLoggedScene) {
+      logProgress(`scene ${scene}`, { scene, kind: "scene" });
+      lastLoggedScene = scene;
+    }
+
     if (scene === DEFAULT_SCENES.unreachable) {
       if (retry === MAX_SCENE_RETRY) {
+        logProgress("reloading — stuck on unreachable page");
         location.reload();
         return;
       } else {
+        logProgress("unreachable — waiting to retry");
         await sleep(sceneWaitMs);
       }
     }
@@ -92,12 +116,16 @@ async function runLoop(config: BotStartConfig): Promise<void> {
       }
 
       const maxWaitMs = scenario.sceneTransitionMaxMs ?? scenario.sceneWaitMs * 2;
+      logProgress("waiting for next scene");
       scene = await waitForSceneTransition(
         () => scenario.detectScene(),
         previousScene,
         maxWaitMs
       );
       retry = scene === previousScene ? retry + 1 : 0;
+      if (retry > 0 && scene === previousScene) {
+        logProgress(`still on ${scene} (retry ${retry})`);
+      }
       if (retry > MAX_SCENE_RETRY) throw new Error(getStuckMessage(scene));
       continue;
     }
@@ -107,6 +135,11 @@ async function runLoop(config: BotStartConfig): Promise<void> {
       return;
     }
 
+    logProgress(
+      scene === DEFAULT_SCENES.unknown
+        ? "waiting — unknown scene"
+        : "waiting for scene to settle"
+    );
     await sleep(sceneWaitMs);
     const current = scenario?.detectScene() ?? DEFAULT_SCENES.unknown;
     if (current === scene) {
@@ -124,6 +157,7 @@ async function runLoop(config: BotStartConfig): Promise<void> {
 /** Persist a fresh botStart config and kick off the runner. */
 export function handleBotStart(config: BotStartConfig): void {
   clearTerminalReported();
+  resetProgress();
   savePageConfig(config);
   void startBotRunner();
 }

@@ -1,5 +1,6 @@
 import { DEFAULT_SCENES, type BotProfileDetail, type Scene } from "../types";
 import { isStopped } from "../pageSession";
+import { logProgress } from "../progress";
 import { sleep } from "../util";
 
 /**
@@ -31,11 +32,14 @@ export async function runScene(handler: BotSceneHandler): Promise<void> {
 
   while (!isStopped()) {
     const delay = handler.validateDelayMs ?? 0;
+    logProgress(retry === 0 ? "validate" : `validate (retry ${retry})`);
     if (delay > 0) await sleep(delay);
     if (await handler.validate()) {
+      logProgress("next");
       await handler.next();
       return;
     } else {
+      logProgress(retry === 0 ? "make" : `make (retry ${retry})`);
       await handler.make();
     }
 

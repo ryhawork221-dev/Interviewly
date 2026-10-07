@@ -470,7 +470,7 @@ export const typeDefs = /* GraphQL */ `
     ): MutationResult!
 
     createApplication(input: ApplicationInput!): CreateResult!
-    claimNextBotApplication: Application
+    claimNextBotApplication(profileId: ID): Application
     releaseBotApplication(id: ID!): MutationResult!
     updateApplication(id: ID!, input: ApplicationInput!): MutationResult!
     updateApplicationsStatus(ids: [ID!]!, status: ApplicationStatus, bot: Boolean): MutationResult!

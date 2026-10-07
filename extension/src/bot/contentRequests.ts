@@ -7,6 +7,7 @@ import {
   mergePageAnswers,
   mergePageCoverLetterBlobs,
 } from "./pageSession";
+import { finishProgress, logProgress } from "./progress";
 import type {
   BotAdpVerificationCodeResponse,
   BotAnswersResponse,
@@ -27,8 +28,21 @@ function actionOf(message: Record<string, unknown>): string | undefined {
   return typeof message.action === "string" ? message.action : undefined;
 }
 
+const COORDINATOR_PROGRESS: Record<string, string> = {
+  botRequestGreenhouseCode: "waiting for Greenhouse email code",
+  botRequestWorkdayVerificationLink: "waiting for Workday verification email",
+  botRequestWorkdayPasswordResetLink: "waiting for Workday password reset email",
+  botRequestPaycomPasswordResetLink: "waiting for Paycom password reset email",
+  botRequestAdpVerificationCode: "waiting for ADP verification code",
+  botOpenTabUntilLoadedAndClose: "opening helper tab",
+  botDispatchRealMouseClick: "trusted mouse click",
+};
+
 async function sendCoordinator<T>(message: Record<string, unknown>): Promise<T | null> {
   const action = actionOf(message);
+  if (action && COORDINATOR_PROGRESS[action]) {
+    logProgress(COORDINATOR_PROGRESS[action]);
+  }
   console.log("[content→panel] →", { action, message });
   try {
     const response = await chrome.runtime.sendMessage(message);
@@ -45,6 +59,8 @@ export async function requestAnswers(
   fields: BotFormField[],
   feedback: Record<string, string> = {}
 ): Promise<Record<string, string | string[]>> {
+  const n = fields.length;
+  logProgress(`asking ChatGPT (${n} question${n === 1 ? "" : "s"})`);
   const res = await sendCoordinator<BotAnswersResponse>({
     action: "botRequestAnswers",
     applicationId,
@@ -67,6 +83,7 @@ export async function reportDone(
 ): Promise<void> {
   if (isTerminalReported(applicationId)) return;
 
+  finishProgress(reason, error);
   markTerminalReported(applicationId, reason);
   const message: Record<string, unknown> = { action: "botDone", applicationId, reason, error };
   if (reason === "success") {
