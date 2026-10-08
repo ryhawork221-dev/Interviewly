@@ -2,6 +2,7 @@
 
 import { Check, Copy, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { AvailabilityTimeClock } from "@/components/AvailabilityTimeClock";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -17,9 +18,7 @@ import {
   computeAvailability,
   DEFAULT_AVAILABILITY_CONFIG,
   formatAvailabilityScript,
-  minutesToTimeInputValue,
   resolveDefaultTimezoneLabel,
-  timeInputValueToMinutes,
 } from "@/lib/interviewAvailability";
 
 const TIMEZONE_OPTIONS = [
@@ -119,40 +118,14 @@ export function InterviewAvailabilityPanel({
         <CardContent className="flex min-h-0 flex-1 flex-col overflow-hidden p-0">
           <ScrollArea className="min-h-0 flex-1">
             <div className="flex flex-col gap-4 p-3">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="avail-start" className="text-xs text-muted-foreground">
-                    Start time
-                  </Label>
-                  <input
-                    id="avail-start"
-                    type="time"
-                    step={config.startStepMinutes * 60}
-                    value={minutesToTimeInputValue(config.startMinutes)}
-                    onChange={(e) => {
-                      const mins = timeInputValueToMinutes(e.target.value);
-                      if (mins != null) patch({ startMinutes: mins });
-                    }}
-                    className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="avail-end" className="text-xs text-muted-foreground">
-                    End time
-                  </Label>
-                  <input
-                    id="avail-end"
-                    type="time"
-                    step={config.startStepMinutes * 60}
-                    value={minutesToTimeInputValue(config.endMinutes)}
-                    onChange={(e) => {
-                      const mins = timeInputValueToMinutes(e.target.value);
-                      if (mins != null) patch({ endMinutes: mins });
-                    }}
-                    className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-                  />
-                </div>
-              </div>
+              <AvailabilityTimeClock
+                startMinutes={config.startMinutes}
+                endMinutes={config.endMinutes}
+                timezoneLabel={config.timezoneLabel}
+                onChange={(startMinutes, endMinutes) =>
+                  patch({ startMinutes, endMinutes })
+                }
+              />
 
               <div className="grid grid-cols-3 gap-2">
                 <div className="min-w-0 space-y-1.5">

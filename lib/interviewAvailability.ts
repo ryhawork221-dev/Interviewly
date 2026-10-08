@@ -47,7 +47,7 @@ export function ianaTimezoneForLabel(label: string): string {
 
 export const DEFAULT_AVAILABILITY_CONFIG: AvailabilityConfig = {
   startMinutes: 9 * 60,
-  endMinutes: 18 * 60,
+  endMinutes: 17 * 60,
   startStepMinutes: 30,
   minDurationMinutes: 30,
   timezoneLabel: "EDT",
