@@ -479,6 +479,24 @@ export function toIsoDateValue(value: string): string | null {
   return iso;
 }
 
+/** Number / numeric inputs reject "$130,000" and similar ChatGPT currency strings. */
+export function isNumberField(fieldRoot: Element): boolean {
+  const control = fieldControl(fieldRoot);
+  if (!(control instanceof HTMLInputElement)) return false;
+  if (control.type === "number") return true;
+  const mode = (control.getAttribute("inputmode") ?? "").toLowerCase();
+  return mode === "numeric" || mode === "decimal";
+}
+
+/** Keep digits so type=number accepts answers like "$130,000" or "11 years". */
+export function numericFillValue(value: string): string {
+  const cleaned = value.replace(/[^0-9.]/g, "");
+  if (!/\d/.test(cleaned)) return "";
+  const [whole = "", ...rest] = cleaned.split(".");
+  if (rest.length === 0) return whole;
+  return `${whole || "0"}.${rest.join("")}`;
+}
+
 export function fillTextField(fieldRoot: Element, value: string): boolean {
   if (!value.trim()) return false;
   if (textFieldHasValue(fieldRoot)) return true;
@@ -488,6 +506,9 @@ export function fillTextField(fieldRoot: Element, value: string): boolean {
   let toSet = value.trim();
   if (control instanceof HTMLInputElement && control.type === "date") {
     toSet = toIsoDateValue(toSet) ?? toSet;
+  } else if (control instanceof HTMLInputElement && isNumberField(fieldRoot)) {
+    toSet = numericFillValue(toSet);
+    if (!toSet) return false;
   }
 
   setNativeValue(control, toSet);

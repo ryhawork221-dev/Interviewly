@@ -19,6 +19,7 @@ import {
   fillTextField,
   findFieldById,
   hasResumeSection,
+  isNumberField,
   resumeUploadComplete,
   resumeUploadPending,
   visibleFormFields,
@@ -30,11 +31,13 @@ import {
   localAnswerForJobviteField,
 } from "./profileMap";
 
-function botFieldType(kind: ReturnType<typeof fieldKind>): BotFormField["type"] {
+function botFieldType(fieldRoot: Element): BotFormField["type"] {
+  const kind = fieldKind(fieldRoot);
   if (kind === "select") return "select";
   if (kind === "textarea") return "textarea";
   if (kind === "radio") return "radio";
   if (kind === "checkbox") return "checkbox";
+  if (isNumberField(fieldRoot)) return "number";
   return "text";
 }
 
@@ -100,7 +103,7 @@ export function extractForm(options: {
     fields.push({
       id,
       label,
-      type: botFieldType(kind),
+      type: botFieldType(fieldRoot),
       required: true,
       source,
       options: fieldOptions(fieldRoot, kind, loadSelectOptions),

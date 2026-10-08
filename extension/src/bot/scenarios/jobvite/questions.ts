@@ -14,17 +14,20 @@ import {
   fillSelectField,
   fillTextField,
   findFieldById,
+  isNumberField,
   isSingleCheckboxField,
   prescreenElementLabel,
   visibleFormFields,
 } from "./dom";
 import { isLocalQuestionLabel, localAnswerForJobviteField } from "./profileMap";
 
-function botFieldType(kind: ReturnType<typeof fieldKind>): BotFormField["type"] {
+function botFieldType(fieldRoot: Element): BotFormField["type"] {
+  const kind = fieldKind(fieldRoot);
   if (kind === "select") return "select";
   if (kind === "textarea") return "textarea";
   if (kind === "radio") return "radio";
   if (kind === "checkbox") return "checkbox";
+  if (isNumberField(fieldRoot)) return "number";
   return "text";
 }
 
@@ -85,7 +88,7 @@ export function extractQuestions(options: {
     const field: BotFormField = {
       id,
       label: label || id,
-      type: botFieldType(kind),
+      type: botFieldType(fieldRoot),
       required: required || local,
       source,
       options: loadSelectOptions ? questionOptions(fieldRoot, kind) : undefined,
