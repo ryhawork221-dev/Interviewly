@@ -220,6 +220,7 @@ function CalendarFilterSection({
   items,
   hiddenIds,
   onToggle,
+  onSetAllChecked,
   colorForId,
   styleForId,
   defaultOpen = true,
@@ -228,15 +229,37 @@ function CalendarFilterSection({
   items: { id: string; name: string; href?: string }[];
   hiddenIds: Set<string>;
   onToggle: (id: string) => void;
+  onSetAllChecked: (checked: boolean) => void;
   colorForId?: (id: string) => string;
   styleForId?: (id: string) => CSSProperties | undefined;
   defaultOpen?: boolean;
 }) {
+  const checkedCount = items.reduce(
+    (count, item) => count + (hiddenIds.has(item.id) ? 0 : 1),
+    0,
+  );
+  const allChecked = items.length > 0 && checkedCount === items.length;
+  const indeterminate = checkedCount > 0 && checkedCount < items.length;
+
   return (
     <Collapsible defaultOpen={defaultOpen} className="border-t border-border pt-2">
-      <CollapsibleTrigger
-        className="group flex h-auto w-full items-center justify-between rounded-lg px-1 py-1.5 text-sm font-medium outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
-      >
+      <div className="flex items-center gap-2 rounded-lg px-1 py-1.5 hover:bg-muted">
+        <Checkbox
+          checked={allChecked}
+          indeterminate={indeterminate}
+          disabled={items.length === 0}
+          aria-label={allChecked ? `Uncheck all ${title}` : `Check all ${title}`}
+          onCheckedChange={(checked) => onSetAllChecked(checked === true)}
+          className={cn(
+            "border-2",
+            allChecked || indeterminate
+              ? "border-primary bg-primary"
+              : "border-border bg-transparent",
+          )}
+        />
+        <CollapsibleTrigger
+          className="group flex h-auto min-w-0 flex-1 items-center justify-between text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
         <span>{title}</span>
         <svg
           className="h-4 w-4 -rotate-90 text-muted-foreground transition-transform group-data-panel-open:rotate-0"
@@ -248,7 +271,8 @@ function CalendarFilterSection({
         >
           <path d="M6 9l6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
-      </CollapsibleTrigger>
+        </CollapsibleTrigger>
+      </div>
       <CollapsibleContent>
         <ul className="mt-0.5 space-y-0.5">
           {items.length === 0 ? (
@@ -721,6 +745,23 @@ function InterviewsPageContent() {
       return next;
     });
   }, []);
+
+  const setAllIntervieweesChecked = useCallback((checked: boolean) => {
+    setHiddenIntervieweeIds(
+      checked ? new Set() : new Set(intervieweeFilterItems.map((item) => item.id)),
+    );
+  }, [intervieweeFilterItems]);
+
+  const setAllProfilesChecked = useCallback((checked: boolean) => {
+    setHiddenProfileIds(
+      checked ? new Set() : new Set(profileFilterItems.map((item) => item.id)),
+    );
+  }, [profileFilterItems]);
+
+  const availabilityInterviews = useMemo(
+    () => interviews.filter((row) => !hiddenProfileIds.has(row.associatedProfile)),
+    [interviews, hiddenProfileIds],
+  );
 
   const listFilteredInterviews = useMemo(() => {
     return interviews.filter((row) => {
@@ -1409,6 +1450,7 @@ function InterviewsPageContent() {
               items={intervieweeFilterItems}
               hiddenIds={hiddenIntervieweeIds}
               onToggle={toggleHiddenInterviewee}
+              onSetAllChecked={setAllIntervieweesChecked}
               colorForId={intervieweeCheckboxClassNames}
               defaultOpen
             />
@@ -1417,6 +1459,7 @@ function InterviewsPageContent() {
               items={profileFilterItems}
               hiddenIds={hiddenProfileIds}
               onToggle={toggleHiddenProfile}
+              onSetAllChecked={setAllProfilesChecked}
               styleForId={(id) =>
                 profileCheckboxStyle(
                   profileColors[id] ?? resolveProfileColor(id),
@@ -1687,7 +1730,7 @@ function InterviewsPageContent() {
                 >
                   <InterviewAvailabilityPanel
                     dayKeys={availabilityDayKeys}
-                    interviews={interviews}
+                    interviews={availabilityInterviews}
                     onClose={closeSidePanel}
                     onDaysChange={
                       sidePanel === "availability"
