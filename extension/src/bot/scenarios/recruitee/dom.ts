@@ -553,6 +553,30 @@ function isVideoQuestionBlock(block: Element): boolean {
   );
 }
 
+function openQuestionFileUploaded(block: Element): boolean {
+  const input = block.querySelector<HTMLInputElement>('input[type="file"]');
+  if (!input) return false;
+  if ((input.files?.length ?? 0) > 0) return true;
+  if (block.querySelector('button[aria-label="Remove"]')) return true;
+  return Array.from(block.querySelectorAll<HTMLElement>("div[title]")).some((el) => {
+    const title = (el.getAttribute("title") ?? "").trim();
+    return title.length > 0 && !/upload/i.test(title);
+  });
+}
+
+/** Required open-question file uploads (proposals, extra documents) the bot cannot satisfy. */
+export function requiredFileQuestionLabels(form: HTMLFormElement): string[] {
+  const labels: string[] = [];
+  for (const block of openQuestionBlocks(form)) {
+    if (!openQuestionIsRequired(block)) continue;
+    if (!block.querySelector('input[type="file"]')) continue;
+    if (openQuestionFileUploaded(block)) continue;
+    const label = openQuestionLabel(block);
+    if (label) labels.push(label);
+  }
+  return labels;
+}
+
 /** Required video open-questions the bot cannot satisfy. */
 export function requiredVideoQuestionLabels(form: HTMLFormElement): string[] {
   const labels: string[] = [];

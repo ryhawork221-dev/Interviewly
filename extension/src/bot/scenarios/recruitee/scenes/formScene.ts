@@ -10,6 +10,7 @@ import {
   fillProfileFields,
   getForm,
   isSubmitButtonEnabled,
+  requiredFileQuestionLabels,
   requiredVideoQuestionLabels,
   resumeIsSatisfied,
 } from "../dom";
@@ -38,6 +39,13 @@ export class RecruiteeFormScene implements BotSceneHandler {
     }
 
     fillProfileFields(config.profileDetail);
+
+    const fileLabels = requiredFileQuestionLabels(form);
+    if (fileLabels.length > 0) {
+      throw new WithheldError(
+        `Recruitee form requires a file upload (cannot auto-fill): ${fileLabels[0]}`
+      );
+    }
 
     const videoLabels = requiredVideoQuestionLabels(form);
     if (videoLabels.length > 0) {
