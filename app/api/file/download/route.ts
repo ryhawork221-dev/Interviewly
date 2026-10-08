@@ -74,8 +74,8 @@ async function downloadFromResume(
   if (!ctx) throw new ResumePdfError("User not found", 404);
 
   const templateString = templateId
-    ? await resolveTemplateById(db, templateId, ctx)
-    : await resolveDefaultTemplate(db, ctx);
+    ? await resolveTemplateById(db, templateId)
+    : await resolveDefaultTemplate(db);
   const pdfBuffer = await generateResumePdfBuffer(resume, templateString);
   const downloadName = filename?.trim() || "resume";
   return pdfResponse(pdfBuffer, sanitizePdfFilename(downloadName));

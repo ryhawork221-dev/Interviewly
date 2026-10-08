@@ -159,6 +159,7 @@ const PROFILE_FIELDS = `
     ${PROFILE_DETAIL_FIELDS}
   }
   detailLink
+  templateId
   createdAt
   updatedAt
 `;
@@ -168,6 +169,7 @@ export interface ProfileOption {
   detailLink?: string;
   profileName: string;
   color?: string;
+  templateId?: string;
 }
 
 const PROFILE_OPTIONS = gql`
@@ -180,6 +182,7 @@ const PROFILE_OPTIONS = gql`
         lastName
         color
       }
+      templateId
     }
   }
 `;
@@ -195,6 +198,7 @@ export async function loadProfileOptions(): Promise<ProfileOption[]> {
         lastName?: string;
         color?: string | null;
       } | null;
+      templateId?: string | null;
     }[];
   }>(PROFILE_OPTIONS, undefined, "cache-first");
   return data.profiles.map((p) => ({
@@ -202,6 +206,7 @@ export async function loadProfileOptions(): Promise<ProfileOption[]> {
     detailLink: p.detailLink?.trim() ?? "",
     profileName: [p.detail?.firstName, p.detail?.lastName].filter(Boolean).join(" ").trim(),
     color: p.detail?.color?.trim() || undefined,
+    templateId: p.templateId ?? undefined,
   }));
 }
 
@@ -222,6 +227,7 @@ export async function loadProfilesAdmin() {
         linkedinT?: string | null;
         color?: string | null;
       } | null;
+      templateId?: string | null;
       createdAt: string;
       updatedAt: string;
     }[];
@@ -234,6 +240,7 @@ export async function loadProfilesAdmin() {
           detail {
             ${PROFILE_DETAIL_FIELDS}
           }
+          templateId
           createdAt
           updatedAt
         }
@@ -258,6 +265,7 @@ export async function loadProfile(id: string) {
       profile: Record<string, unknown>;
       detail?: Record<string, unknown> | null;
       detailLink?: string | null;
+      templateId?: string | null;
       createdAt: string;
       updatedAt: string;
     } | null;
@@ -269,11 +277,12 @@ export async function createProfile(input: {
   profile?: unknown;
   detail?: unknown;
   detailLink?: string | null;
+  templateId?: string | null;
 }) {
   const data = await runMutation<{ createProfile: { id: string } }>(
     gql`
-      mutation CreateProfile($profile: JSON, $detail: JSON, $detailLink: String) {
-        createProfile(profile: $profile, detail: $detail, detailLink: $detailLink) {
+      mutation CreateProfile($profile: JSON, $detail: JSON, $detailLink: String, $templateId: ID) {
+        createProfile(profile: $profile, detail: $detail, detailLink: $detailLink, templateId: $templateId) {
           id
         }
       }
@@ -288,11 +297,12 @@ export async function updateProfile(input: {
   profile?: unknown;
   detail?: unknown;
   detailLink?: string | null;
+  templateId?: string | null;
 }) {
   await runMutation(
     gql`
-      mutation UpdateProfile($id: ID!, $profile: JSON, $detail: JSON, $detailLink: String) {
-        updateProfile(id: $id, profile: $profile, detail: $detail, detailLink: $detailLink) {
+      mutation UpdateProfile($id: ID!, $profile: JSON, $detail: JSON, $detailLink: String, $templateId: ID) {
+        updateProfile(id: $id, profile: $profile, detail: $detail, detailLink: $detailLink, templateId: $templateId) {
           ok
         }
       }
@@ -346,16 +356,17 @@ const TEMPLATES_WITH_CONTENT = gql`
       _id
       name
       template
+      default
     }
   }
 `;
 
 /** Templates including HTML body — only for live preview / PDF rendering pages. */
 export async function loadTemplatesWithContent(): Promise<
-  { _id: string; name: string; template: string }[]
+  { _id: string; name: string; template: string; default?: boolean }[]
 > {
   const data = await runQuery<{
-    templates: { _id: string; name: string; template: string }[];
+    templates: { _id: string; name: string; template: string; default?: boolean }[];
   }>(TEMPLATES_WITH_CONTENT, undefined, "cache-first");
   return data.templates;
 }
@@ -730,7 +741,6 @@ export async function loadUsers() {
           banned
           role
           accessibleProfiles
-          accessibleTemplates
           accessibleInterviewees
           createdAt
           updatedAt
@@ -783,7 +793,6 @@ export async function createUser(input: {
           banned
           role
           accessibleProfiles
-          accessibleTemplates
           accessibleInterviewees
           createdAt
           updatedAt
@@ -804,7 +813,6 @@ export async function updateUser(input: {
   linkedin?: string;
   phone?: string;
   accessibleProfiles?: string[];
-  accessibleTemplates?: string[];
   accessibleInterviewees?: string[];
 }) {
   await runMutation(
@@ -818,7 +826,6 @@ export async function updateUser(input: {
         $linkedin: String
         $phone: String
         $accessibleProfiles: [ID!]
-        $accessibleTemplates: [ID!]
         $accessibleInterviewees: [ID!]
       ) {
         updateUser(
@@ -830,7 +837,6 @@ export async function updateUser(input: {
           linkedin: $linkedin
           phone: $phone
           accessibleProfiles: $accessibleProfiles
-          accessibleTemplates: $accessibleTemplates
           accessibleInterviewees: $accessibleInterviewees
         ) {
           ok

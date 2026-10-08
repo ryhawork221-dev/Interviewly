@@ -32,8 +32,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { ColorPicker } from "@/components/ui/color-picker";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { resolveProfileColor } from "@/lib/profileTimelineColor";
-import { deleteProfile, loadProfilesAdmin, updateProfile } from "@/lib/graphql/api";
+import { deleteProfile, loadProfilesAdmin, loadTemplateOptions, updateProfile } from "@/lib/graphql/api";
 
 interface ProfileDetail {
   firstName?: string;
@@ -54,8 +55,14 @@ interface Profile {
   _id: string;
   detailLink?: string | null;
   detail?: ProfileDetail | null;
+  templateId?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+interface TemplateOption {
+  _id: string;
+  name: string;
 }
 
 function profileDisplayName(detail?: ProfileDetail | null): string {
@@ -85,6 +92,7 @@ function profileSearchText(profile: Profile): string {
 export default function ProfileManagementPage() {
   const router = useRouter();
   const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [templates, setTemplates] = useState<TemplateOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [globalFilter, setGlobalFilter] = useState("");
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
@@ -93,11 +101,13 @@ export default function ProfileManagementPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [batchDeleting, setBatchDeleting] = useState(false);
   const [colorSavingId, setColorSavingId] = useState<string | null>(null);
+  const [templateSavingId, setTemplateSavingId] = useState<string | null>(null);
 
   useEffect(() => {
-    loadProfilesAdmin()
-      .then((data) => {
+    Promise.all([loadProfilesAdmin(), loadTemplateOptions()])
+      .then(([data, templateList]) => {
         setProfiles(data as unknown as Profile[]);
+        setTemplates(templateList);
         setLoading(false);
       })
       .catch(() => setLoading(false));
@@ -166,6 +176,24 @@ export default function ProfileManagementPage() {
       );
     } finally {
       setColorSavingId(null);
+    }
+  }, []);
+
+  const handleTemplateChange = useCallback(async (profile: Profile, templateId: string) => {
+    const nextTemplateId = templateId || null;
+    const snapshot = profile.templateId ?? null;
+    setProfiles((prev) =>
+      prev.map((p) => (p._id === profile._id ? { ...p, templateId: nextTemplateId } : p)),
+    );
+    setTemplateSavingId(profile._id);
+    try {
+      await updateProfile({ id: profile._id, templateId: nextTemplateId });
+    } catch {
+      setProfiles((prev) =>
+        prev.map((p) => (p._id === profile._id ? { ...p, templateId: snapshot } : p)),
+      );
+    } finally {
+      setTemplateSavingId(null);
     }
   }, []);
 
@@ -243,6 +271,43 @@ export default function ProfileManagementPage() {
             />
           </div>
         ),
+      },
+      {
+        id: "template",
+        accessorFn: (row) =>
+          templates.find((template) => template._id === row.templateId)?.name ?? "",
+        enableColumnFilter: false,
+        meta: { label: "Template", widthRatio: 1.2, truncate: false },
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} label="Template" />
+        ),
+        cell: ({ row }) => {
+          const current = row.original.templateId ?? "";
+          const missing =
+            current !== "" && !templates.some((template) => template._id === current);
+          return (
+            <div onClick={(e) => e.stopPropagation()}>
+              <NativeSelect
+                size="sm"
+                className="w-full min-w-36"
+                value={current}
+                disabled={templateSavingId === row.original._id}
+                onChange={(e) => void handleTemplateChange(row.original, e.target.value)}
+                aria-label={`Template for ${profileDisplayName(row.original.detail) || "profile"}`}
+              >
+                <NativeSelectOption value="">Default</NativeSelectOption>
+                {missing ? (
+                  <NativeSelectOption value={current}>Missing template</NativeSelectOption>
+                ) : null}
+                {templates.map((template) => (
+                  <NativeSelectOption key={template._id} value={template._id}>
+                    {template.name}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </div>
+          );
+        },
       },
       {
         id: "email",
@@ -394,7 +459,7 @@ export default function ProfileManagementPage() {
         ),
       },
     ],
-    [colorSavingId, deletingId, handleColorChange, handleDelete, router],
+    [colorSavingId, deletingId, handleColorChange, handleDelete, handleTemplateChange, router, templateSavingId, templates],
   );
 
   const table = useReactTable({

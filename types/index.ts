@@ -87,6 +87,8 @@ export interface Profile {
   _id: ObjectId;
   profile: ProfileData;
   detail?: ProfileDetailData;
+  /** Resume template used for new applications on this profile. */
+  templateId?: ObjectId;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -146,7 +148,6 @@ export interface UserDoc {
   /** Public URL path under `/uploads/avatars/…`, or null/undefined for default. */
   avatar?: string | null;
   accessibleProfiles: ObjectId[];
-  accessibleTemplates: ObjectId[];
   /** User ObjectIds this account may assign/view as interviewees. Empty for bidders; otherwise includes self. */
   accessibleInterviewees: ObjectId[];
   banned: boolean;
@@ -325,7 +326,7 @@ export interface ApplicationDoc {
   _id: ObjectId;
   associatedProfile: ObjectId;
   associatedJob: AssociatedJob;
-  /** Resume template used when this application was created. */
+  /** Resume template copied from the profile when this application was created. */
   templateId?: ObjectId;
   resume: ResumeData;
   /** Where the application sits in the user's pipeline. */

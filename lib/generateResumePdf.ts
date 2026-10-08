@@ -11,7 +11,6 @@ import { isAdminRole } from "@/lib/userRole";
 export interface ResumePdfAccessContext {
   isAdmin: boolean;
   accessibleProfileIds: ObjectId[];
-  accessibleTemplateIds: ObjectId[];
 }
 
 export function resumeToTemplateData(resume: ResumeData): ResumeTemplateData {
@@ -38,8 +37,6 @@ export async function loadResumePdfAccessContext(
     isAdmin: isAdminRole(stored.role),
     accessibleProfileIds: ((user as { accessibleProfiles?: ObjectId[] }).accessibleProfiles ??
       []) as ObjectId[],
-    accessibleTemplateIds: ((user as { accessibleTemplates?: ObjectId[] }).accessibleTemplates ??
-      []) as ObjectId[],
   };
 }
 
@@ -53,15 +50,6 @@ export function assertApplicationProfileAccess(
     !ctx.accessibleProfileIds.some((pid) => pid.toString() === profileId.toString())
   ) {
     throw new ResumePdfError("Forbidden", 403);
-  }
-}
-
-export function assertTemplateAccess(templateId: ObjectId, ctx: ResumePdfAccessContext): void {
-  if (
-    !ctx.isAdmin &&
-    !ctx.accessibleTemplateIds.some((tid) => tid.toString() === templateId.toString())
-  ) {
-    throw new ResumePdfError("Forbidden: template not accessible", 403);
   }
 }
 
@@ -92,76 +80,47 @@ async function findDefaultTemplateDoc(db: Db): Promise<WithId<Document> | null> 
   return null;
 }
 
-async function findFallbackTemplateDoc(
-  db: Db,
-  ctx: ResumePdfAccessContext
-): Promise<WithId<Document> | null> {
-  if (ctx.isAdmin) {
-    const doc = await db.collection(collections.templates).findOne({});
-    return doc && (doc as { template?: string }).template ? (doc as WithId<Document>) : null;
-  }
-  if (!ctx.accessibleTemplateIds.length) return null;
-  const doc = await db
-    .collection(collections.templates)
-    .findOne({ _id: { $in: ctx.accessibleTemplateIds } });
+async function findFallbackTemplateDoc(db: Db): Promise<WithId<Document> | null> {
+  const doc = await db.collection(collections.templates).findOne({});
   return doc && (doc as { template?: string }).template ? (doc as WithId<Document>) : null;
 }
 
-/** Resolve template HTML from application templateId, else default template, else first accessible. */
+/** Resolve template HTML from application templateId, else default template, else any template. */
 export async function resolveTemplateForApplication(
   db: Db,
-  application: WithId<Document>,
-  ctx: ResumePdfAccessContext
+  application: WithId<Document>
 ): Promise<string> {
   const appTemplateId = application.templateId as ObjectId | undefined;
   if (appTemplateId) {
-    assertTemplateAccess(appTemplateId, ctx);
     const doc = await loadTemplateDoc(db, appTemplateId);
     if (doc) return (doc as unknown as { template: string }).template;
   }
 
   const defaultDoc = await findDefaultTemplateDoc(db);
-  if (defaultDoc) {
-    const defaultId = defaultDoc._id as ObjectId;
-    assertTemplateAccess(defaultId, ctx);
-    return (defaultDoc as unknown as { template: string }).template;
-  }
+  if (defaultDoc) return (defaultDoc as unknown as { template: string }).template;
 
-  const fallback = await findFallbackTemplateDoc(db, ctx);
+  const fallback = await findFallbackTemplateDoc(db);
   if (!fallback) {
     throw new ResumePdfError("No template found", 404);
   }
-  assertTemplateAccess(fallback._id as ObjectId, ctx);
   return (fallback as unknown as { template: string }).template;
 }
 
-/** Default template HTML (marked default, else first accessible). */
-export async function resolveDefaultTemplate(
-  db: Db,
-  ctx: ResumePdfAccessContext
-): Promise<string> {
+/** Default template HTML (marked default, else any template). */
+export async function resolveDefaultTemplate(db: Db): Promise<string> {
   const defaultDoc = await findDefaultTemplateDoc(db);
-  if (defaultDoc) {
-    assertTemplateAccess(defaultDoc._id as ObjectId, ctx);
-    return (defaultDoc as unknown as { template: string }).template;
-  }
-  const fallback = await findFallbackTemplateDoc(db, ctx);
+  if (defaultDoc) return (defaultDoc as unknown as { template: string }).template;
+  const fallback = await findFallbackTemplateDoc(db);
   if (!fallback) throw new ResumePdfError("No template found", 404);
-  assertTemplateAccess(fallback._id as ObjectId, ctx);
   return (fallback as unknown as { template: string }).template;
 }
 
 /** Resolve template HTML by explicit template id (export endpoint). */
-export async function resolveTemplateById(
-  db: Db,
-  templateId: string,
-  ctx: ResumePdfAccessContext
-): Promise<string> {
+export async function resolveTemplateById(db: Db, templateId: string): Promise<string> {
   if (!MongoObjectId.isValid(templateId)) {
     throw new ResumePdfError("Valid templateId is required", 400);
   }
   const oid = new MongoObjectId(templateId);
-  assertTemplateAccess(oid, ctx);
   const doc = await loadTemplateDoc(db, oid);
   if (!doc) throw new ResumePdfError("Template not found", 404);
   return (doc as unknown as { template: string }).template;
@@ -219,7 +178,7 @@ export async function generateApplicationResumePdf(
   }
   const templateString =
     templateIdOverride && MongoObjectId.isValid(templateIdOverride)
-      ? await resolveTemplateById(db, templateIdOverride, ctx)
-      : await resolveTemplateForApplication(db, application, ctx);
+      ? await resolveTemplateById(db, templateIdOverride)
+      : await resolveTemplateForApplication(db, application);
   return generateResumePdfBuffer(resume, templateString);
 }

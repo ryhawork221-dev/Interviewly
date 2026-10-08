@@ -1,6 +1,7 @@
 import { ObjectId, type Document, type WithId } from "mongodb";
 import { collections } from "@/lib/db";
 import { serializeApplication } from "@/lib/applicationJson";
+import { resolveTemplateIdForProfile } from "@/lib/resolveApplicationTemplate";
 import {
   APPLICATION_STATUSES,
   DEFAULT_APPLICATION_STATUS,
@@ -257,7 +258,6 @@ interface ApplicationInput {
   originalLink?: string;
   aboutCompany?: string;
   profileId?: string;
-  templateId?: string;
   resume?: ResumeData;
   status?: string;
   bot?: boolean;
@@ -281,7 +281,7 @@ export const applicationTypeResolvers = {
 export const applicationMutationResolvers = {
   createApplication: requireAuth(
     async (_p: unknown, args: { input: ApplicationInput }, ctx: GraphQLContext) => {
-      const { company, title, description, link, originalLink, aboutCompany, profileId, templateId, resume, status, bot } =
+      const { company, title, description, link, originalLink, aboutCompany, profileId, resume, status, bot } =
         args.input;
       if (!company?.trim() || !title?.trim()) {
         throw badRequest("Company and job title are required");
@@ -321,9 +321,8 @@ export const applicationMutationResolvers = {
         const actor = await ctx.loadUser();
         if (actor?._id) appDoc.bidder = actor._id;
       }
-      if (templateId && ObjectId.isValid(templateId)) {
-        appDoc.templateId = new ObjectId(templateId);
-      }
+      const resolvedTemplateId = await resolveTemplateIdForProfile(ctx.db, profileDoc.templateId);
+      if (resolvedTemplateId) appDoc.templateId = resolvedTemplateId;
       const result = await ctx.db.collection(collections.applications).insertOne(appDoc);
       return { id: result.insertedId.toString() };
     }
@@ -393,7 +392,6 @@ export const applicationMutationResolvers = {
         originalLink,
         aboutCompany,
         profileId: newProfileId,
-        templateId,
         resume,
         status,
         bot,
@@ -456,15 +454,21 @@ export const applicationMutationResolvers = {
         if (trimmed) update.coverLetter = trimmed;
       }
 
-      if (templateId && ObjectId.isValid(templateId)) {
-        update.templateId = new ObjectId(templateId);
-      }
-
       if (newProfileId && ObjectId.isValid(newProfileId)) {
         if (!ctx.isAdmin && !profileIds.some((id) => id.toString() === newProfileId)) {
           throw forbidden("You do not have access to this profile");
         }
         update.associatedProfile = new ObjectId(newProfileId);
+        if (newProfileId !== profileId.toString()) {
+          const nextProfile = await ctx.db
+            .collection(collections.profiles)
+            .findOne({ _id: update.associatedProfile }, { projection: { templateId: 1 } });
+          const resolvedTemplateId = await resolveTemplateIdForProfile(
+            ctx.db,
+            nextProfile?.templateId
+          );
+          if (resolvedTemplateId) update.templateId = resolvedTemplateId;
+        }
       }
 
       if (Object.keys(update).length === 1) {

@@ -52,6 +52,7 @@ export const entityTypeResolvers = {
       return hasValue ? normalized : null;
     },
     detailLink: (doc: Doc) => normalizeDetailLink(doc.detailLink) || null,
+    templateId: (doc: Doc) => idString(doc.templateId),
   },
   Template: {
     ...common,
@@ -84,7 +85,6 @@ export const entityTypeResolvers = {
     banned: (doc: Doc) => Boolean(doc.banned),
     role: (doc: Doc) => normalizeUserRole(doc.role),
     accessibleProfiles: (doc: Doc) => idArray(doc.accessibleProfiles),
-    accessibleTemplates: (doc: Doc) => idArray(doc.accessibleTemplates),
     accessibleInterviewees: (doc: Doc) => idArray(doc.accessibleInterviewees),
   },
 };
@@ -92,6 +92,20 @@ export const entityTypeResolvers = {
 function requireValidId(id: string): ObjectId {
   if (!ObjectId.isValid(id)) throw badRequest("Invalid ID");
   return new ObjectId(id);
+}
+
+async function parseProfileTemplateId(
+  ctx: GraphQLContext,
+  templateId: string | null | undefined
+): Promise<ObjectId | null> {
+  if (templateId == null || String(templateId).trim() === "") return null;
+  if (!ObjectId.isValid(templateId)) throw badRequest("Invalid template");
+  const oid = new ObjectId(templateId);
+  const doc = await ctx.db
+    .collection(collections.templates)
+    .findOne({ _id: oid }, { projection: { _id: 1 } });
+  if (!doc) throw badRequest("Template not found");
+  return oid;
 }
 
 async function reloadById(ctx: GraphQLContext, collection: string, id: ObjectId): Promise<Doc> {
@@ -105,13 +119,18 @@ export const entityMutationResolvers = {
   createProfile: requireAdmin(
     async (
       _p: unknown,
-      args: { profile?: unknown; detail?: unknown; detailLink?: string | null },
+      args: {
+        profile?: unknown;
+        detail?: unknown;
+        detailLink?: string | null;
+        templateId?: string | null;
+      },
       ctx: GraphQLContext
     ) => {
       const now = new Date();
       const detail = normalizeProfileDetail(args.detail ?? {});
       if (!detail.color) detail.color = randomProfileColor();
-      const doc = {
+      const doc: Record<string, unknown> = {
         profile: args.profile ?? {
           info: { name: "", title: "", location: "", email: "", phone: "", linkedin: "" },
           summary: "",
@@ -125,6 +144,8 @@ export const entityMutationResolvers = {
         createdAt: now,
         updatedAt: now,
       };
+      const templateId = await parseProfileTemplateId(ctx, args.templateId);
+      if (templateId) doc.templateId = templateId;
       const result = await ctx.db.collection(collections.profiles).insertOne(doc);
       return { id: result.insertedId.toString() };
     }
@@ -132,15 +153,25 @@ export const entityMutationResolvers = {
   updateProfile: requireAdmin(
     async (
       _p: unknown,
-      args: { id: string; profile?: unknown; detail?: unknown; detailLink?: string | null },
+      args: {
+        id: string;
+        profile?: unknown;
+        detail?: unknown;
+        detailLink?: string | null;
+        templateId?: string | null;
+      },
       ctx: GraphQLContext
     ) => {
       const oid = requireValidId(args.id);
       const hasProfile = args.profile !== undefined;
       const hasDetail = args.detail !== undefined;
       const hasDetailLink = args.detailLink !== undefined;
-      if (!hasProfile && !hasDetail && !hasDetailLink) throw badRequest("Nothing to update");
+      const hasTemplate = args.templateId !== undefined;
+      if (!hasProfile && !hasDetail && !hasDetailLink && !hasTemplate) {
+        throw badRequest("Nothing to update");
+      }
       const $set: Record<string, unknown> = { updatedAt: new Date() };
+      const $unset: Record<string, ""> = {};
       if (hasProfile) $set.profile = args.profile;
       if (hasDetail) {
         $set.detail = normalizeProfileDetail(args.detail);
@@ -148,9 +179,14 @@ export const entityMutationResolvers = {
       if (hasDetailLink) {
         $set.detailLink = normalizeDetailLink(args.detailLink);
       }
-      const result = await ctx.db
-        .collection(collections.profiles)
-        .updateOne({ _id: oid }, { $set });
+      if (hasTemplate) {
+        const templateId = await parseProfileTemplateId(ctx, args.templateId);
+        if (templateId) $set.templateId = templateId;
+        else $unset.templateId = "";
+      }
+      const update: { $set: Record<string, unknown>; $unset?: Record<string, ""> } = { $set };
+      if (Object.keys($unset).length) update.$unset = $unset;
+      const result = await ctx.db.collection(collections.profiles).updateOne({ _id: oid }, update);
       if (result.matchedCount === 0) throw notFound("Profile not found");
       return { ok: true };
     }
@@ -302,7 +338,6 @@ export const entityMutationResolvers = {
         password: await bcrypt.hash(`${Date.now()}-${Math.random()}`, 10),
         ...contact,
         accessibleProfiles: [] as ObjectId[],
-        accessibleTemplates: [] as ObjectId[],
         accessibleInterviewees: [] as ObjectId[],
         banned: true,
         role: "interviewee" as const,
@@ -405,7 +440,6 @@ export const entityMutationResolvers = {
         linkedin: typeof args.linkedin === "string" ? args.linkedin.trim() : "",
         phone: typeof args.phone === "string" ? args.phone.trim() : "",
         accessibleProfiles: [] as ObjectId[],
-        accessibleTemplates: [] as ObjectId[],
         accessibleInterviewees: isBidderRole(role) ? [] : [id],
         banned: typeof args.banned === "boolean" ? args.banned : true,
         role,
@@ -427,7 +461,6 @@ export const entityMutationResolvers = {
         linkedin?: string | null;
         phone?: string | null;
         accessibleProfiles?: string[];
-        accessibleTemplates?: string[];
         accessibleInterviewees?: string[];
       },
       ctx: GraphQLContext
@@ -447,9 +480,6 @@ export const entityMutationResolvers = {
       if (args.phone !== undefined) update.phone = String(args.phone ?? "").trim();
       if (Array.isArray(args.accessibleProfiles)) {
         update.accessibleProfiles = args.accessibleProfiles.map((x) => new ObjectId(x));
-      }
-      if (Array.isArray(args.accessibleTemplates)) {
-        update.accessibleTemplates = args.accessibleTemplates.map((x) => new ObjectId(x));
       }
       if (isBidderRole(nextRole)) {
         update.accessibleInterviewees = [] as ObjectId[];

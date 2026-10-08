@@ -4,7 +4,6 @@ import { ObjectId } from "mongodb";
 
 export type UserAccessFields = {
   accessibleProfiles?: ObjectId[];
-  accessibleTemplates?: ObjectId[];
   accessibleInterviewees?: ObjectId[];
 };
 

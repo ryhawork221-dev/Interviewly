@@ -36,7 +36,6 @@ export async function POST(request: Request) {
       linkedin: "",
       phone: "",
       accessibleProfiles: [] as ObjectId[],
-      accessibleTemplates: [] as ObjectId[],
       accessibleInterviewees: [id] as ObjectId[],
       banned: true,
       role: "interviewee" as const,

@@ -7,13 +7,16 @@ import { CodeEditor } from "@/components/CodeEditor";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
-import { loadProfile, updateProfile } from "@/lib/graphql/api";
+import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { loadProfile, loadTemplateOptions, updateProfile } from "@/lib/graphql/api";
 
 interface ProfileDoc {
   _id: string;
   profile: Record<string, unknown>;
   detail?: Record<string, unknown> | null;
   detailLink?: string | null;
+  templateId?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -28,13 +31,20 @@ export default function EditProfilePage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [templateId, setTemplateId] = useState("");
+  const [originalTemplateId, setOriginalTemplateId] = useState("");
+  const [templates, setTemplates] = useState<{ _id: string; name: string }[]>([]);
 
   useEffect(() => {
     if (!id) return;
-    loadProfile(id)
-      .then((data) => {
+    Promise.all([loadProfile(id), loadTemplateOptions()])
+      .then(([data, templateList]) => {
+        setTemplates(templateList);
         if (data) {
           setProfile(data as unknown as ProfileDoc);
+          const nextTemplateId = data.templateId ?? "";
+          setTemplateId(nextTemplateId);
+          setOriginalTemplateId(nextTemplateId);
           const str = JSON.stringify(
             {
               profile: data.profile ?? {},
@@ -52,7 +62,7 @@ export default function EditProfilePage() {
       .catch(() => setLoading(false));
   }, [id]);
 
-  const hasChanges = editedJson !== originalJson;
+  const hasChanges = editedJson !== originalJson || templateId !== originalTemplateId;
 
   const handleSave = async () => {
     if (!id || locked) return;
@@ -77,8 +87,10 @@ export default function EditProfilePage() {
         profile: parsed.profile,
         detail: parsed.detail ?? {},
         detailLink: nextDetailLink,
+        templateId: templateId || null,
       });
       setOriginalJson(editedJson);
+      setOriginalTemplateId(templateId);
       setProfile((p) =>
         p
           ? {
@@ -119,6 +131,29 @@ export default function EditProfilePage() {
       <Card className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden py-0">
         <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border px-4 py-3">
           <CardTitle className="shrink-0 text-sm">Profile JSON</CardTitle>
+          <div className="flex items-center gap-2">
+            <Label htmlFor="profile-template" className="text-sm">
+              Template
+            </Label>
+            <NativeSelect
+              id="profile-template"
+              size="sm"
+              className="min-w-40"
+              value={templateId}
+              disabled={locked}
+              onChange={(e) => setTemplateId(e.target.value)}
+            >
+              <NativeSelectOption value="">Default</NativeSelectOption>
+              {templateId && !templates.some((template) => template._id === templateId) ? (
+                <NativeSelectOption value={templateId}>Missing template</NativeSelectOption>
+              ) : null}
+              {templates.map((template) => (
+                <NativeSelectOption key={template._id} value={template._id}>
+                  {template.name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </div>
           <div className="min-w-0 flex-1">
             {error ? (
               <Alert variant="destructive" className="py-2">

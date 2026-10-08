@@ -13,7 +13,6 @@ export interface PendingJobDoc {
   originalLink: string;
   about?: string;
   profileId?: ObjectId;
-  templateId?: ObjectId;
   profile?: unknown;
   status: PendingJobStatus;
   storedAt: Date;
@@ -75,7 +74,6 @@ export function pendingJobToExtensionData(doc: WithId<PendingJobDoc>): Record<st
     originalLink: doc.originalLink,
     about: doc.about ?? "",
     profileId: doc.profileId?.toString(),
-    templateId: doc.templateId?.toString(),
     profile: doc.profile ?? null,
     _storedAt: doc.storedAt.toISOString(),
     _userId: doc.userId.toString(),

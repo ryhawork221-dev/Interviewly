@@ -1,13 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { CodeEditor } from "@/components/CodeEditor";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
-import { createProfile } from "@/lib/graphql/api";
+import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { createProfile, loadTemplateOptions } from "@/lib/graphql/api";
 
 const DEFAULT_PROFILE = {
   profile: {
@@ -35,6 +37,14 @@ export default function NewProfilePage() {
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [templateId, setTemplateId] = useState("");
+  const [templates, setTemplates] = useState<{ _id: string; name: string }[]>([]);
+
+  useEffect(() => {
+    loadTemplateOptions()
+      .then(setTemplates)
+      .catch(() => {});
+  }, []);
 
   const handleSave = async () => {
     setError("");
@@ -57,6 +67,7 @@ export default function NewProfilePage() {
         profile: parsed.profile,
         ...(parsed.detail !== undefined ? { detail: parsed.detail } : {}),
         ...(detailLink ? { detailLink } : {}),
+        templateId: templateId || null,
       });
       router.push("/admin/profiles");
       router.refresh();
@@ -81,6 +92,25 @@ export default function NewProfilePage() {
       <Card className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden py-0">
         <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border px-4 py-3">
           <CardTitle className="shrink-0 text-sm">Profile JSON</CardTitle>
+          <div className="flex items-center gap-2">
+            <Label htmlFor="profile-template" className="text-sm">
+              Template
+            </Label>
+            <NativeSelect
+              id="profile-template"
+              size="sm"
+              className="min-w-40"
+              value={templateId}
+              onChange={(e) => setTemplateId(e.target.value)}
+            >
+              <NativeSelectOption value="">Default</NativeSelectOption>
+              {templates.map((template) => (
+                <NativeSelectOption key={template._id} value={template._id}>
+                  {template.name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </div>
           <div className="min-w-0 flex-1">
             {error ? (
               <Alert variant="destructive" className="py-2">

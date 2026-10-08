@@ -131,6 +131,7 @@ export const typeDefs = /* GraphQL */ `
     profile: Resume!
     detail: ProfileDetail
     detailLink: String
+    templateId: ID
     createdAt: DateTime!
     updatedAt: DateTime!
   }
@@ -180,7 +181,6 @@ export const typeDefs = /* GraphQL */ `
     banned: Boolean
     role: UserRole!
     accessibleProfiles: [ID!]
-    accessibleTemplates: [ID!]
     accessibleInterviewees: [ID!]
     createdAt: String
     updatedAt: String
@@ -263,7 +263,6 @@ export const typeDefs = /* GraphQL */ `
     originalLink: String
     aboutCompany: String
     profileId: ID
-    templateId: ID
     resume: JSON
     status: ApplicationStatus
     bot: Boolean
@@ -308,7 +307,6 @@ export const typeDefs = /* GraphQL */ `
     originalLink: String
     about: String
     profileId: ID
-    templateId: ID
   }
 
   input ExtensionImportJobJsonInput {
@@ -408,8 +406,8 @@ export const typeDefs = /* GraphQL */ `
   }
 
   type Mutation {
-    createProfile(profile: JSON, detail: JSON, detailLink: String): CreateResult!
-    updateProfile(id: ID!, profile: JSON, detail: JSON, detailLink: String): MutationResult!
+    createProfile(profile: JSON, detail: JSON, detailLink: String, templateId: ID): CreateResult!
+    updateProfile(id: ID!, profile: JSON, detail: JSON, detailLink: String, templateId: ID): MutationResult!
     deleteProfile(id: ID!): MutationResult!
 
     createTemplate(name: String, template: String, default: Boolean): CreateResult!
@@ -456,7 +454,6 @@ export const typeDefs = /* GraphQL */ `
       linkedin: String
       phone: String
       accessibleProfiles: [ID!]
-      accessibleTemplates: [ID!]
       accessibleInterviewees: [ID!]
     ): MutationResult!
     deleteUser(id: ID!): MutationResult!

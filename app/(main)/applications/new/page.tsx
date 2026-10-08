@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { downloadResumeAsDocx } from "@/lib/docx";
 import type { ResumeTemplateData } from "@/types";
 import { createApplication, loadProfileOptions, loadTemplatesWithContent } from "@/lib/graphql/api";
+import { pickResumeTemplate } from "@/lib/pickResumeTemplate";
 
 type DownloadKind = "pdf" | "docx";
 type NewTab = "job" | "resume";
@@ -46,11 +47,12 @@ interface Template {
   _id: string;
   name: string;
   template: string;
+  default?: boolean;
 }
 
 export default function NewApplicationPage() {
   const router = useRouter();
-  const [profiles, setProfiles] = useState<{ _id: string; profileName: string }[]>([]);
+  const [profiles, setProfiles] = useState<{ _id: string; profileName: string; templateId?: string }[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [company, setCompany] = useState("");
   const [title, setTitle] = useState("");
@@ -64,7 +66,6 @@ export default function NewApplicationPage() {
   const [createError, setCreateError] = useState("");
   const [downloadError, setDownloadError] = useState("");
   const [downloading, setDownloading] = useState<DownloadKind | null>(null);
-  const [selectedTemplateId, setSelectedTemplateId] = useState("");
 
   useEffect(() => {
     Promise.all([loadProfileOptions(), loadTemplatesWithContent()])
@@ -72,7 +73,6 @@ export default function NewApplicationPage() {
         setProfiles(profs);
         setTemplates(tmpls);
         if (profs.length) setProfileId(profs[0]._id);
-        if (tmpls.length) setSelectedTemplateId(tmpls[0]._id);
       })
       .catch(() => {});
   }, []);
@@ -106,7 +106,8 @@ export default function NewApplicationPage() {
     }
   }, [resumeJson]);
 
-  const selectedTemplate = templates.find((t) => t._id === selectedTemplateId);
+  const selectedProfile = profiles.find((profile) => profile._id === profileId);
+  const selectedTemplate = pickResumeTemplate(templates, selectedProfile?.templateId);
 
   const resumeDataForExport = useMemo(() => {
     if (!parsedResume) return null;
@@ -122,7 +123,7 @@ export default function NewApplicationPage() {
   }, [parsedResume]);
 
   const handleDownloadPdf = async () => {
-    if (!resumeDataForExport || !selectedTemplateId) return;
+    if (!resumeDataForExport || !selectedTemplate) return;
     setDownloadError("");
     setDownloading("pdf");
     try {
@@ -131,7 +132,7 @@ export default function NewApplicationPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           resume: resumeDataForExport,
-          templateId: selectedTemplateId,
+          templateId: selectedTemplate._id,
           filename: company.trim() ? `resume-${company.trim()}.pdf` : "resume.pdf",
         }),
       });
@@ -361,27 +362,13 @@ export default function NewApplicationPage() {
             <div className="flex min-h-0 flex-col">
               <div className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4">
                 <CardTitle className="shrink-0">Resume preview</CardTitle>
-                {templates.length > 0 ? (
-                  <NativeSelect
-                    size="sm"
-                    className="min-w-36"
-                    value={selectedTemplateId}
-                    onChange={(e) => setSelectedTemplateId(e.target.value)}
-                  >
-                    {templates.map((t) => (
-                      <NativeSelectOption key={t._id} value={t._id}>
-                        {t.name}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                ) : null}
                 {resumeDataForExport ? (
                   <>
                     <Button
                       type="button"
                       size="sm"
                       onClick={() => void handleDownloadPdf()}
-                      disabled={!selectedTemplateId || downloading !== null}
+                      disabled={!selectedTemplate || downloading !== null}
                       title="Download PDF"
                       aria-label="Download PDF"
                     >

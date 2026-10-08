@@ -22,6 +22,7 @@ import {
   loadTemplatesWithContent,
   updateApplication,
 } from "@/lib/graphql/api";
+import { pickResumeTemplate } from "@/lib/pickResumeTemplate";
 
 type DownloadKind = "pdf" | "docx";
 type EditTab = "job" | "resume";
@@ -51,6 +52,7 @@ interface Template {
   _id: string;
   name: string;
   template: string;
+  default?: boolean;
 }
 
 interface Application {
@@ -73,6 +75,7 @@ interface Application {
     projects?: unknown[];
     certifications?: unknown[];
   };
+  templateId?: string | null;
 }
 
 export default function EditApplicationPage() {
@@ -80,7 +83,7 @@ export default function EditApplicationPage() {
   const params = useParams();
   const id = params.id as string;
   const [application, setApplication] = useState<Application | null>(null);
-  const [profiles, setProfiles] = useState<{ _id: string; profileName: string }[]>([]);
+  const [profiles, setProfiles] = useState<{ _id: string; profileName: string; templateId?: string }[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [company, setCompany] = useState("");
   const [title, setTitle] = useState("");
@@ -95,7 +98,6 @@ export default function EditApplicationPage() {
   const [saveError, setSaveError] = useState("");
   const [downloadError, setDownloadError] = useState("");
   const [downloading, setDownloading] = useState<DownloadKind | null>(null);
-  const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [loading, setLoading] = useState(true);
   const hasPopulated = useRef(false);
 
@@ -106,7 +108,6 @@ export default function EditApplicationPage() {
         setApplication(app as unknown as Application);
         setProfiles(profs);
         setTemplates(tmpls);
-        if (tmpls.length) setSelectedTemplateId(tmpls[0]._id);
         setLoading(false);
       })
       .catch(() => setLoading(false));
@@ -154,7 +155,13 @@ export default function EditApplicationPage() {
     }
   }, [resumeJson]);
 
-  const selectedTemplate = templates.find((t) => t._id === selectedTemplateId);
+  const profileChanged = Boolean(
+    application && profileId && profileId !== String(application.associatedProfile)
+  );
+  const preferredTemplateId = profileChanged
+    ? profiles.find((profile) => profile._id === profileId)?.templateId
+    : application?.templateId;
+  const selectedTemplate = pickResumeTemplate(templates, preferredTemplateId);
 
   const resumeDataForExport = useMemo(() => {
     if (!parsedResume) return null;
@@ -170,7 +177,7 @@ export default function EditApplicationPage() {
   }, [parsedResume]);
 
   const handleDownloadPdf = async () => {
-    if (!resumeDataForExport || !selectedTemplateId) return;
+    if (!resumeDataForExport || !selectedTemplate) return;
     setDownloadError("");
     setDownloading("pdf");
     try {
@@ -179,7 +186,7 @@ export default function EditApplicationPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           resume: resumeDataForExport,
-          templateId: selectedTemplateId,
+          templateId: selectedTemplate._id,
           filename: company.trim() ? `resume-${company.trim()}.pdf` : "resume.pdf",
         }),
       });
@@ -430,27 +437,13 @@ export default function EditApplicationPage() {
             <div className="flex min-h-0 flex-col">
               <div className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4">
                 <CardTitle className="shrink-0">Resume preview</CardTitle>
-                {templates.length > 0 ? (
-                  <NativeSelect
-                    size="sm"
-                    className="min-w-36"
-                    value={selectedTemplateId}
-                    onChange={(e) => setSelectedTemplateId(e.target.value)}
-                  >
-                    {templates.map((t) => (
-                      <NativeSelectOption key={t._id} value={t._id}>
-                        {t.name}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                ) : null}
                 {resumeDataForExport ? (
                   <>
                     <Button
                       type="button"
                       size="sm"
                       onClick={() => void handleDownloadPdf()}
-                      disabled={!selectedTemplateId || downloading !== null}
+                      disabled={!selectedTemplate || downloading !== null}
                       title="Download PDF"
                       aria-label="Download PDF"
                     >

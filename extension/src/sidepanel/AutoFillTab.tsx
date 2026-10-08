@@ -13,7 +13,6 @@ import {
   gqlExtensionCheckApplication,
   gqlExtensionStoreJob,
   gqlProfiles,
-  gqlTemplates,
 } from "../graphql";
 import { flattenJobLinksFromJson } from "../flattenJobLinks";
 import {
@@ -24,11 +23,6 @@ import { sendToPageScript } from "../tabsMessage";
 interface Profile {
   _id: string;
   profile?: { info?: { name?: string } };
-}
-
-interface Template {
-  _id: string;
-  name?: string;
 }
 
 type ExtractJobRes = {
@@ -119,9 +113,7 @@ async function extractAutoFillFromTab(tabId: number): Promise<ExtractJobRes> {
 
 export default function AutoFillTab() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
-  const [templates, setTemplates] = useState<Template[]>([]);
   const [profileId, setProfileId] = useState("");
-  const [templateId, setTemplateId] = useState("");
   const [company, setCompany] = useState("");
   const [about, setAbout] = useState("");
   const [title, setTitle] = useState("");
@@ -158,7 +150,6 @@ export default function AutoFillTab() {
   } | null>(null);
 
   const profileIdRef = useRef(profileId);
-  const templateIdRef = useRef(templateId);
   const handleStoreRef = useRef<(() => Promise<void>) | undefined>(undefined);
   const linkQueueRunningRef = useRef(false);
   const jobLinksFileInputRef = useRef<HTMLInputElement>(null);
@@ -169,16 +160,10 @@ export default function AutoFillTab() {
   }, [profileId]);
 
   useEffect(() => {
-    templateIdRef.current = templateId;
-  }, [templateId]);
-
-  useEffect(() => {
-    void Promise.all([gqlProfiles(), gqlTemplates()])
-      .then(([profileData, templateData]) => {
+    void gqlProfiles()
+      .then((profileData) => {
         setProfiles(profileData);
-        setTemplates(templateData);
         setProfileId((current) => current || profileData[0]?._id || "");
-        setTemplateId((current) => current || templateData[0]?._id || "");
       })
       .catch(() => {});
   }, []);
@@ -367,8 +352,8 @@ export default function AutoFillTab() {
   }, []);
 
   const handleStore = async () => {
-    if (!profileId || !templateId || !company.trim() || !title.trim() || !jd.trim() || !link.trim()) {
-      toast.error("Profile, Resume theme, Com, Title, JD, and Link are required.");
+    if (!profileId || !company.trim() || !title.trim() || !jd.trim() || !link.trim()) {
+      toast.error("Profile, Com, Title, JD, and Link are required.");
       return;
     }
 
@@ -382,7 +367,6 @@ export default function AutoFillTab() {
         originalLink: originalLink.trim() || link.trim(),
         about: about.trim(),
         profileId: profileId || undefined,
-        templateId: templateId || undefined,
       });
       clearForm();
     } catch (err) {
@@ -457,8 +441,8 @@ export default function AutoFillTab() {
 
   const runLinkQueue = useCallback(async () => {
     if (linkQueueRunningRef.current) return;
-    if (!profileIdRef.current || !templateIdRef.current) {
-      setLinkQueueError("Profile and Resume theme are required.");
+    if (!profileIdRef.current) {
+      setLinkQueueError("Profile is required.");
       return;
     }
     if (linkQueueUrls.length === 0) {
@@ -531,7 +515,6 @@ export default function AutoFillTab() {
           originalLink: originalLinkVal,
           about: "",
           profileId: profileIdRef.current || undefined,
-          templateId: templateIdRef.current || undefined,
         });
 
         success += 1;
@@ -563,8 +546,8 @@ export default function AutoFillTab() {
 
   const runJobrightFullFetch = useCallback(async () => {
     if (jrRunningRef.current) return;
-    if (!profileIdRef.current || !templateIdRef.current) {
-      setJrError("Profile and Resume theme are required.");
+    if (!profileIdRef.current) {
+      setJrError("Profile is required.");
       return;
     }
 
@@ -670,7 +653,6 @@ export default function AutoFillTab() {
               originalLink: job.originalLink,
               about: "",
               profileId: profileIdRef.current || undefined,
-              templateId: templateIdRef.current || undefined,
             });
             counts.stored += 1;
             publishCounts();
@@ -702,43 +684,24 @@ export default function AutoFillTab() {
   return (
     <div className="space-y-3">
       <form onSubmit={(e) => e.preventDefault()} className="flex flex-col gap-2">
-        <div className="grid grid-cols-2 gap-2">
-          <Field className="gap-1">
-            <FieldLabel>Profile *</FieldLabel>
-            <NativeSelect
-              size="sm"
-              className="w-full"
-              value={profileId}
-              onChange={(e) => setProfileId(e.target.value)}
-              required
-              aria-invalid={profileUsedForCompany || profileUsedForCompanyInStore || undefined}
-            >
-              <NativeSelectOption value="">Select profile</NativeSelectOption>
-              {profiles.map((p) => (
-                <NativeSelectOption key={p._id} value={p._id}>
-                  {p.profile?.info?.name ?? p._id}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </Field>
-          <Field className="gap-1">
-            <FieldLabel>Resume theme *</FieldLabel>
-            <NativeSelect
-              size="sm"
-              className="w-full"
-              value={templateId}
-              onChange={(e) => setTemplateId(e.target.value)}
-              required
-            >
-              <NativeSelectOption value="">Select theme</NativeSelectOption>
-              {templates.map((t) => (
-                <NativeSelectOption key={t._id} value={t._id}>
-                  {t.name ?? t._id}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </Field>
-        </div>
+        <Field className="gap-1">
+          <FieldLabel>Profile *</FieldLabel>
+          <NativeSelect
+            size="sm"
+            className="w-full"
+            value={profileId}
+            onChange={(e) => setProfileId(e.target.value)}
+            required
+            aria-invalid={profileUsedForCompany || profileUsedForCompanyInStore || undefined}
+          >
+            <NativeSelectOption value="">Select profile</NativeSelectOption>
+            {profiles.map((p) => (
+              <NativeSelectOption key={p._id} value={p._id}>
+                {p.profile?.info?.name ?? p._id}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </Field>
 
         <div className="grid grid-cols-2 gap-2">
           <Field className="gap-1">
@@ -868,7 +831,6 @@ export default function AutoFillTab() {
             disabled={
               storeLoading ||
               !profileId ||
-              !templateId ||
               !company.trim() ||
               !title.trim() ||
               !jd.trim() ||
@@ -892,7 +854,7 @@ export default function AutoFillTab() {
               type="button"
               size="sm"
               onClick={() => void runJobrightFullFetch()}
-              disabled={jrRunning || linkQueueRunning || !profileId || !templateId}
+              disabled={jrRunning || linkQueueRunning || !profileId}
               title="Fetch JobRight list on the active tab, filter, fill, and store"
             >
               {jrRunning ? `Fetching… ${jrPercent}%` : "Full fetch"}
@@ -969,7 +931,7 @@ export default function AutoFillTab() {
                   type="button"
                   size="sm"
                   onClick={runLinkQueue}
-                  disabled={linkQueueRunning || !profileId || !templateId}
+                  disabled={linkQueueRunning || !profileId}
                 >
                   {linkQueueRunning ? "Running..." : "Start queue"}
                 </Button>

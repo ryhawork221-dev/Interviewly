@@ -5,10 +5,7 @@ import { forbidden } from "./errors";
 import { projectionFromInfo, type ProjectionMap } from "./projection";
 import { requireAdmin, requireAuth, type Resolver } from "./middleware";
 
-type AccessField =
-  | "accessibleProfiles"
-  | "accessibleTemplates"
-  | "accessibleInterviewees";
+type AccessField = "accessibleProfiles" | "accessibleInterviewees";
 
 export interface CollectionConfig {
   /** Mongo collection name. */
@@ -115,13 +112,13 @@ export const COLLECTION_CONFIGS = {
     projectionMap: {
       profile: "profile",
       detail: "detail",
+      templateId: "templateId",
       createdAt: "createdAt",
       updatedAt: "updatedAt",
     },
   },
   templates: {
     collection: "templates",
-    accessField: "accessibleTemplates",
     sort: { updatedAt: -1 },
     projectionMap: {
       name: "name",
@@ -173,7 +170,6 @@ export const COLLECTION_CONFIGS = {
       banned: "banned",
       role: "role",
       accessibleProfiles: "accessibleProfiles",
-      accessibleTemplates: "accessibleTemplates",
       accessibleInterviewees: "accessibleInterviewees",
       createdAt: "createdAt",
       updatedAt: "updatedAt",

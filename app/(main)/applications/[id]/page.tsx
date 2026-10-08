@@ -45,7 +45,6 @@ export default function ApplicationDetailPage() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [intervieweeMap, setIntervieweeMap] = useState<Record<string, string>>({});
   const [interviews, setInterviews] = useState<ApplicationInterviewListRow[]>([]);
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
   const [activeTab, setActiveTab] = useState<ApplicationContentTab>("resume");
   const [loading, setLoading] = useState(true);
 
@@ -76,12 +75,6 @@ export default function ApplicationDetailPage() {
             (interviewees ?? []).map((p) => [p._id, p.name?.trim() || p._id])
           )
         );
-        const tmplList = tmpls as ResumeTemplateOption[];
-        if (appModel.templateId && tmplList.some((t) => t._id === appModel.templateId)) {
-          setSelectedTemplateId(appModel.templateId);
-        } else if (tmplList.length) {
-          setSelectedTemplateId(tmplList[0]._id);
-        }
         setLoading(false);
       })
       .catch(() => setLoading(false));
@@ -170,8 +163,6 @@ export default function ApplicationDetailPage() {
           application={application}
           applicationId={id}
           templates={templates}
-          selectedTemplateId={selectedTemplateId}
-          onTemplateIdChange={setSelectedTemplateId}
           activeTab={activeTab}
           onActiveTabChange={setActiveTab}
         />

@@ -7,10 +7,9 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { pickResumeTemplate } from "@/lib/pickResumeTemplate";
 import { downloadResumeAsDocx } from "@/lib/docx";
 import { resumeDataToPlainText } from "@/lib/resumePlainText";
 import { downloadTextFile, sanitizeFilenamePart } from "@/lib/downloadTextFile";
@@ -33,8 +32,6 @@ interface ApplicationTabbedPanelsProps {
   application: ApplicationDetailModel;
   applicationId: string;
   templates: ResumeTemplateOption[];
-  selectedTemplateId: string;
-  onTemplateIdChange: (id: string) => void;
   activeTab: ApplicationContentTab;
   onActiveTabChange: (tab: ApplicationContentTab) => void;
 }
@@ -50,8 +47,6 @@ export function ApplicationTabbedPanels({
   application,
   applicationId,
   templates,
-  selectedTemplateId,
-  onTemplateIdChange,
   activeTab,
   onActiveTabChange,
 }: ApplicationTabbedPanelsProps) {
@@ -77,7 +72,7 @@ export function ApplicationTabbedPanels({
     }
   }, [tabs, activeTab, onActiveTabChange]);
 
-  const selectedTemplate = templates.find((t) => t._id === selectedTemplateId);
+  const selectedTemplate = pickResumeTemplate(templates, application.templateId);
 
   const jobDescriptionPlainText = useMemo(() => {
     const job = application.associatedJob;
@@ -111,13 +106,9 @@ export function ApplicationTabbedPanels({
 
   const handleDownloadResumePdf = async () => {
     setDownloadError("");
-    if (!selectedTemplateId) {
-      setDownloadError("Select a template first.");
-      return;
-    }
     setDownloading("pdf");
     try {
-      const params = new URLSearchParams({ applicationId, templateId: selectedTemplateId });
+      const params = new URLSearchParams({ applicationId });
       const res = await fetch(`/api/file/download?${params.toString()}`);
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -216,19 +207,6 @@ export function ApplicationTabbedPanels({
           ) : null}
           <TabsContent value="resume" className="mt-0">
             <div className="mb-4 flex flex-wrap items-center gap-2">
-              <Label className="text-sm">Template:</Label>
-              <NativeSelect
-                size="sm"
-                className="min-w-40"
-                value={selectedTemplateId}
-                onChange={(e) => onTemplateIdChange(e.target.value)}
-              >
-                {templates.map((t) => (
-                  <NativeSelectOption key={t._id} value={t._id}>
-                    {t.name}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
               <Button
                 type="button"
                 size="sm"
@@ -277,7 +255,7 @@ export function ApplicationTabbedPanels({
                 </CardContent>
               </Card>
             ) : (
-              <p className="p-4 text-muted-foreground">No template selected.</p>
+              <p className="p-4 text-muted-foreground">No template available.</p>
             )}
           </TabsContent>
           <TabsContent value="jd" className="mt-0">

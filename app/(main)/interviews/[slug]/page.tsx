@@ -76,7 +76,6 @@ export default function InterviewDetailPage() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [interviews, setInterviews] = useState<ApplicationInterviewListRow[]>([]);
   const [interviewees, setInterviewees] = useState<IntervieweeOption[]>([]);
-  const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [activeTab, setActiveTab] = useState<ApplicationContentTab>("resume");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -95,7 +94,6 @@ export default function InterviewDetailPage() {
     setTemplates(tmpls as ResumeTemplateOption[]);
     setProfiles(profs as Profile[]);
     setInterviews((ivList.interviews ?? []) as unknown as ApplicationInterviewListRow[]);
-    setSelectedTemplateId((prev) => (tmpls.length && !prev ? tmpls[0]!._id : prev));
   }, []);
 
   const load = useCallback(async () => {
@@ -361,8 +359,6 @@ export default function InterviewDetailPage() {
             application={application}
             applicationId={application._id}
             templates={templates}
-            selectedTemplateId={selectedTemplateId}
-            onTemplateIdChange={setSelectedTemplateId}
             activeTab={activeTab}
             onActiveTabChange={setActiveTab}
           />

@@ -2,6 +2,7 @@ import { ObjectId } from "mongodb";
 import { collections } from "@/lib/db";
 import { loadGlobalBannedCompanySet, normalizeCompanyName } from "@/lib/bannedCompanies";
 import { isBotSupportedJobUrl } from "@/lib/botApplicationUrl";
+import { resolveTemplateIdForProfile } from "@/lib/resolveApplicationTemplate";
 import {
   findBestMatchingPendingJob,
   claimNextPendingExtensionJob,
@@ -282,7 +283,6 @@ export const extensionMutationResolvers = {
           originalLink?: string;
           about?: string;
           profileId?: string;
-          templateId?: string;
         };
       },
       ctx: GraphQLContext
@@ -294,7 +294,6 @@ export const extensionMutationResolvers = {
       const originalLink = readString(args.input.originalLink) || link;
       const about = readString(args.input.about);
       const profileId = readString(args.input.profileId);
-      const templateId = readString(args.input.templateId);
 
       if (!company || !title || !jd || !link) {
         throw badRequest("Company, title, JD, and link are required");
@@ -335,8 +334,6 @@ export const extensionMutationResolvers = {
         originalLink,
         about: about || undefined,
         profileId: profileOid,
-        templateId:
-          templateId && ObjectId.isValid(templateId) ? new ObjectId(templateId) : undefined,
         profile: profileJson ?? undefined,
         storedAt,
         userId,
@@ -387,8 +384,6 @@ export const extensionMutationResolvers = {
       const link = readString(jobData.link);
       const originalLink = readString(jobData.originalLink) || link;
       const aboutCompany = readString(jobData.about);
-      const templateIdStr = readString(jobData.templateId);
-
       if (!company || !title || !profileId || !ObjectId.isValid(profileId)) {
         throw badRequest("Pending job is missing company, title, or valid profileId");
       }
@@ -432,13 +427,11 @@ export const extensionMutationResolvers = {
         updatedAt: now,
       };
 
-      if (templateIdStr && ObjectId.isValid(templateIdStr)) {
-        const templateOid = new ObjectId(templateIdStr);
-        const templateDoc = await ctx.db.collection(collections.templates).findOne({ _id: templateOid });
-        if (templateDoc) {
-          appDoc.templateId = templateOid;
-        }
-      }
+      const resolvedTemplateId = await resolveTemplateIdForProfile(
+        ctx.db,
+        (profileDoc as { templateId?: unknown }).templateId
+      );
+      if (resolvedTemplateId) appDoc.templateId = resolvedTemplateId;
 
       const result = await ctx.db.collection(collections.applications).insertOne(appDoc);
       const deleted = await deletePendingJob(ctx.db, match._id, userId, ctx.isAdmin);

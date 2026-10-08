@@ -49,7 +49,6 @@ import {
   createUser,
   deleteUser,
   loadProfileOptions,
-  loadTemplateOptions,
   loadUsers,
   resetUserPassword,
   updateUser,
@@ -75,7 +74,6 @@ interface User {
   banned: boolean;
   role: UserRole;
   accessibleProfiles: string[];
-  accessibleTemplates: string[];
   accessibleInterviewees: string[];
   createdAt: string;
   updatedAt: string;
@@ -85,11 +83,6 @@ interface Profile {
   _id: string;
   profileName: string;
   color?: string;
-}
-
-interface Template {
-  _id: string;
-  name?: string;
 }
 
 const BOOL_FILTER_OPTIONS = [
@@ -113,7 +106,6 @@ function normalizeUser(raw: Record<string, unknown>): User {
     banned: Boolean(raw.banned),
     role: normalizeUserRole(raw.role),
     accessibleProfiles: idArr(raw.accessibleProfiles),
-    accessibleTemplates: idArr(raw.accessibleTemplates),
     accessibleInterviewees: idArr(raw.accessibleInterviewees),
     createdAt: dateStr(raw.createdAt),
     updatedAt: dateStr(raw.updatedAt),
@@ -307,7 +299,6 @@ function EditUserDialog({
   open,
   onOpenChange,
   profileOptions,
-  templateOptions,
   intervieweeOptions,
   saving,
   onSave,
@@ -316,7 +307,6 @@ function EditUserDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   profileOptions: ResourceOption[];
-  templateOptions: ResourceOption[];
   intervieweeOptions: ResourceOption[];
   saving: boolean;
   onSave: (userId: string, updates: Partial<User>) => Promise<void>;
@@ -328,7 +318,6 @@ function EditUserDialog({
   const [banned, setBanned] = useState(true);
   const [role, setRole] = useState<UserRole>("interviewee");
   const [accessibleProfiles, setAccessibleProfiles] = useState<string[]>([]);
-  const [accessibleTemplates, setAccessibleTemplates] = useState<string[]>([]);
   const [accessibleInterviewees, setAccessibleInterviewees] = useState<string[]>([]);
   const [error, setError] = useState("");
 
@@ -341,7 +330,6 @@ function EditUserDialog({
     setBanned(user.banned);
     setRole(user.role);
     setAccessibleProfiles([...user.accessibleProfiles]);
-    setAccessibleTemplates([...user.accessibleTemplates]);
     if (isBidderRole(user.role)) {
       setAccessibleInterviewees([]);
     } else {
@@ -378,7 +366,6 @@ function EditUserDialog({
         banned,
         role,
         accessibleProfiles,
-        accessibleTemplates,
         accessibleInterviewees: interviewees,
       });
       onOpenChange(false);
@@ -479,14 +466,6 @@ function EditUserDialog({
                 colored
                 onToggle={(id, checked) =>
                   setAccessibleProfiles((prev) => toggleId(prev, id, checked))
-                }
-              />
-              <AccessChecklist
-                label="Templates"
-                options={templateOptions}
-                selectedIds={accessibleTemplates}
-                onToggle={(id, checked) =>
-                  setAccessibleTemplates((prev) => toggleId(prev, id, checked))
                 }
               />
               {isBidderRole(role) ? null : (
@@ -690,7 +669,6 @@ export default function UserManagementPage() {
 
   const [users, setUsers] = useState<User[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
-  const [templates, setTemplates] = useState<Template[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -725,13 +703,11 @@ export default function UserManagementPage() {
     Promise.all([
       loadUsers(),
       loadProfileOptions(),
-      loadTemplateOptions(),
     ])
-      .then(([u, p, t]) => {
+      .then(([u, p]) => {
         const list = Array.isArray(u) ? u : [];
         setUsers(list.map((row: Record<string, unknown>) => normalizeUser(row)));
         setProfiles((Array.isArray(p) ? p : []) as unknown as Profile[]);
-        setTemplates(Array.isArray(t) ? t : []);
       })
       .catch(() => { })
       .finally(() => setLoading(false));
@@ -745,15 +721,6 @@ export default function UserManagementPage() {
         color: p.color,
       })),
     [profiles],
-  );
-
-  const templateOptions = useMemo(
-    () =>
-      templates.map((tm) => ({
-        id: String(tm._id),
-        label: tm.name?.trim() ? tm.name : String(tm._id),
-      })),
-    [templates],
   );
 
   const intervieweeOptions = useMemo(
@@ -770,11 +737,6 @@ export default function UserManagementPage() {
   const profileFilterOptions = useMemo(
     () => profileOptions.map((o) => ({ label: o.label, value: o.id })),
     [profileOptions],
-  );
-
-  const templateFilterOptions = useMemo(
-    () => templateOptions.map((o) => ({ label: o.label, value: o.id })),
-    [templateOptions],
   );
 
   const intervieweeFilterOptions = useMemo(
@@ -1011,30 +973,6 @@ export default function UserManagementPage() {
         ),
       },
       {
-        id: "accessibleTemplates",
-        accessorKey: "accessibleTemplates",
-        enableSorting: false,
-        enableColumnFilter: true,
-        filterFn: (row, _columnId, filterValue) =>
-          idsMultiSelectFilter(row.original.accessibleTemplates ?? [], filterValue),
-        meta: {
-          label: "Templates",
-          widthRatio: 1.5,
-          truncate: false,
-          variant: "multiSelect",
-          options: templateFilterOptions,
-        },
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} label="Templates" />
-        ),
-        cell: ({ row }) => (
-          <ResourceAccessBadges
-            selectedIds={row.original.accessibleTemplates ?? []}
-            options={templateOptions}
-          />
-        ),
-      },
-      {
         id: "accessibleInterviewees",
         accessorKey: "accessibleInterviewees",
         enableSorting: false,
@@ -1182,8 +1120,6 @@ export default function UserManagementPage() {
       profileFilterOptions,
       profileOptions,
       saving,
-      templateFilterOptions,
-      templateOptions,
     ],
   );
 
@@ -1326,7 +1262,6 @@ export default function UserManagementPage() {
           if (!open) setEditingUser(null);
         }}
         profileOptions={profileOptions}
-        templateOptions={templateOptions}
         intervieweeOptions={intervieweeOptions}
         saving={editingUser != null && saving === editingUser._id}
         onSave={handleUpdate}

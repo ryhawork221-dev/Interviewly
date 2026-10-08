@@ -93,11 +93,6 @@ export interface ExtensionProfile {
   profile?: { info?: { name?: string } };
 }
 
-export interface ExtensionTemplate {
-  _id: string;
-  name?: string;
-}
-
 export type ExtensionMe = {
   _id: string | null;
   email: string | null;
@@ -157,22 +152,6 @@ export async function gqlProfiles(): Promise<ExtensionProfile[]> {
   });
 }
 
-/** Compact template options for the side panel selector (id + name only). */
-export async function gqlTemplates(): Promise<ExtensionTemplate[]> {
-  const res = await extensionApollo.query<{ templates: { _id: string; name: string }[] }>({
-    query: gql`
-      query TemplateOptions {
-        templates {
-          _id
-          name
-        }
-      }
-    `,
-    fetchPolicy: "network-only",
-  });
-  return (res.data?.templates ?? []).map((t) => ({ _id: t._id, name: t.name }));
-}
-
 export interface ExtensionCheckApplication {
   profileUsedForCompany: boolean;
   profileUsedForCompanyInStore: boolean;
@@ -218,7 +197,6 @@ export interface ExtensionStoreJobInput {
   originalLink?: string;
   about?: string;
   profileId?: string;
-  templateId?: string;
 }
 
 export async function gqlExtensionStoreJob(

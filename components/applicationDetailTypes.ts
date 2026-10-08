@@ -47,4 +47,5 @@ export interface ResumeTemplateOption {
   _id: string;
   name: string;
   template: string;
+  default?: boolean;
 }
