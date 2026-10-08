@@ -427,6 +427,20 @@ function isVideoQuestionBlock(container: Element): boolean {
   return container.querySelector(VIDEO_WIDGET_SELECTOR) != null;
 }
 
+/** File input for a questionnaire prompt (coding test, work sample), not the resume. */
+function isQuestionnaireFileInput(input: HTMLInputElement): boolean {
+  if (input.type !== "file") return false;
+  if (input.id === "main-attachment") return false;
+  if (input.name === BREEZY_PROFILE_FIELDS.resume) return false;
+  return input.closest("li.question, .questionnaire-section") != null;
+}
+
+function questionnaireFileUploaded(root: Element): boolean {
+  if (root.querySelector(".fa-paperclip")) return true;
+  const input = root.querySelector<HTMLInputElement>('input[type="file"]');
+  return (input?.files?.length ?? 0) > 0;
+}
+
 function detectControl(container: Element): CustomQuestionControl | null {
   if (isVideoQuestionBlock(container)) return "video";
   if (container.querySelector('input[type="radio"]')) return "radio";
@@ -466,8 +480,7 @@ interface BreezyQuestionnaireSection {
   questions?: BreezyQuestionnaireQuestion[];
 }
 
-/** Required Ziggeo / video questions from `#questions` JSON (covers widgets not yet classified). */
-function requiredVideoLabelsFromQuestionnaireJson(): string[] {
+function questionnaireLabelsByType(typeId: string): string[] {
   const el = document.querySelector<HTMLInputElement>("#questions");
   if (!el?.value?.trim()) return [];
 
@@ -478,7 +491,7 @@ function requiredVideoLabelsFromQuestionnaireJson(): string[] {
     const labels: string[] = [];
     for (const section of sections) {
       for (const question of section.questions ?? []) {
-        if (question.type?.id !== "video" || question.required !== true) continue;
+        if (question.type?.id !== typeId || question.required !== true) continue;
         const label = cleanLabelText(question.text ?? "");
         if (label) labels.push(label);
       }
@@ -487,6 +500,16 @@ function requiredVideoLabelsFromQuestionnaireJson(): string[] {
   } catch {
     return [];
   }
+}
+
+/** Required Ziggeo / video questions from `#questions` JSON (covers widgets not yet classified). */
+function requiredVideoLabelsFromQuestionnaireJson(): string[] {
+  return questionnaireLabelsByType("video");
+}
+
+/** Required file-attachment questions from `#questions` JSON. */
+function requiredFileLabelsFromQuestionnaireJson(): string[] {
+  return questionnaireLabelsByType("file");
 }
 
 /** Required video questions the bot cannot satisfy. */
@@ -505,6 +528,57 @@ export function requiredVideoQuestionLabels(form: HTMLFormElement): string[] {
     if (question.control === "video") add(question.label);
   }
   for (const label of requiredVideoLabelsFromQuestionnaireJson()) {
+    add(label);
+  }
+
+  return labels;
+}
+
+function questionRoots(form: HTMLFormElement): HTMLElement[] {
+  return Array.from(
+    form.querySelectorAll<HTMLElement>("li.question, .questionnaire-section .question")
+  );
+}
+
+function visibleQuestionRoot(form: HTMLFormElement, label: string): HTMLElement | null {
+  for (const root of questionRoots(form)) {
+    if (isNgHidden(root)) continue;
+    if (root.closest('[data-section="eeoc"]')) continue;
+    if (questionLabel(root) === label) return root;
+  }
+  return null;
+}
+
+/**
+ * Required questionnaire file uploads on the current section.
+ * Hidden later sections are ignored until Continue reaches them.
+ * Already-attached files are ignored.
+ */
+export function requiredFileQuestionLabels(form: HTMLFormElement): string[] {
+  const labels: string[] = [];
+  const seen = new Set<string>();
+
+  const add = (label: string) => {
+    const cleaned = cleanLabelText(label);
+    if (!cleaned || seen.has(cleaned)) return;
+    seen.add(cleaned);
+    labels.push(cleaned);
+  };
+
+  for (const root of questionRoots(form)) {
+    if (isNgHidden(root)) continue;
+    if (root.closest('[data-section="eeoc"]')) continue;
+    const input = root.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input || !isQuestionnaireFileInput(input)) continue;
+    // Angular 1.2 marks every ng-required file input required. Trust the visible asterisk.
+    if (!headingLooksRequired(root.querySelector("h3, h2"))) continue;
+    if (questionnaireFileUploaded(root)) continue;
+    add(questionLabel(root));
+  }
+
+  for (const label of requiredFileLabelsFromQuestionnaireJson()) {
+    const root = visibleQuestionRoot(form, label);
+    if (!root || questionnaireFileUploaded(root)) continue;
     add(label);
   }
 
@@ -540,6 +614,9 @@ export function customQuestions(form: HTMLFormElement): CustomQuestion[] {
 
     const label = questionLabel(root);
     if (!label) continue;
+
+    // File uploads are reported via requiredFileQuestionLabels, not answered as text.
+    if (root.querySelector('input[type="file"]')) continue;
 
     const name = primaryControlName(root);
     if (name && isProfileInputName(name)) continue;

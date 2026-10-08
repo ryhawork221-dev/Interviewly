@@ -17,6 +17,7 @@ import {
   getForm,
   isContinueButtonEnabled,
   isSubmitButtonEnabled,
+  requiredFileQuestionLabels,
   requiredVideoQuestionLabels,
   resumeIsSatisfied,
 } from "../dom";
@@ -53,6 +54,13 @@ export class BreezyFormScene implements BotSceneHandler {
     const consentReady = consentSectionComplete();
     fillEeocSection();
     fillConsentSection();
+
+    const fileLabels = requiredFileQuestionLabels(form);
+    if (fileLabels.length > 0) {
+      throw new WithheldError(
+        `Breezy form requires a file upload (cannot auto-fill): ${fileLabels[0]}`
+      );
+    }
 
     const videoLabels = requiredVideoQuestionLabels(form);
     if (videoLabels.length > 0) {
