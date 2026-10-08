@@ -1045,8 +1045,8 @@ function InterviewTimelineSlot({
           </DialogTitle>
           <DialogDescription>
             {confirmAction === "reschedule"
-              ? "This interview will stay on file as “Rescheduled” with the same details, and a new scheduling row will appear on the Schedule tab for a new slot."
-              : "A new row will appear on the Schedule tab so you can pick a date and time."}
+              ? "This interview will stay on file as “Rescheduled” with the same details, and a new scheduling row will appear in the Interviews schedule panel for a new slot."
+              : "A new row will appear in the Interviews schedule panel so you can pick a date and time."}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

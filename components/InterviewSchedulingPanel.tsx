@@ -50,7 +50,7 @@ interface InterviewSchedulingPanelProps {
   patchField: (key: "status" | "scheduleQueueMode", value: string | InterviewWorkflowStatus | ScheduleQueueMode | null) => void;
   patchInterview: (partial: Partial<InterviewDetails>) => void;
   onSave: () => void;
-  /** When set, shown for scheduled interviews to move back to the Schedule tab. */
+  /** When set, shown for scheduled interviews to move back to the scheduling queue. */
   onReschedule?: () => void | Promise<void>;
 }
 

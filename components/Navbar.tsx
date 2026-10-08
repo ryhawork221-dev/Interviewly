@@ -35,7 +35,6 @@ import { loadInterviewsTodayCount } from "@/lib/graphql/api";
 const userNavItems = [
   { href: "/dashboard", label: "Dashboard" },
   { href: "/applications", label: "Applications" },
-  { href: "/schedule", label: "Schedule" },
   { href: "/interviews", label: "Interviews" },
 ];
 

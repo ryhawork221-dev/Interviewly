@@ -185,7 +185,7 @@ export default function InterviewDetailPage() {
     if (!slug || !data) return;
     if (
       !confirm(
-        "Reschedule? This interview will stay on file as “Rescheduled” with the same details, and a new scheduling row will appear on the Schedule tab for a new slot."
+        "Reschedule? This interview will stay on file as “Rescheduled” with the same details, and a new scheduling row will appear in the Interviews schedule panel for a new slot."
       )
     ) {
       return;
