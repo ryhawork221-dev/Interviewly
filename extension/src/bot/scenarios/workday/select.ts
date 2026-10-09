@@ -1,3 +1,4 @@
+import { requestRealTyping } from "../../contentRequests";
 import { setNativeValue, sleep, typingText } from "./dom";
 
 const MENU_POLL_MS = 100;
@@ -427,11 +428,46 @@ export async function pickFirstFromAssociatedMenu(
   return true;
 }
 
-/** Type a search query, press Enter, then pick the first lazy-loaded result. */
+function pickSearchMatch(options: string[], query: string, pickFirstOnMiss: boolean): string {
+  const q = normalizeText(query);
+  const exact = options.find((option) => normalizeText(option) === q);
+  if (exact) return exact;
+  const partial = options.find((option) => normalizeText(option).includes(q));
+  if (partial) return partial;
+  return pickFirstOnMiss ? (options[0] ?? "") : "";
+}
+
+/** Click the search box and send a trusted Enter. Workday prompts ignore synthetic Enter. */
+async function dispatchTrustedEnter(input: HTMLInputElement, ctx?: SelectLogContext): Promise<void> {
+  const rect = input.getBoundingClientRect();
+  if (rect.width === 0 || rect.height === 0) return;
+  logSelect("dispatchTrustedEnter", ctx);
+  try {
+    await requestRealTyping(
+      [
+        {
+          clientX: rect.left + rect.width / 2,
+          clientY: rect.top + rect.height / 2,
+          text: "",
+        },
+      ],
+      false,
+      true
+    );
+  } catch (error) {
+    logSelect("dispatchTrustedEnter — failed", ctx, {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+  await sleep(600);
+}
+
+/** Type a search query, press Enter, then pick a matching result. */
 export async function fillSearchableMultiselect(
   inputId: string,
   searchText: string,
-  ctx?: SelectLogContext
+  ctx?: SelectLogContext,
+  pickFirstOnMiss = true
 ): Promise<boolean> {
   const logCtx = { ...ctx, inputId };
   const query = searchText.trim();
@@ -463,12 +499,20 @@ export async function fillSearchableMultiselect(
   input.focus();
   input.click();
 
-  logSelect("fillSearchableMultiselect — typing search", logCtx, { query });
+  logSelect("fillSearchableMultiselect — typing search", logCtx, { query, pickFirstOnMiss });
   await typingText(input, query);
   await sleep(300);
   await dispatchEnterKey(input);
+  if (!isAssociatedMenuOpen(widgetId, logCtx, true)) {
+    await dispatchTrustedEnter(input, logCtx);
+  }
 
-  const picked = await pickFirstFromAssociatedMenu(widgetId, logCtx);
+  const picked = await pickFromAssociatedMenu(
+    widgetId,
+    (options) => pickSearchMatch(options, query, pickFirstOnMiss),
+    false,
+    logCtx
+  );
   const selected = multiselectSelectedLabels(inputId).length > 0;
   const ok = picked || selected;
   logSelect("fillSearchableMultiselect — done", logCtx, { picked, selected, ok });
@@ -565,8 +609,16 @@ export async function extractButtonListboxOptions(
 
 function multiselectSelectedLabels(inputId: string): string[] {
   const container = multiselectContainerForInput(inputId);
-  const pills = container?.querySelectorAll<HTMLElement>('[data-automation-id="promptOption"]');
-  return [...(pills ?? [])].map((el) => optionText(el)).filter(Boolean);
+  if (!container) return [];
+  // Menu options also use promptOption and live inside the prompt widget. Only count chosen pills.
+  const pills = container.querySelectorAll<HTMLElement>(
+    '[data-automation-id="selectedItem"] [data-automation-id="promptOption"], [data-automation-id="selectedItem"]'
+  );
+  const labels = [...pills].map((el) => optionText(el)).filter(Boolean);
+  if (labels.length > 0) return labels;
+  const selection = container.querySelector('[data-automation-id="promptSelectionLabel"]');
+  const text = (selection?.textContent ?? "").trim();
+  return text ? [text] : [];
 }
 
 /** Open multiselect, optionally search for lazy-loaded options, read menu, close. */

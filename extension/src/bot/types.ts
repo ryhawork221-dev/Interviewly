@@ -172,6 +172,7 @@ export type BotCoordinatorRequest =
       action: "botDispatchRealTyping";
       segments: { clientX: number; clientY: number; text: string }[];
       pressTabAfter?: boolean;
+      pressEnterAfter?: boolean;
     }
   | {
       action: "botDone";

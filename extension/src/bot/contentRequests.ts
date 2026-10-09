@@ -193,12 +193,14 @@ export async function requestOpenTabUntilLoadedAndClose(
 /** Trusted click + keyboard typing per segment via Chrome DevTools Protocol. */
 export async function requestRealTyping(
   segments: { clientX: number; clientY: number; text: string }[],
-  pressTabAfter = true
+  pressTabAfter = true,
+  pressEnterAfter = false
 ): Promise<void> {
   const res = await sendCoordinator<{ ok: boolean; error?: string }>({
     action: "botDispatchRealTyping",
     segments,
     pressTabAfter,
+    pressEnterAfter,
   });
   if (!res?.ok) {
     throw new Error(res?.error ?? "Trusted typing failed");

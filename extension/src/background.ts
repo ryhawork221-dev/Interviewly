@@ -232,7 +232,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return;
     }
 
-    void dispatchRealTyping(tabId, segments, msg.pressTabAfter !== false)
+    void dispatchRealTyping(
+      tabId,
+      segments,
+      msg.pressTabAfter !== false,
+      msg.pressEnterAfter === true
+    )
       .then(() => sendResponse({ ok: true }))
       .catch((error) =>
         sendResponse({

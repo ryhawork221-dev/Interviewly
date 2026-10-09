@@ -112,7 +112,8 @@ async function dispatchCdpChar(debugTarget: chrome.debugger.Debuggee, char: stri
 export async function dispatchRealTyping(
   tabId: number,
   segments: RealTypingSegment[],
-  pressTabAfter = true
+  pressTabAfter = true,
+  pressEnterAfter = false
 ): Promise<void> {
   const debugTarget: chrome.debugger.Debuggee = { tabId };
 
@@ -140,6 +141,10 @@ export async function dispatchRealTyping(
       await sleep(100);
     }
 
+    if (pressEnterAfter) {
+      await dispatchCdpKey(debugTarget, "Enter", "Enter", 13, "\r");
+      await sleep(100);
+    }
     if (pressTabAfter) {
       await dispatchCdpKey(debugTarget, "Tab", "Tab", 9);
       await sleep(100);

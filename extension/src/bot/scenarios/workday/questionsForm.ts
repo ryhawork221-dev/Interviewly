@@ -181,7 +181,7 @@ function defaultMonthYearAnswer(label: string): { month: string; year: string } 
 function isEducationMultiselectField(fieldEl: Element): boolean {
   const panel = fieldEl.closest('[role="group"][aria-labelledby$="-panel"]');
   const panelLabel = panel?.getAttribute("aria-labelledby") ?? "";
-  return panelLabel.startsWith("Education-");
+  return panelLabel.startsWith("Education-") || /Education-\d+-panel$/.test(panelLabel);
 }
 
 function multiselectSearchSeed(label: string): string {

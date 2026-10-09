@@ -47,6 +47,9 @@ const KEPT_PANEL_LABELS = new Set([
   "Professional-Experience-1-panel",
   "Education-1-panel",
 ]);
+/** First education row. Tenants retitle it (e.g. Highest-Level-of-COMPLETED-Education-1-panel). */
+const EDUCATION_PANEL_SUFFIX = "Education-1-panel";
+const EDUCATION_SECTION_SUFFIX = "Education-section";
 
 export function hasMyExperiencePage(): boolean {
   return hasVisibleApplyFlowPage("applyFlowMyExpPage");
@@ -67,10 +70,14 @@ export function myExperienceResumeUploaded(): boolean {
   return (name?.textContent ?? "").trim().length > 0;
 }
 
+function isEducationPanelLabel(label: string): boolean {
+  return label === "Education-1-panel" || label.endsWith(EDUCATION_PANEL_SUFFIX);
+}
+
 function isKeptPanelDeleteButton(btn: Element): boolean {
   const panel = btn.closest('[role="group"][aria-labelledby$="-panel"]');
   const label = panel?.getAttribute("aria-labelledby") ?? "";
-  return KEPT_PANEL_LABELS.has(label);
+  return KEPT_PANEL_LABELS.has(label) || isEducationPanelLabel(label);
 }
 
 /** Extra autofill rows (Work Experience 2+, Education 2+, Languages, …) — not WE1/Edu1. */
@@ -158,8 +165,12 @@ function includeMyExperienceQaField(fieldEl: Element): boolean {
     panelLabel.startsWith("Work-Experience-") ||
     panelLabel.startsWith("Professional-Experience-") ||
     panelLabel.startsWith("Education-") ||
+    isEducationPanelLabel(panelLabel) ||
     panelLabel.startsWith("Certifications-")
   ) {
+    return false;
+  }
+  if (fieldEl.closest(`[aria-labelledby$="${EDUCATION_SECTION_SUFFIX}"]`)) {
     return false;
   }
   if (fieldEl.closest('[aria-labelledby="Certifications-section"]')) {
@@ -202,6 +213,30 @@ async function ensureWorkExperiencePanel(root: Element): Promise<Element | null>
 function primaryEducation(resume: BotApplicationResume): BotEducationItem | null {
   const items = resume.education ?? [];
   return items.find((item) => item.school?.trim() || item.degree?.trim()) ?? null;
+}
+
+function findEducationPanel(root: Element): Element | null {
+  return root.querySelector(`[role="group"][aria-labelledby$="${EDUCATION_PANEL_SUFFIX}"]`);
+}
+
+function findEducationSection(root: Element): Element | null {
+  return root.querySelector(`[role="group"][aria-labelledby$="${EDUCATION_SECTION_SUFFIX}"]`);
+}
+
+async function ensureEducationPanel(root: Element): Promise<Element | null> {
+  const existing = findEducationPanel(root);
+  if (existing) return existing;
+
+  const section = findEducationSection(root);
+  if (!section) return null;
+
+  const add = section.querySelector<HTMLButtonElement>('button[data-automation-id="add-button"]');
+  if (!add) return null;
+
+  console.log(LOG_PREFIX, "clicking Add for education panel");
+  add.click();
+  await sleep(500);
+  return findEducationPanel(root);
 }
 
 function isExactDateFormat(dateStr: string): boolean {
@@ -561,8 +596,27 @@ function skillsSectionValid(root: Element | null): boolean {
   return formFieldFilled(field);
 }
 
+async function fillPromptQueries(
+  inputId: string,
+  field: string,
+  queries: { text: string; pickFirstOnMiss: boolean }[]
+): Promise<boolean> {
+  for (const query of queries) {
+    const text = query.text.trim();
+    if (!text) continue;
+    const ok = await fillSearchableMultiselect(
+      inputId,
+      text,
+      { field, inputId },
+      query.pickFirstOnMiss
+    );
+    if (ok) return true;
+  }
+  return false;
+}
+
 async function fillEducationFromResume(root: Element, edu: BotEducationItem): Promise<void> {
-  const panel = await ensurePanel(root, "Education-section", "Education-1-panel");
+  const panel = await ensureEducationPanel(root);
   if (!panel) {
     console.log(LOG_PREFIX, "no Education 1 panel");
     return;
@@ -575,33 +629,24 @@ async function fillEducationFromResume(root: Element, edu: BotEducationItem): Pr
   const lastYear = formField(panel, "lastYearAttended");
 
   const schoolName = edu.school?.trim() ?? "";
-  if (school && schoolName) {
-    if (isMultiselectField(school)) {
-      if (multiselectFieldNeedsFill(school)) {
-        const id = controlIdInField(school);
-        if (id) {
-          let ok = await fillSearchableMultiselect(id, schoolName, {
-            field: "School or University",
-            inputId: id,
-          });
-          if (!ok) {
-            ok = await fillSearchableMultiselect(id, "Other", {
-              field: "School or University",
-              inputId: id,
-            });
-          }
-          console.log(LOG_PREFIX, "filled school (multiselect)", { school: schoolName, ok });
-        }
-      }
-    } else {
-      // Some tenants use plain text (formField-schoolName) instead of multiselect.
-      const input = textInputInField(school);
-      if (input && !input.value.trim()) {
-        const id = controlIdInField(school);
-        if (id) {
-          fillInputById(id, schoolName);
-          console.log(LOG_PREFIX, "filled school (text)", { school: schoolName, id });
-        }
+  if (school && isMultiselectField(school) && multiselectFieldNeedsFill(school)) {
+    const id = controlIdInField(school);
+    if (id) {
+      const ok = await fillPromptQueries(id, "School or University", [
+        { text: schoolName, pickFirstOnMiss: false },
+        { text: "USA", pickFirstOnMiss: true },
+        { text: "Other", pickFirstOnMiss: true },
+      ]);
+      console.log(LOG_PREFIX, "filled school (multiselect)", { school: schoolName, ok });
+    }
+  } else if (school && schoolName && !isMultiselectField(school)) {
+    // Some tenants use plain text (formField-schoolName) instead of multiselect.
+    const input = textInputInField(school);
+    if (input && !input.value.trim()) {
+      const id = controlIdInField(school);
+      if (id) {
+        fillInputById(id, schoolName);
+        console.log(LOG_PREFIX, "filled school (text)", { school: schoolName, id });
       }
     }
   }
@@ -620,22 +665,30 @@ async function fillEducationFromResume(root: Element, edu: BotEducationItem): Pr
     }
   }
 
-  if (multiselectFieldNeedsFill(fieldOfStudy) && edu.major?.trim()) {
+  if (multiselectFieldNeedsFill(fieldOfStudy)) {
     const id = controlIdInField(fieldOfStudy!);
     if (id) {
-      const ok = await fillSearchableMultiselect(id, edu.major.trim(), {
-        field: "Field of Study",
-        inputId: id,
-      });
-      console.log(LOG_PREFIX, "filled field of study", { major: edu.major, ok });
+      const major = edu.major?.trim() ?? "";
+      const ok = await fillPromptQueries(id, "Field of Study", [
+        { text: major, pickFirstOnMiss: false },
+        { text: "General Studies", pickFirstOnMiss: true },
+        { text: "information", pickFirstOnMiss: true },
+      ]);
+      console.log(LOG_PREFIX, "filled field of study", { major, ok });
     }
   }
 
+  const fallbackStart = String(new Date().getFullYear() - 4);
+  const fallbackEnd = String(new Date().getFullYear());
+  const startDate = parseYearMonth(edu.startDate)?.year
+    ? edu.startDate
+    : fallbackStart;
+  const endDate = parseYearMonth(edu.endDate)?.year ? edu.endDate : fallbackEnd;
   if (dateFieldNeedsFill(firstYear)) {
-    await fillDateFromResume(firstYear, edu.startDate);
+    await fillDateFromResume(firstYear, startDate);
   }
   if (dateFieldNeedsFill(lastYear)) {
-    await fillDateFromResume(lastYear, edu.endDate);
+    await fillDateFromResume(lastYear, endDate);
   }
 }
 
@@ -667,7 +720,7 @@ export async function fillExperienceEducationFromResume(
 function experienceEducationValid(root: Element | null): boolean {
   if (!root) return true;
   const we = findWorkExperiencePanel(root);
-  const edu = panelByLabel(root, "Education-1-panel");
+  const edu = findEducationPanel(root);
   return panelRequiredFieldsValid(we) && panelRequiredFieldsValid(edu) && skillsSectionValid(root);
 }
 
