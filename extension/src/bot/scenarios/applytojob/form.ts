@@ -16,8 +16,10 @@ import {
   fillProfileFields,
   fillRadio,
   fillSelect,
+  fillDateInput,
   fillTextInput,
   getForm,
+  isDatePickerRow,
   isMultiQuestionnaireCheckboxRow,
   isProfileRow,
   isRequiredRow,
@@ -26,6 +28,9 @@ import {
   rowPrimaryInputId,
 } from "./dom";
 import { buildProfileFormValues } from "./profileMap";
+
+const DATE_FORMAT_DESCRIPTION =
+  'Answer must be a calendar date in exactly this format: yyyy-mm-dd (e.g. 2026-10-08). Never use words like "Immediately", "ASAP", N/A, or other non-date text.';
 
 function fieldType(row: Element): BotFormField["type"] {
   const type = controlType(row);
@@ -40,6 +45,8 @@ function fieldType(row: Element): BotFormField["type"] {
       return "radio";
     case "checkbox":
       return isMultiQuestionnaireCheckboxRow(row) ? "multiselect" : "checkbox";
+    case "date":
+      return "date";
     default:
       return "text";
   }
@@ -49,13 +56,15 @@ function rowToField(row: Element): BotFormField | null {
   const label = normalizedLabel(row);
   if (!label || !isRequiredRow(row)) return null;
 
-  const type = controlType(row);
-  if (!type) return null;
+  if (!controlType(row)) return null;
+
+  const type = fieldType(row);
 
   return {
     id: label,
     label,
-    type: fieldType(row),
+    description: type === "date" || isDatePickerRow(row) ? DATE_FORMAT_DESCRIPTION : undefined,
+    type,
     required: true,
     source: isProfileRow(row) ? "profile" : "question",
   };
@@ -192,7 +201,11 @@ export async function fillForm(
       }
 
       const value = fieldValueString(field, row, profileValues, answers);
-      if (value && fillTextInput(row, value)) filled.push(field.id);
+      const ok =
+        field.type === "date" || isDatePickerRow(row)
+          ? Boolean(value) && fillDateInput(row, value)
+          : Boolean(value) && fillTextInput(row, value);
+      if (ok) filled.push(field.id);
       else if (field.required) missingRequired.push(field.id);
     } catch (e) {
       if (field.required) missingRequired.push(field.id);

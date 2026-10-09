@@ -108,7 +108,7 @@ export function isRequiredRow(row: Element): boolean {
   ).some((el) => el.required);
 }
 
-type RowControl = "text" | "textarea" | "file" | "select" | "checkbox" | "radio";
+type RowControl = "text" | "textarea" | "file" | "select" | "checkbox" | "radio" | "date";
 
 function questionnaireCheckboxInputs(row: Element): HTMLInputElement[] {
   return Array.from(row.querySelectorAll<HTMLInputElement>("input.resumator-questionnaire-checkbox"));
@@ -128,8 +128,18 @@ export function isSingleChoiceQuestionnaireCheckboxRow(row: Element): boolean {
   return count > 0 && count <= 2;
 }
 
+/** JazzHR / Resumator jQuery UI datepicker (e.g. #resumator-start-value). */
+export function isDatePickerRow(row: Element): boolean {
+  return (
+    row.querySelector<HTMLInputElement>(
+      "input.resumator-datepicker, input.hasDatepicker, #resumator-start-value"
+    ) != null
+  );
+}
+
 export function controlType(row: Element): RowControl | null {
   if (row.querySelector('input[type="file"]')) return "file";
+  if (isDatePickerRow(row)) return "date";
   if (row.querySelector("textarea") && !row.querySelector('input[type="file"]')) return "textarea";
   if (row.querySelector("select")) return "select";
   if (row.querySelector('input[type="radio"]') || isSingleChoiceQuestionnaireCheckboxRow(row)) {
@@ -167,6 +177,95 @@ export function fillTextInput(row: Element, value: string): boolean {
   if (!el) return false;
   setNativeValue(el, value);
   return true;
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+/** JazzHR datepicker dateFormat `yy-mm-dd` (e.g. 2026-10-08). */
+export function formatIsoDate(date: Date): string {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+function isWordDate(value: string): boolean {
+  return /^(immediately|asap|now|today|n\/?a)$/i.test(value.trim());
+}
+
+function isCalendarDate(value: string): boolean {
+  const v = value.trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) || /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(v);
+}
+
+/** Turn a ChatGPT answer into yyyy-mm-dd. Words like "Immediately" become today. */
+export function toIsoDate(value: string): string {
+  const v = value.trim();
+  const iso = v.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) {
+    const year = Number(iso[1]);
+    const month = Number(iso[2]);
+    const day = Number(iso[3]);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return formatIsoDate(new Date(year, month - 1, day));
+    }
+  }
+
+  const slash = v.match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})$/);
+  if (slash) {
+    const month = Number(slash[1]);
+    const day = Number(slash[2]);
+    let year = Number(slash[3]);
+    if (slash[3].length === 2) year += 2000;
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31 && year >= 1900) {
+      return formatIsoDate(new Date(year, month - 1, day));
+    }
+  }
+
+  return formatIsoDate(new Date());
+}
+
+type DatepickerJQuery = (el: Element) => {
+  datepicker?: (method: "setDate", date: Date | null) => void;
+};
+
+function datepickerJQuery(): DatepickerJQuery | null {
+  const jq = (window as Window & { jQuery?: DatepickerJQuery }).jQuery;
+  return typeof jq === "function" ? jq : null;
+}
+
+function applyDatepickerValue(el: HTMLInputElement, formatted: string): void {
+  const jq = datepickerJQuery();
+  const parsed = formatted.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (jq && parsed) {
+    try {
+      const widget = jq(el);
+      if (typeof widget.datepicker === "function") {
+        widget.datepicker(
+          "setDate",
+          new Date(Number(parsed[1]), Number(parsed[2]) - 1, Number(parsed[3]))
+        );
+        const current = (el.value ?? "").trim();
+        if (current && !isWordDate(current)) return;
+      }
+    } catch {
+      /* native fallback */
+    }
+  }
+  setNativeValue(el, formatted);
+}
+
+/** Fill a Resumator datepicker with yyyy-mm-dd. Non-dates become today's date. */
+export function fillDateInput(row: Element, value: string): boolean {
+  const el = textInput(row);
+  if (!(el instanceof HTMLInputElement)) return false;
+  applyDatepickerValue(el, toIsoDate(value));
+  return dateInputHasValue(row);
+}
+
+export function dateInputHasValue(row: Element): boolean {
+  const el = textInput(row);
+  const value = (el?.value ?? "").trim();
+  return Boolean(value) && !isWordDate(value) && isCalendarDate(value);
 }
 
 function normalizeChoice(value: string): string {
@@ -366,7 +465,8 @@ export function clearRowValue(row: Element): void {
   const type = controlType(row);
   switch (type) {
     case "textarea":
-    case "text": {
+    case "text":
+    case "date": {
       const el = textInput(row);
       if (el) setNativeValue(el, "");
       break;
@@ -421,6 +521,8 @@ export function rowIsFilled(row: Element): boolean {
     case "textarea":
     case "text":
       return nativeInputHasValue(row);
+    case "date":
+      return dateInputHasValue(row);
     case "select":
       return selectHasValue(row);
     case "file":
