@@ -30,12 +30,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { formatNavbarClockLabel } from "@/lib/appTimezone";
-import { loadInterviewsTodayCount } from "@/lib/graphql/api";
+import { loadInterviewsTodayCount, loadTasksPendingCount } from "@/lib/graphql/api";
 
 const userNavItems = [
   { href: "/dashboard", label: "Dashboard" },
   { href: "/applications", label: "Applications" },
   { href: "/interviews", label: "Interviews" },
+  { href: "/tasks", label: "Tasks" },
 ];
 
 function initialsFromEmail(email: string): string {
@@ -53,6 +54,7 @@ export function Navbar() {
   const router = useRouter();
   const { data: session } = useSession();
   const [todayInterviewCount, setTodayInterviewCount] = useState(0);
+  const [pendingTaskCount, setPendingTaskCount] = useState(0);
   const [clockNow, setClockNow] = useState<Date | null>(null);
   const [signOutOpen, setSignOutOpen] = useState(false);
 
@@ -67,24 +69,29 @@ export function Navbar() {
     return () => window.clearInterval(id);
   }, []);
 
-  const loadTodayInterviewCount = useCallback(() => {
+  const loadNavCounts = useCallback(() => {
     loadInterviewsTodayCount()
       .then((data) => {
         setTodayInterviewCount(typeof data.count === "number" ? data.count : 0);
       })
       .catch(() => setTodayInterviewCount(0));
+    loadTasksPendingCount()
+      .then((count) => {
+        setPendingTaskCount(typeof count === "number" ? count : 0);
+      })
+      .catch(() => setPendingTaskCount(0));
   }, []);
 
   useEffect(() => {
-    loadTodayInterviewCount();
-    const onFocus = () => loadTodayInterviewCount();
+    loadNavCounts();
+    const onFocus = () => loadNavCounts();
     window.addEventListener("focus", onFocus);
-    const intervalId = window.setInterval(loadTodayInterviewCount, 5 * 60 * 1000);
+    const intervalId = window.setInterval(loadNavCounts, 5 * 60 * 1000);
     return () => {
       window.removeEventListener("focus", onFocus);
       window.clearInterval(intervalId);
     };
-  }, [loadTodayInterviewCount, pathname]);
+  }, [loadNavCounts, pathname]);
 
   return (
     <nav className="fixed top-0 left-0 right-0 z-50 flex h-14 items-center border-b border-border bg-background px-4 shadow-sm">
@@ -119,7 +126,16 @@ export function Navbar() {
         <div className="flex items-center gap-1">
           {userNavItems.map((item) => {
             const isActive = pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href + "/"));
-            const showTodayBadge = item.href === "/interviews" && todayInterviewCount > 0;
+            const badgeCount =
+              item.href === "/interviews"
+                ? todayInterviewCount
+                : item.href === "/tasks"
+                  ? pendingTaskCount
+                  : 0;
+            const badgeLabel =
+              item.href === "/tasks"
+                ? `${badgeCount} pending tasks`
+                : `${badgeCount} interviews today`;
             return (
               <Button
                 key={item.href}
@@ -129,14 +145,14 @@ export function Navbar() {
                 render={<Link href={item.href} />}
               >
                 {item.label}
-                {showTodayBadge ? (
+                {badgeCount > 0 ? (
                   <BubbleReactions
                     side="bottom"
                     align="start"
                     className="pointer-events-none left-1/2 right-auto h-5 min-w-5 -translate-x-1/2 justify-center bg-destructive px-1.5 text-xs font-bold text-highlight-foreground ring ring-background"
-                    aria-label={`${todayInterviewCount} interviews today`}
+                    aria-label={badgeLabel}
                   >
-                    {todayInterviewCount > 99 ? "99+" : todayInterviewCount}
+                    {badgeCount > 99 ? "99+" : badgeCount}
                   </BubbleReactions>
                 ) : null}
               </Button>

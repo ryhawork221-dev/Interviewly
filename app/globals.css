@@ -141,6 +141,17 @@
   --invert-foreground: var(--color-zinc-50);
 }
 
+@keyframes task-digit-in {
+  from {
+    transform: translateY(-0.45em);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

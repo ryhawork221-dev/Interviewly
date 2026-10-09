@@ -360,6 +360,44 @@ export interface InterviewDoc {
   updatedAt: Date;
 }
 
+export const TASK_TYPES = ["assessment", "async_interview", "other"] as const;
+export type TaskType = (typeof TASK_TYPES)[number];
+
+export const TASK_TYPE_LABELS: Record<TaskType, string> = {
+  assessment: "Assessment",
+  async_interview: "Async interview",
+  other: "Other",
+};
+
+export const TASK_STATUSES = ["pending", "submitted", "passed", "failed", "overdue"] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+
+export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
+  pending: "Pending",
+  submitted: "Submitted",
+  passed: "Passed",
+  failed: "Failed",
+  overdue: "Overdue",
+};
+
+/** Work item tied to an application (assessment, async interview, or other). */
+export interface TaskDoc {
+  _id: ObjectId;
+  associatedApplication: ObjectId;
+  associatedProfile: ObjectId;
+  /** Calendar day `yyyy-MM-dd` in the app timezone. Empty means no deadline. */
+  deadline?: string | null;
+  type: TaskType;
+  /** User responsible for the task (`users` collection). */
+  assigneeId?: ObjectId | null;
+  status: TaskStatus;
+  description: string;
+  createdAt: Date;
+  updatedAt: Date;
+  submittedAt?: Date | null;
+  passedAt?: Date | null;
+}
+
 // For Handlebars - flattened resume for template (optional sections)
 export interface ResumeTemplateData {
   info: ProfileInfo;

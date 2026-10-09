@@ -19,6 +19,7 @@ export const apolloClient = new ApolloClient({
       Interviewee: { keyFields: ["_id"] },
       User: { keyFields: ["_id"] },
       Application: { keyFields: ["_id"] },
+      Task: { keyFields: ["_id"] },
     },
   }),
 });
@@ -1260,6 +1261,180 @@ export async function updateInterview(vars: {
     vars
   );
   return data.updateInterview;
+}
+
+// ----- Tasks -----
+
+export interface TaskRecord {
+  _id: string;
+  applicationId: string;
+  profileId: string;
+  company: string;
+  jobTitle: string;
+  jobLink?: string | null;
+  profileName: string;
+  profileDetailLink?: string | null;
+  profileColor?: string | null;
+  applicationStatus?: string | null;
+  deadline?: string | null;
+  type: string;
+  assigneeId?: string | null;
+  assigneeName?: string | null;
+  assigneeAvatar?: string | null;
+  createdById?: string | null;
+  createdByName?: string | null;
+  createdByAvatar?: string | null;
+  status: string;
+  description: string;
+  createdAt: string;
+  updatedAt: string;
+  submittedAt?: string | null;
+  passedAt?: string | null;
+}
+
+export interface TaskInput {
+  applicationId: string;
+  deadline: string;
+  type: string;
+  assigneeId: string;
+  status?: string | null;
+  description: string;
+}
+
+const TASK_FIELDS = `
+  _id
+  applicationId
+  profileId
+  company
+  jobTitle
+  jobLink
+  profileName
+  profileDetailLink
+  profileColor
+  applicationStatus
+  deadline
+  type
+  assigneeId
+  assigneeName
+  assigneeAvatar
+  createdById
+  createdByName
+  createdByAvatar
+  status
+  description
+  createdAt
+  updatedAt
+  submittedAt
+  passedAt
+`;
+
+export async function loadTasks(vars: {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  applicationId?: string;
+  statuses?: string[];
+  types?: string[];
+  profileIds?: string[];
+  assigneeIds?: string[];
+}) {
+  const data = await runQuery<{ tasks: { tasks: TaskRecord[]; total: number } }>(
+    gql`
+      query Tasks(
+        $page: Int
+        $pageSize: Int
+        $search: String
+        $applicationId: ID
+        $statuses: [TaskStatus!]
+        $types: [TaskType!]
+        $profileIds: [ID!]
+        $assigneeIds: [ID!]
+      ) {
+        tasks(
+          page: $page
+          pageSize: $pageSize
+          search: $search
+          applicationId: $applicationId
+          statuses: $statuses
+          types: $types
+          profileIds: $profileIds
+          assigneeIds: $assigneeIds
+        ) {
+          tasks {
+            ${TASK_FIELDS}
+          }
+          total
+        }
+      }
+    `,
+    vars
+  );
+  return data.tasks;
+}
+
+export async function loadTask(id: string) {
+  const data = await runQuery<{ task: TaskRecord | null }>(
+    gql`
+      query Task($id: ID!) {
+        task(id: $id) {
+          ${TASK_FIELDS}
+        }
+      }
+    `,
+    { id }
+  );
+  return data.task;
+}
+
+export async function loadTasksPendingCount() {
+  const data = await runQuery<{ tasksPendingCount: number }>(
+    gql`
+      query TasksPendingCount {
+        tasksPendingCount
+      }
+    `
+  );
+  return data.tasksPendingCount;
+}
+
+export async function createTask(input: TaskInput) {
+  const data = await runMutation<{ createTask: { id: string } }>(
+    gql`
+      mutation CreateTask($input: TaskInput!) {
+        createTask(input: $input) {
+          id
+        }
+      }
+    `,
+    { input }
+  );
+  return data.createTask;
+}
+
+export async function updateTask(id: string, input: TaskInput) {
+  await runMutation(
+    gql`
+      mutation UpdateTask($id: ID!, $input: TaskInput!) {
+        updateTask(id: $id, input: $input) {
+          ok
+        }
+      }
+    `,
+    { id, input }
+  );
+}
+
+export async function deleteTask(id: string) {
+  await runMutation(
+    gql`
+      mutation DeleteTask($id: ID!) {
+        deleteTask(id: $id) {
+          ok
+        }
+      }
+    `,
+    { id }
+  );
 }
 
 export async function deleteInterview(slug: string) {

@@ -6,6 +6,7 @@ import { buildReadResolvers, COLLECTION_CONFIGS } from "./collections";
 import { entityMutationResolvers, entityTypeResolvers } from "./resolvers/entities";
 import { applicationMutationResolvers, applicationQueryResolvers, applicationTypeResolvers } from "./resolvers/applications";
 import { interviewMutationResolvers, interviewQueryResolvers } from "./resolvers/interviews";
+import { taskMutationResolvers, taskQueryResolvers } from "./resolvers/tasks";
 import { dashboardQueryResolvers } from "./resolvers/dashboard";
 import { miscMutationResolvers, miscQueryResolvers } from "./resolvers/misc";
 import {
@@ -45,6 +46,7 @@ export const schema = createSchema<GraphQLContext>({
       user: users.byId,
       ...applicationQueryResolvers,
       ...interviewQueryResolvers,
+      ...taskQueryResolvers,
       ...dashboardQueryResolvers,
       ...extensionQueryResolvers,
       ...relayQueryResolvers,
@@ -53,6 +55,7 @@ export const schema = createSchema<GraphQLContext>({
       ...entityMutationResolvers,
       ...applicationMutationResolvers,
       ...interviewMutationResolvers,
+      ...taskMutationResolvers,
       ...miscMutationResolvers,
       ...extensionMutationResolvers,
       ...relayMutationResolvers,

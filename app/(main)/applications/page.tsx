@@ -50,7 +50,7 @@ import {
   type VisibilityState,
   useReactTable,
 } from "@tanstack/react-table";
-import { Bot, CircleDot, MoreVertical, Pencil, Trash2, CalendarPlus, ListOrdered, Eye } from "lucide-react";
+import { Bot, CircleDot, MoreVertical, Pencil, Trash2, CalendarPlus, ListOrdered, Eye, ListTodo } from "lucide-react";
 
 const PAGE_SIZES = [10, 25, 50, 100];
 const DEFAULT_PAGE_SIZE = 10;
@@ -755,6 +755,12 @@ function ApplicationsPageContent() {
                 >
                   <CalendarPlus />
                   Schedule
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => router.push(`/tasks?new=1&applicationId=${row.original._id}`)}
+                >
+                  <ListTodo />
+                  New task
                 </DropdownMenuItem>
                 {row.original.schedulingInterviewId ? (
                   <DropdownMenuItem

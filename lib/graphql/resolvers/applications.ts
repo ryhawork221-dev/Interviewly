@@ -543,6 +543,9 @@ export const applicationMutationResolvers = {
         .collection(collections.interviews)
         .deleteMany({ associatedApplication: { $in: accessibleOids } });
       await ctx.db
+        .collection(collections.tasks)
+        .deleteMany({ associatedApplication: { $in: accessibleOids } });
+      await ctx.db
         .collection(collections.applications)
         .deleteMany({ _id: { $in: accessibleOids } });
       return { ok: true };

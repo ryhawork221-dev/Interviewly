@@ -39,12 +39,16 @@ function CommandDialog({
   children,
   className,
   showCloseButton = false,
+  overlayClassName,
+  forceOverlay = false,
   ...props
 }: Omit<React.ComponentProps<typeof Dialog>, "children"> & {
   title?: string
   description?: string
   className?: string
   showCloseButton?: boolean
+  overlayClassName?: string
+  forceOverlay?: boolean
   children: React.ReactNode
 }) {
   return (
@@ -59,6 +63,8 @@ function CommandDialog({
           className
         )}
         showCloseButton={showCloseButton}
+        overlayClassName={overlayClassName}
+        forceOverlay={forceOverlay}
       >
         {children}
       </DialogContent>

@@ -136,6 +136,19 @@ export function addDaysToDayKey(dayKey: string, delta: number): string {
   return toDayKey(addDays(dayKeyToReferenceDate(dayKey), delta));
 }
 
+/** 23:59:59.999 on `dayKey` in US Eastern. */
+export function endOfDayKeyMs(dayKey: string): number {
+  const ref = dayKeyToReferenceDate(dayKey);
+  const p = partsInAppTz(ref);
+  const currentSec = p.h * 3600 + p.mi * 60 + p.s;
+  const targetSec = 23 * 3600 + 59 * 60 + 59;
+  return ref.getTime() + (targetSec - currentSec) * 1000 + 999;
+}
+
+export function endOfDayKeyIso(dayKey: string): string {
+  return new Date(endOfDayKeyMs(dayKey)).toISOString();
+}
+
 const WEEKDAY_INDEX: Record<string, number> = {
   Sun: 0,
   Mon: 1,

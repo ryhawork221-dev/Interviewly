@@ -212,6 +212,61 @@ export const typeDefs = /* GraphQL */ `
     dayKey: String!
   }
 
+  enum TaskType {
+    assessment
+    async_interview
+    other
+  }
+
+  enum TaskStatus {
+    pending
+    submitted
+    passed
+    failed
+    overdue
+  }
+
+  type Task {
+    _id: ID!
+    applicationId: ID!
+    profileId: ID!
+    company: String!
+    jobTitle: String!
+    jobLink: String
+    profileName: String!
+    profileDetailLink: String
+    profileColor: String
+    applicationStatus: String
+    deadline: String
+    type: TaskType!
+    assigneeId: ID
+    assigneeName: String
+    assigneeAvatar: String
+    createdById: ID
+    createdByName: String
+    createdByAvatar: String
+    status: TaskStatus!
+    description: String!
+    createdAt: DateTime!
+    updatedAt: DateTime!
+    submittedAt: DateTime
+    passedAt: DateTime
+  }
+
+  type TasksPage {
+    tasks: [Task!]!
+    total: Int!
+  }
+
+  input TaskInput {
+    applicationId: ID!
+    deadline: String!
+    type: TaskType!
+    assigneeId: ID!
+    status: TaskStatus
+    description: String!
+  }
+
   type BidderStatsProfile {
     profileId: ID!
     name: String!
@@ -380,6 +435,19 @@ export const typeDefs = /* GraphQL */ `
     interviewsTodayCount: TodayCount!
     promotePastScheduledToWaitingFeedback: Int!
 
+    tasks(
+      page: Int
+      pageSize: Int
+      search: String
+      applicationId: ID
+      statuses: [TaskStatus!]
+      types: [TaskType!]
+      profileIds: [ID!]
+      assigneeIds: [ID!]
+    ): TasksPage!
+    task(id: ID!): Task
+    tasksPendingCount: Int!
+
     dashboardStats(
       from: String
       to: String
@@ -490,6 +558,10 @@ export const typeDefs = /* GraphQL */ `
       reschedule: Boolean
     ): JSON!
     deleteInterview(slug: String!): MutationResult!
+
+    createTask(input: TaskInput!): CreateResult!
+    updateTask(id: ID!, input: TaskInput!): MutationResult!
+    deleteTask(id: ID!): MutationResult!
 
     setBannedCompanies(companies: [String!]!): [String!]!
     addBannedCompanies(companies: [String!]!): [String!]!
