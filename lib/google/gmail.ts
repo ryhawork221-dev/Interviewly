@@ -701,7 +701,7 @@ function sanitizeLabelSegment(raw: string): string {
 
 /**
  * Sanitize a Gmail label path. `/` is nesting
- * (`interview/schedule` → Interview/Schedule).
+ * (`ai-assessment` → Ai-Assessment).
  */
 export function sanitizeLabelName(raw: string): string {
   const segments = raw
@@ -792,7 +792,8 @@ async function ensureGmailLabel(
 
 /**
  * Find or create a Gmail label from the classifier name.
- * Classifier `/` becomes nested labels (`interview/schedule` → Interview/Schedule).
+ * Classifier names become Gmail labels (`schedule` → Schedule, `ai-assessment` → Ai-Assessment).
+ * `/` still nests label segments.
  * When `to` matches a profile email, Gmail gets `<to email>/<label>` — except when the
  * connected monitor mailbox itself is a profile email, in which case the leaf is used
  * with no email parent (`other`, not `user@x.com/other`).

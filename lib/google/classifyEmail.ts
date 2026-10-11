@@ -13,8 +13,8 @@ function getOpenAI(): OpenAI {
 }
 
 export const CLASSIFY_LABELS = [
-  "interview/schedule",
-  "interview/ai-assessment",
+  "schedule",
+  "ai-assessment",
   "important",
   "opportunity",
   "rejection",
