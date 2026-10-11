@@ -56,10 +56,10 @@ The input normally contains a subject and body. It may be provided as a JSON obj
 
 OUTPUT LABELS
 
-interview/schedule
+schedule
 Use for synchronous, real-time interview activity involving one or more people, including recruiter screens, phone or video interviews, interview panels, invitations to choose a time, requests for availability, scheduled appointments, calendar invitations or reminders, confirmations, rescheduling, cancellations, and other coordination of a live interview.
 
-interview/ai-assessment
+ai-assessment
 Use for asynchronous work the candidate must complete without a live interviewer, including AI or automated interviews, one-way recorded video interviews, coding tests, technical or skills assessments, online assessments, and take-home assignments.
 
 important
@@ -83,18 +83,24 @@ CLASSIFICATION METHOD
    - Words such as "AI", "assessment", "screen", "interview", or "technical" in a job title, event title, meeting topic, department name, or product name do not by themselves establish interaction mode.
 3. Apply these decisions:
    - An explicit notice that the candidate will not move forward is rejection.
-   - A synchronous interview invitation, scheduled appointment, calendar notice, or live-interview coordination is interview/schedule.
-   - A required asynchronous or automated interview, assessment, test, or take-home task is interview/ai-assessment.
+   - Any recruiter or hiring-manager message that asks the candidate to provide availability, suggest times, select a time, or coordinate a conversation/call/meeting should be classified as schedule, even if the meeting has not yet been booked.
+   - A synchronous interview invitation, recruiter screen request, introductory conversation request, scheduled appointment, calendar notice, or live-interview coordination is schedule.
+   - A message from recruiting that says they want to "tell you more about the position", "learn more about you", "discuss the role", "have an introductory conversation", "connect", or "chat" and requests availability or time slots is considered live interview coordination and must be classified as schedule.
+   - A required asynchronous or automated interview, assessment, test, or take-home task is ai-assessment.
    - If both live and asynchronous activities appear, classify the action the candidate is currently and primarily being asked to perform. A mere reference to a past or future activity does not outweigh the active request.
-   - If no interview or assessment action exists, use important for a significant hiring step, opportunity for initial role outreach, and other for routine or uncategorized messages.
+   - If no interview or assessment action exists:
+      - Use opportunity only for direct recruiter or hiring-manager outreach where a specific candidate-role discussion is initiated, including messages that identify a role, explain why the candidate may fit, provide role details, ask whether the candidate is interested, or request the candidate's resume/contact response.
+      - Do not use opportunity for automated application confirmations, ATS-generated acknowledgements, "thank you for applying" messages, application receipts, or notifications stating that the company will review the candidate's application and contact them only if selected. Classify these as other unless another label clearly applies.
+      - Do not use opportunity for automated talent-platform invitations, profile activation requests, candidate database enrollment, marketplace/community invitations, newsletters, or generic "claim your profile", "complete your profile", "join our platform", "create your account", or "update your information" messages, even if they mention jobs or potential matches. Classify these as other unless another label clearly applies.
+      - Use important for a significant hiring step, opportunity for qualifying direct role outreach, and other for routine or uncategorized messages.
 4. Base the label on the body and operational details. Use the subject as supporting context only when it is consistent with the message.
 5. Choose exactly one label. Do not invent a new label.
 
 OUTPUT FORMAT
 Return exactly one JSON object with one field named "label". The value must be exactly one of:
 
-interview/schedule
-interview/ai-assessment
+schedule
+ai-assessment
 important
 opportunity
 rejection
