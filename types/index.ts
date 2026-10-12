@@ -352,6 +352,8 @@ export interface InterviewDoc {
   scheduleQueueMode?: ScheduleQueueMode | null;
   interview?: InterviewDetails;
   interviewHistory?: InterviewDetails[];
+  /** Stored recording filenames (video and audio) for this interview. */
+  recordings?: string[];
   /** When this row was superseded by a new scheduling row via Reschedule. */
   rescheduledToInterviewId?: ObjectId;
   /** Set when migrated from legacy embedded application interview fields. */

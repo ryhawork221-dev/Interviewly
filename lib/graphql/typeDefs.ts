@@ -430,6 +430,7 @@ export const typeDefs = /* GraphQL */ `
       interviewsTab: Boolean
       dateFrom: String
       dateTo: String
+      id: ID
     ): InterviewsPage!
     interview(slug: String!): JSON
     interviewsTodayCount: TodayCount!

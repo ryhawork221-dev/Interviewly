@@ -62,3 +62,7 @@ backup/
 # user-uploaded avatars (keep folder via .gitkeep)
 /public/uploads/avatars/*
 !/public/uploads/avatars/.gitkeep
+
+# interview video/audio recordings
+/public/uploads/recordings/*
+!/public/uploads/recordings/.gitkeep

@@ -115,6 +115,7 @@ export const interviewQueryResolvers = {
         interviewsTab?: boolean;
         dateFrom?: string;
         dateTo?: string;
+        id?: string;
       },
       ctx: GraphQLContext
     ) => {
@@ -126,6 +127,7 @@ export const interviewQueryResolvers = {
       const interviewsTab = Boolean(args.interviewsTab);
       const dateFrom = (args.dateFrom ?? "").trim();
       const dateTo = (args.dateTo ?? "").trim();
+      const interviewId = (args.id ?? "").trim();
       const pageSizeMax = interviewsTab || applicationIds.length > 0 ? 5000 : 100;
       const pageSize = Math.min(pageSizeMax, Math.max(1, args.pageSize ?? 20));
 
@@ -151,6 +153,9 @@ export const interviewQueryResolvers = {
       } else if (interviewsTab) {
         match.status = { $in: [...INTERVIEW_TAB_STATUSES] };
       }
+      if (interviewId && ObjectId.isValid(interviewId)) {
+        match._id = new ObjectId(interviewId);
+      }
 
       const skip = (page - 1) * pageSize;
 
@@ -163,7 +168,9 @@ export const interviewQueryResolvers = {
         interviewsTab && intervieweeMatch ? [intervieweeMatch] : [];
 
       const dateRangeStages: Document[] =
-        /^\d{4}-\d{2}-\d{2}$/.test(dateFrom) && /^\d{4}-\d{2}-\d{2}$/.test(dateTo)
+        !match._id &&
+        /^\d{4}-\d{2}-\d{2}$/.test(dateFrom) &&
+        /^\d{4}-\d{2}-\d{2}$/.test(dateTo)
           ? [
               {
                 $addFields: {
@@ -217,6 +224,7 @@ export const interviewQueryResolvers = {
         status: 1,
         scheduleQueueMode: 1,
         interview: 1,
+        recordings: 1,
         createdAt: 1,
         updatedAt: 1,
         associatedJob: "$app.associatedJob",

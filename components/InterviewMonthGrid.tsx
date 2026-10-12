@@ -30,6 +30,7 @@ export type MonthGridInterviewRow = {
   associatedJob: { company: string; title: string; link: string } | null;
   interview?: InterviewDetails | null;
   status?: InterviewWorkflowStatus;
+  recordings?: string[] | null;
 };
 
 function formatMonthEventTime(time?: string | null): string {
@@ -80,6 +81,7 @@ export function InterviewMonthGrid({
   profileColors,
   onOpenInterview,
   onDescriptionSaved,
+  onOpenRecording,
   onBeforeOpenSheet,
   selectedSlotId = null,
 }: {
@@ -91,6 +93,7 @@ export function InterviewMonthGrid({
   profileColors?: Record<string, string>;
   onOpenInterview: (row: MonthGridInterviewRow) => void;
   onDescriptionSaved: (interviewId: string, description: string) => void;
+  onOpenRecording: (interviewId: string) => void;
   onBeforeOpenSheet?: (row: MonthGridInterviewRow, open: () => void) => boolean;
   selectedSlotId?: string | null;
 }) {
@@ -226,6 +229,75 @@ export function InterviewMonthGrid({
                       );
                       return (
                         <li key={row._id}>
+                          {past ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              title={`${timeLabel ? `${timeLabel} ` : ""}${title}${
+                                statusBubble && row.status
+                                  ? ` · ${
+                                      row.status === "waiting_feedback"
+                                        ? "Waiting"
+                                        : row.status === "pass"
+                                          ? "Pass"
+                                          : "Failed"
+                                    }`
+                                  : ""
+                              }`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenRecording(row._id);
+                              }}
+                              style={outlineStatus ? profileOutlineBorderStyle(color) : undefined}
+                              className={cn(
+                                eventRowClassName(inMonth, canceled, past && !statusBubble),
+                                outlineStatus && "border-2 bg-transparent hover:bg-muted/40",
+                                statusBubble && past && "opacity-100",
+                                selected &&
+                                  "ring-2 ring-blue-500 ring-offset-1 dark:ring-blue-400",
+                              )}
+                            >
+                              <span
+                                className="h-1.5 w-1.5 shrink-0 rounded-full"
+                                style={profileDotStyle(color)}
+                                aria-hidden
+                              />
+                              {timeLabel ? (
+                                <span
+                                  className={cn(
+                                    "shrink-0 tabular-nums text-muted-foreground",
+                                    past && statusBubble && "opacity-60"
+                                  )}
+                                >
+                                  {timeLabel}
+                                </span>
+                              ) : null}
+                              <span
+                                className={cn(
+                                  "min-w-0 truncate",
+                                  past && statusBubble && "opacity-60"
+                                )}
+                              >
+                                {title}
+                              </span>
+                              {statusBubble && row.status ? (
+                                <span
+                                  className={cn(
+                                    "ml-auto shrink-0 rounded-full px-1 py-px text-[9px] font-semibold leading-none text-white",
+                                    row.status === "pass" && "bg-emerald-500",
+                                    row.status === "failed" && "bg-destructive",
+                                    row.status === "waiting_feedback" && "bg-sky-500"
+                                  )}
+                                >
+                                  {row.status === "waiting_feedback"
+                                    ? "Waiting"
+                                    : row.status === "pass"
+                                      ? "Pass"
+                                      : "Failed"}
+                                </span>
+                              ) : null}
+                            </Button>
+                          ) : (
                           <InterviewDescriptionSheet
                             row={row}
                             profileMap={profileMap}
@@ -306,6 +378,7 @@ export function InterviewMonthGrid({
                               ) : null}
                             </Button>
                           </InterviewDescriptionSheet>
+                          )}
                         </li>
                       );
                     })}

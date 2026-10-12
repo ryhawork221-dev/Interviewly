@@ -24,6 +24,11 @@ export function normalizeInterviewForStorage(raw: Record<string, unknown>): Reco
     if (d) out.description = d;
     else delete out.description;
   }
+  if (typeof out.note === "string") {
+    const note = out.note.trim();
+    if (note) out.note = note;
+    else delete out.note;
+  }
   return out;
 }
 

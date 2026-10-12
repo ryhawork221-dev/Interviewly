@@ -34,6 +34,9 @@ export function serializeInterviewForClient(
     status: doc.status,
     scheduleQueueMode: doc.scheduleQueueMode ?? null,
     interview: doc.interview ?? null,
+    recordings: Array.isArray(doc.recordings)
+      ? doc.recordings.filter((item): item is string => typeof item === "string" && item.length > 0)
+      : [],
     createdAt: interviewToIso(doc.createdAt),
     updatedAt: interviewToIso(doc.updatedAt),
   };

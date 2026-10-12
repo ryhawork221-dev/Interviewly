@@ -69,7 +69,6 @@ import { InterviewDescriptionSheet } from "@/components/InterviewDescriptionShee
 import type { ApplicationInterviewListRow } from "@/components/applicationDetailTypes";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { BubbleReactions } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -162,6 +161,7 @@ export interface TimelineInterviewRow {
   associatedJob: { company: string; title: string; link: string } | null;
   interview?: InterviewDetails | null;
   status?: InterviewWorkflowStatus;
+  recordings?: string[] | null;
 }
 
 type PlacedEvent = {
@@ -374,6 +374,7 @@ function InterviewTimelineSlot({
   intervieweeOptions,
   onOpenInterview,
   onDescriptionSaved,
+  onOpenRecording,
   onBeforeOpen,
   onStatusChanged,
   onInterviewDetailsChanged,
@@ -408,6 +409,7 @@ function InterviewTimelineSlot({
   intervieweeOptions: { id: string; name: string; avatar?: string | null }[];
   onOpenInterview: (row: TimelineInterviewRow) => void;
   onDescriptionSaved: (interviewId: string, description: string) => void;
+  onOpenRecording: (interviewId: string) => void;
   onBeforeOpen?: (row: TimelineInterviewRow, open: () => void) => boolean;
   onStatusChanged: (interviewId: string, status: InterviewWorkflowStatus) => void;
   onInterviewDetailsChanged: (
@@ -450,6 +452,7 @@ function InterviewTimelineSlot({
     "outline-none focus:z-[130]! focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:shadow-[0_0_0_4px_rgba(59,130,246,0.35)] dark:focus:ring-blue-400 dark:focus:shadow-[0_0_0_4px_rgba(96,165,250,0.35)]";
   const showStatusBubble =
     isPast && st != null && PAST_STATUS_BUBBLE.has(st);
+  const showRecordingBubble = (row.recordings?.length ?? 0) > 0;
   const gestureRef = useRef<{
     kind: "move" | "resize";
     pointerId: number;
@@ -873,6 +876,41 @@ function InterviewTimelineSlot({
                 onPointerDown={onResizePointerDown}
               />
             </button>
+          ) : isPast ? (
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              aria-label={ariaLabel}
+              title={title}
+              className={slotClass}
+              style={colorStyle}
+              onClick={() => onOpenRecording(row._id)}
+            >
+              <span className="flex h-full w-full min-h-0 items-start gap-1 overflow-hidden">
+                <Avatar
+                  size="sm"
+                  className="mt-px size-4 shrink-0 after:border-white/40 data-[size=sm]:size-4"
+                >
+                  <AvatarImage src={avatarUrl} alt="" />
+                  <AvatarFallback className="text-[7px] leading-none">
+                    {slotInitials(whoLabel(row.interview))}
+                  </AvatarFallback>
+                </Avatar>
+                <span className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                  <span
+                    className={
+                      isCanceled
+                        ? "relative z-1 flex w-full items-start justify-between gap-0.5"
+                        : "flex w-full items-start justify-between gap-0.5"
+                    }
+                  >
+                    <span className={headlineClass}>{headline}</span>
+                    {round ? <SlotRoundBadge round={round} variant={badgeVariant} /> : null}
+                  </span>
+                  {subtitle ? <span className={subtitleClass}>{subtitle}</span> : null}
+                </span>
+              </span>
+            </button>
           ) : (
           <InterviewDescriptionSheet
             row={row}
@@ -920,18 +958,28 @@ function InterviewTimelineSlot({
             </button>
           </InterviewDescriptionSheet>
           )}
-          {showStatusBubble && st ? (
-            <BubbleReactions
-              side="bottom"
-              align="end"
-              className={cn(
-                "pointer-events-none right-2.5 left-auto h-4 min-w-0 translate-y-1/2 px-1.5 text-[9px] font-semibold leading-none ring-1 ring-background",
-                pastStatusBubbleClass(st)
-              )}
-              aria-hidden
-            >
-              {pastStatusBubbleLabel(st)}
-            </BubbleReactions>
+          {showRecordingBubble || (showStatusBubble && st) ? (
+            <div className="pointer-events-none absolute right-2.5 bottom-0 z-10 flex translate-y-1/2 items-center gap-1.5">
+              {showRecordingBubble ? (
+                <span
+                  className="flex size-4 items-center justify-center rounded-full bg-foreground text-background ring-1 ring-background"
+                  title="Recording"
+                  aria-label="Has recording"
+                >
+                  <Video className="size-2.5" />
+                </span>
+              ) : null}
+              {showStatusBubble && st ? (
+                <span
+                  className={cn(
+                    "flex h-4 items-center rounded-full px-1.5 text-[9px] font-semibold leading-none ring-1 ring-background",
+                    pastStatusBubbleClass(st)
+                  )}
+                >
+                  {pastStatusBubbleLabel(st)}
+                </span>
+              ) : null}
+            </div>
           ) : null}
         </ContextMenuTrigger>
       </InterviewCalendarSlotHoverCard>
@@ -1099,6 +1147,7 @@ export function InterviewCalendarTimeline({
   intervieweeOptions = [],
   onOpenInterview,
   onDescriptionSaved,
+  onOpenRecording,
   onBeforeOpenSheet,
   onStatusChanged,
   onInterviewDetailsChanged,
@@ -1137,6 +1186,7 @@ export function InterviewCalendarTimeline({
   intervieweeOptions?: { id: string; name: string; avatar?: string | null }[];
   onOpenInterview: (row: TimelineInterviewRow) => void;
   onDescriptionSaved: (interviewId: string, description: string) => void;
+  onOpenRecording: (interviewId: string) => void;
   /** Return false to defer sheet open (call `open` later, e.g. after a gate dialog). */
   onBeforeOpenSheet?: (row: TimelineInterviewRow, open: () => void) => boolean;
   onStatusChanged: (interviewId: string, status: InterviewWorkflowStatus) => void;
@@ -1579,6 +1629,7 @@ export function InterviewCalendarTimeline({
                             intervieweeOptions={intervieweeOptions}
                             onOpenInterview={onOpenInterview}
                             onDescriptionSaved={onDescriptionSaved}
+                            onOpenRecording={onOpenRecording}
                             onBeforeOpen={onBeforeOpenSheet}
                             onStatusChanged={onStatusChanged}
                             onInterviewDetailsChanged={onInterviewDetailsChanged}

@@ -2,6 +2,10 @@ import type { NextConfig } from "next";
 import path from "path";
 
 const nextConfig: NextConfig = {
+  // Interview recordings are uploaded through a route handler and can be large.
+  experimental: {
+    proxyClientMaxBodySize: "5gb",
+  },
   // Puppeteer must run from node_modules; bundling breaks Chrome cache path resolution on Windows.
   serverExternalPackages: ["puppeteer", "puppeteer-core", "@puppeteer/browsers"],
   webpack: (config) => {

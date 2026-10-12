@@ -1150,6 +1150,7 @@ export async function loadInterviews(vars: {
   interviewsTab?: boolean;
   dateFrom?: string;
   dateTo?: string;
+  id?: string;
 }) {
   const data = await runQuery<{
     interviews: { interviews: Record<string, unknown>[]; total: number };
@@ -1163,6 +1164,7 @@ export async function loadInterviews(vars: {
         $interviewsTab: Boolean
         $dateFrom: String
         $dateTo: String
+        $id: ID
       ) {
         interviews(
           page: $page
@@ -1172,6 +1174,7 @@ export async function loadInterviews(vars: {
           interviewsTab: $interviewsTab
           dateFrom: $dateFrom
           dateTo: $dateTo
+          id: $id
         ) {
           interviews
           total
