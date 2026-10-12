@@ -24,6 +24,7 @@ import {
   fillTextInputById,
   findSkillById,
   getForm,
+  isDesiredSalaryRow,
   isProfileRow,
   isRequiredRow,
   nativeInputHasValue,
@@ -74,13 +75,22 @@ function rowToField(row: Element): BotFormField | null {
   const id = rowFieldId(row);
   if (!id) return null;
 
-  return {
+  const field: BotFormField = {
     id,
     label,
     type: fieldType(row),
     required: true,
     source: isProfileRow(row) ? "profile" : "question",
   };
+
+  // Amount input sits next to a "per hour" checkbox. Ask for digits and fill the text box.
+  if (isDesiredSalaryRow(row)) {
+    field.type = "number";
+    field.description =
+      "Answer with a single annual salary as digits only, e.g. 150000. Do not include currency, commas, ranges, or N/A.";
+  }
+
+  return field;
 }
 
 function findRowByFieldId(id: string): Element | null {

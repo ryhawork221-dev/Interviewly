@@ -253,12 +253,69 @@ function visibleTextInput(row: Element): HTMLInputElement | HTMLTextAreaElement 
   );
 }
 
+/** Companion toggle on the salary amount — not a question answer. */
+function isPerHourCheckbox(input: HTMLInputElement): boolean {
+  return input.name === "applicant[is_per_hour]";
+}
+
+function questionCheckboxes(row: Element): HTMLInputElement[] {
+  return Array.from(row.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')).filter(
+    (input) => !isPerHourCheckbox(input)
+  );
+}
+
+function isDesiredSalaryInput(el: HTMLInputElement | HTMLTextAreaElement): boolean {
+  return (
+    el.id === "applicant_desired_salary" ||
+    el.getAttribute("name") === "applicant[desired_salary]"
+  );
+}
+
+/** TrinetHire renders an empty salary as 0 / 0.0 and then rejects it as missing. */
+function salaryAmountIsMissing(value: string): boolean {
+  const trimmed = value.trim().replace(/[$,\s]/g, "");
+  if (!trimmed) return true;
+  const amount = Number(trimmed);
+  return !Number.isFinite(amount) || amount <= 0;
+}
+
+function normalizeDesiredSalary(
+  raw: string,
+  el: HTMLInputElement | HTMLTextAreaElement
+): string {
+  const matches = [...raw.matchAll(/(\d[\d,]*(?:\.\d+)?)/g)].map((m) => m[1].replace(/,/g, ""));
+  if (matches.length === 0) return "";
+
+  let amount = Number(matches[0]);
+  if (matches.length >= 2) {
+    const low = Number(matches[0]);
+    const high = Number(matches[1]);
+    if (Number.isFinite(low) && Number.isFinite(high) && low > 0 && high > 0) {
+      amount = Math.round((low + high) / 2);
+    }
+  }
+  if (!Number.isFinite(amount) || amount <= 0) return "";
+
+  let text = Number.isInteger(amount) ? String(Math.round(amount)) : String(amount);
+  const max = el instanceof HTMLInputElement ? el.maxLength : -1;
+  if (max > 0 && text.length > max) text = text.slice(0, max);
+  return text;
+}
+
+export function isDesiredSalaryRow(row: Element): boolean {
+  return (
+    row.querySelector("#applicant_desired_salary") != null ||
+    row.querySelector('input[name="applicant[desired_salary]"]') != null
+  );
+}
+
 export function controlType(row: Element): RowControl | null {
   if (row.querySelector('input[type="file"]')) return "file";
   if (row.querySelector("textarea")) return "textarea";
   if (row.querySelector("select")) return "select";
   if (row.querySelector('input[type="radio"]')) return "radio";
-  if (row.querySelector('input[type="checkbox"]')) return "checkbox";
+  // The salary row's "per hour" checkbox must not hide the amount input.
+  if (questionCheckboxes(row).length > 0) return "checkbox";
   const text = visibleTextInput(row);
   if (text) {
     if (
@@ -413,9 +470,7 @@ export function fillRadio(row: Element, value: string): boolean {
 }
 
 function checkboxInputs(row: Element): HTMLInputElement[] {
-  return Array.from(row.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')).filter(
-    (input) => input.name !== "applicant[is_per_hour]"
-  );
+  return questionCheckboxes(row);
 }
 
 export function extractCheckboxOptions(row: Element): string[] {
@@ -462,6 +517,15 @@ export function fillCheckboxGroup(row: Element, value: string | string[]): boole
 export function fillTextInput(row: Element, value: string): boolean {
   const el = visibleTextInput(row);
   if (!el) return false;
+
+  if (isDesiredSalaryInput(el)) {
+    if (!salaryAmountIsMissing(el.value)) return true;
+    const next = normalizeDesiredSalary(value, el);
+    if (!next) return false;
+    setNativeValue(el, next);
+    return !salaryAmountIsMissing(el.value);
+  }
+
   if ((el.value ?? "").trim()) return true;
   setNativeValue(el, value);
   return (el.value ?? "").trim().length > 0;
@@ -614,6 +678,7 @@ export function nativeInputHasValue(row: Element): boolean {
   ) {
     return dateInputHasValidValue(el);
   }
+  if (isDesiredSalaryInput(el)) return !salaryAmountIsMissing(el.value);
   return (el.value ?? "").trim().length > 0;
 }
 
