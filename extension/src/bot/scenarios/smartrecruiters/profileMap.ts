@@ -208,6 +208,13 @@ function normalizeScreeningLabel(label: string): string {
     .toLowerCase();
 }
 
+/** True when option labels are an EEO gender list (Male/Female/nonbinary), not Yes/No. */
+function optionsLookLikeGender(options: string[]): boolean {
+  return options.some((option) =>
+    /\b(male|female|man|woman|non-?binary|genderqueer|agender|bigender|genderfluid)\b/i.test(option)
+  );
+}
+
 /** Classify diversity/EEO selects from their option labels (generic boilerplate labels). */
 export function profileQuestionKindFromOptions(options: string[]): ProfileScreeningKind | null {
   if (options.length === 0) return null;
@@ -255,7 +262,11 @@ export function profileQuestionKind(
 
   // "gender pronouns" must not be treated as the EEO gender field (Male/Female).
   if (/\bpronoun/.test(normalized)) return null;
-  if (/\b(gender|sex)\b/.test(normalized)) return "gender";
+  // Yes/No prompts can mention "gender" (e.g. LGBTQIA+) without being the EEO gender select.
+  if (/\b(gender|sex)\b/.test(normalized)) {
+    if (options.length > 0 && !optionsLookLikeGender(options)) return null;
+    return "gender";
+  }
   if (/hispanic or latino/.test(normalized)) return "hispanic";
   if (/\b(ethnic|race)\b/.test(normalized)) return "race";
   if (/veteran/.test(normalized)) return "veteran";
