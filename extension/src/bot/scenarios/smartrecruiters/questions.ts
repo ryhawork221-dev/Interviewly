@@ -1,4 +1,4 @@
-import { findAnswerForField } from "../../answers";
+import { findAnswerForField, joinDescription, maxLengthDescription } from "../../answers";
 import { type BotFillResult, type BotFormField } from "../../types";
 import {
   checkConsent,
@@ -86,12 +86,14 @@ function compoundBotFields(
     return {
       id: compoundSubFieldId(question.id, sub.name),
       label: `${question.label}: ${sub.label}`,
-      description: placeholderDescription(placeholder),
+      description: joinDescription(
+        placeholderDescription(placeholder),
+        type === "text" || type === "textarea" ? maxLengthDescription(4000) : undefined
+      ),
       type,
       required: sub.required || question.required,
       source,
       options: sub.options.length > 0 ? sub.options : undefined,
-      ...(type === "text" || type === "textarea" ? { maxLength: 4000 } : {}),
     };
   });
 }
@@ -119,22 +121,20 @@ function toBotField(question: ScreeningQuestionDef, source: BotFormField["source
       : undefined;
   const placeholder = questionPlaceholder(question);
   const units = fieldType === "number" ? numericQuestionUnits(question) : "";
-  const description = [
+  const description = joinDescription(
     placeholderDescription(placeholder),
     units ? `Amount in ${units}; answer with the number only.` : undefined,
-  ]
-    .filter(Boolean)
-    .join(" ");
+    maxLengthDescription(maxLength)
+  );
 
   return {
     id: question.id,
     label: question.label,
-    description: description || undefined,
+    description,
     type: fieldType,
     required: question.required || source === "profile",
     source,
     options: question.options.length > 0 ? question.options : undefined,
-    ...(maxLength != null ? { maxLength } : {}),
   };
 }
 

@@ -130,6 +130,20 @@ function inputFormatHint(type: BotFormField["type"]): string | undefined {
   }
 }
 
+/** Description hint for a text input's HTML maxlength. */
+export function maxLengthDescription(maxLength: number | undefined): string | undefined {
+  if (maxLength == null || maxLength <= 0) return undefined;
+  return `Keep the answer within ${maxLength} characters.`;
+}
+
+/** Join description parts, dropping empty ones. */
+export function joinDescription(...parts: (string | undefined)[]): string | undefined {
+  const text = parts
+    .filter((part): part is string => Boolean(part && part.trim()))
+    .join(" ");
+  return text || undefined;
+}
+
 export function buildQuestionsPayload(
   fields: BotFormField[],
   feedback: Record<string, string> = {}
@@ -144,10 +158,6 @@ export function buildQuestionsPayload(
     const descriptionParts = [f.description, inputFormatHint(f.type)].filter(
       (part): part is string => Boolean(part && part.trim())
     );
-    if (f.maxLength != null && f.maxLength > 0) {
-      question.maxLength = f.maxLength;
-      descriptionParts.push(`Keep the answer within ${f.maxLength} characters.`);
-    }
     if (descriptionParts.length > 0) {
       question.description = descriptionParts.join(" ");
     }

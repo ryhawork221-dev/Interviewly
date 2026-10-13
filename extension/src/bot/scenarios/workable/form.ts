@@ -1,4 +1,4 @@
-import { findAnswerForField } from "../../answers";
+import { findAnswerForField, joinDescription, maxLengthDescription } from "../../answers";
 import {
   type BotFillResult,
   type BotFormField,
@@ -125,8 +125,10 @@ export async function extractForm(options: {
       type: name === WORKABLE_PROFILE_FIELDS.resume ? "file" : "text",
       required: true,
       source: "profile",
-      maxLength:
-        name === WORKABLE_PROFILE_FIELDS.resume ? undefined : maxLengthForInputByName(name),
+      description:
+        name === WORKABLE_PROFILE_FIELDS.resume
+          ? undefined
+          : maxLengthDescription(maxLengthForInputByName(name)),
     });
   }
 
@@ -157,13 +159,14 @@ export async function extractForm(options: {
       required: true,
       source: "question",
       options: fieldOptions?.length ? fieldOptions : undefined,
-      maxLength,
-      description:
+      description: joinDescription(
         question.control === "date"
           ? dateFormatDescription(datePlaceholderForContainer(question.element))
           : type === "number"
             ? numberFormatDescription(question.label)
             : undefined,
+        maxLengthDescription(maxLength)
+      ),
     });
   }
 

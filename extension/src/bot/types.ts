@@ -110,8 +110,6 @@ export interface BotFormField {
   required: boolean;
   options?: string[];
   source: BotFieldSource;
-  /** HTML maxlength for text/textarea inputs, when present. */
-  maxLength?: number;
 }
 
 export interface BotFillResult {
