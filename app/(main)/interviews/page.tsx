@@ -427,6 +427,15 @@ function InterviewsPageContent() {
   );
   /** After history → calendar jump, focus this slot button once load finishes. */
   const pendingFocusSlotIdRef = useRef<string | null>(null);
+  // Click opens the dialog immediately. `undefined` means follow the URL;
+  // a string or null is the value still waiting to be written to ?recording=.
+  const recordingIntentRef = useRef<string | null | undefined>(undefined);
+  const recordingUrlRef = useRef<string | null>(null);
+  const [recordingOpenId, setRecordingOpenId] = useState<string | null>(() =>
+    searchParams.get("recording")
+  );
+  const recordingOpenIdRef = useRef(recordingOpenId);
+  recordingOpenIdRef.current = recordingOpenId;
   const availabilityOpen = sidePanel === "availability";
   const scheduleOpen = sidePanel === "schedule";
   const sidePanelOpen = sidePanel != null;
@@ -448,7 +457,13 @@ function InterviewsPageContent() {
       next.set("from", opts.from);
       next.set("to", opts.to);
       if (opts.schedule) next.set("schedule", "1");
-      const recording = opts.recording === undefined ? searchParams.get("recording") : opts.recording;
+      const pendingRecording = recordingIntentRef.current;
+      const recording =
+        opts.recording !== undefined
+          ? opts.recording
+          : pendingRecording !== undefined
+            ? pendingRecording
+            : recordingOpenIdRef.current ?? searchParams.get("recording");
       if (isInterviewId(recording)) next.set("recording", recording);
       return next;
     },
@@ -492,37 +507,60 @@ function InterviewsPageContent() {
     setSidePanel(null);
   }, [setSidePanel]);
 
-  const recordingId = searchParams.get("recording");
   const recordingRow = useMemo(
-    () => interviews.find((row) => row._id === recordingId) ?? null,
-    [interviews, recordingId]
+    () => interviews.find((row) => row._id === recordingOpenId) ?? null,
+    [interviews, recordingOpenId]
   );
 
-  const setRecordingParam = useCallback(
-    (id: string | null) => {
-      if (!urlReady) return;
-      const next = buildCalendarParams({
-        viewport: calendarView,
-        from: fetchRange.dateFrom,
-        to: fetchRange.dateTo,
-        schedule: scheduleOpen,
-        recording: id,
-      });
-      const qs = next.toString();
-      if (qs === searchParams.toString()) return;
-      router.replace(`/interviews?${qs}`, { scroll: false });
-    },
-    [
-      urlReady,
-      buildCalendarParams,
-      calendarView,
-      fetchRange.dateFrom,
-      fetchRange.dateTo,
-      scheduleOpen,
-      searchParams,
-      router,
-    ]
-  );
+  const setRecordingParam = useCallback((id: string | null) => {
+    recordingIntentRef.current = id;
+    recordingOpenIdRef.current = id;
+    setRecordingOpenId(id);
+  }, []);
+
+  // Write ?recording= after the dialog is already open. router.replace waits
+  // on a server round trip, so the dialog must not wait for search params.
+  useEffect(() => {
+    if (!urlReady) return;
+    const intent = recordingIntentRef.current;
+    const urlId = searchParams.get("recording") ?? null;
+    const currentQs = searchParams.toString();
+    if (intent === undefined) {
+      if (recordingUrlRef.current != null && currentQs !== recordingUrlRef.current) return;
+      if (urlId !== recordingOpenIdRef.current) setRecordingOpenId(urlId);
+      return;
+    }
+    if (urlId === intent) {
+      recordingIntentRef.current = undefined;
+      recordingUrlRef.current = currentQs;
+      return;
+    }
+    const next = buildCalendarParams({
+      viewport: calendarView,
+      from: fetchRange.dateFrom,
+      to: fetchRange.dateTo,
+      schedule: scheduleOpen,
+      recording: intent,
+    });
+    const qs = next.toString();
+    if (qs === currentQs) {
+      recordingIntentRef.current = undefined;
+      recordingUrlRef.current = qs;
+      return;
+    }
+    recordingUrlRef.current = qs;
+    router.replace(`/interviews?${qs}`, { scroll: false });
+  }, [
+    urlReady,
+    searchParams,
+    recordingOpenId,
+    buildCalendarParams,
+    calendarView,
+    fetchRange.dateFrom,
+    fetchRange.dateTo,
+    scheduleOpen,
+    router,
+  ]);
 
   // Applications / deep-link: open schedule tab when URL has schedule=1.
   useEffect(() => {
