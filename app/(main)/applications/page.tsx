@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState, useRef } from "rea
 import Link from "next/link";
 import { JobTitleLink } from "@/components/JobTitleLink";
 import { ProfileNameLink } from "@/components/ProfileNameLink";
-import { ApplicationCreatedUpdated } from "@/components/ApplicationCreatedUpdated";
+import { ApplicationDateTime } from "@/components/ApplicationDateTime";
 import { ApplicationsTableActionBar } from "@/components/ApplicationsTableActionBar";
 import { DataTable } from "@/components/data-table/data-table";
 import { DataTableColumnHeader } from "@/components/data-table/data-table-column-header";
@@ -600,7 +600,7 @@ function ApplicationsPageContent() {
       {
         id: "company",
         accessorFn: (row) => row.associatedJob?.company ?? "—",
-        meta: { label: "Company", widthRatio: 1 },
+        meta: { label: "Company", widthRatio: 1.3 },
         header: ({ column }) => (
           <DataTableColumnHeader column={column} label="Company" />
         ),
@@ -660,7 +660,7 @@ function ApplicationsPageContent() {
         accessorKey: "status",
         meta: {
           label: "Status",
-          widthRatio: 1,
+          widthRatio: 0.7,
           variant: "multiSelect",
           options: statusOptions,
         },
@@ -705,17 +705,27 @@ function ApplicationsPageContent() {
           label: "Created",
           widthRatio: 1,
           variant: "dateRange",
+          truncate: false,
         },
         enableColumnFilter: true,
         header: ({ column }) => (
-          <DataTableColumnHeader column={column} label="Created/Updated" />
+          <DataTableColumnHeader column={column} label="Created" />
         ),
-        cell: ({ row }) => (
-          <ApplicationCreatedUpdated
-            createdAt={row.original.createdAt}
-            updatedAt={row.original.updatedAt}
-          />
+        cell: ({ row }) => <ApplicationDateTime value={row.original.createdAt} />,
+      },
+      {
+        id: "updatedAt",
+        accessorKey: "updatedAt",
+        meta: {
+          label: "Updated",
+          widthRatio: 1,
+          truncate: false,
+        },
+        enableColumnFilter: false,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} label="Updated" />
         ),
+        cell: ({ row }) => <ApplicationDateTime value={row.original.updatedAt} />,
       },
       {
         id: "actions",
