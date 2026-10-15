@@ -132,7 +132,7 @@ function toBotField(question: ScreeningQuestionDef, source: BotFormField["source
     label: question.label,
     description,
     type: fieldType,
-    required: question.required || source === "profile",
+    required: question.required,
     source,
     options: question.options.length > 0 ? question.options : undefined,
   };
@@ -200,6 +200,8 @@ export function extractQuestions(options: {
     if (onlyInvalid) {
       if (source === "profile") {
         if (profileScreeningQuestionMatches(question)) continue;
+        // Optional diversity selects are not blocking once any choice is selected.
+        if (!question.required && questionHasValue(question)) continue;
       } else {
         const field = toBotField(question, source);
         const stored = findAnswerForField(field, answers);

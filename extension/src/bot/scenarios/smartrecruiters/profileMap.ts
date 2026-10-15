@@ -324,6 +324,19 @@ export function profileEeoRaceValue(): string {
   return buildQuestionValuesByLabel().Ethnicity ?? "White";
 }
 
+/**
+ * Yes/No choices are often bilingual ("Non/No", "Oui/Yes"). A part is "no"
+ * when it is exactly No or the French Non, not a longer word like "Not".
+ */
+function optionMeansNo(label: string): boolean {
+  const parts = label
+    .split(/[/|]/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const candidates = parts.length > 0 ? parts : [label.trim()];
+  return candidates.some((part) => /^(?:no|non)\b/i.test(part));
+}
+
 /** True when a selected option label matches the profile default for that field kind. */
 export function profileOptionLabelMatchesKind(
   label: string,
@@ -338,14 +351,14 @@ export function profileOptionLabelMatchesKind(
     case "race":
       return /\bwhite\b/i.test(text);
     case "hispanic":
-      return /^no\b/i.test(text);
+      return optionMeansNo(text);
     case "veteran":
       return (
         /not a (?:protected )?veteran/i.test(text) ||
         /i am not|i'?m not a|choose not to self|do not wish|decline|prefer not/i.test(text) ||
-        /^no\b/i.test(text)
+        optionMeansNo(text)
       );
     case "disability":
-      return /don'?t have|do not have/i.test(text) || /^no\b/i.test(text);
+      return /don'?t have|do not have/i.test(text) || optionMeansNo(text);
   }
 }

@@ -567,12 +567,12 @@ function singleSelectSelectedLabel(container: Element): string {
   const inputValue = (input?.value ?? "").trim();
   if (inputValue) return inputValue;
 
-  const splInputValue = host.querySelector("spl-input")?.getAttribute("value")?.trim();
+  const splInputValue = deepQuerySelector(host, "spl-input")?.getAttribute("value")?.trim();
   if (splInputValue) return splInputValue;
 
-  for (const option of host.querySelectorAll("spl-select-option")) {
+  for (const option of deepQuerySelectorAll(host, "spl-select-option")) {
     const selected =
-      option.querySelector('spl-dropdown-item[selected], [aria-selected="true"]') != null;
+      deepQuerySelector(option, "spl-dropdown-item[selected], [aria-selected='true']") != null;
     if (selected) {
       const label = selectOptionLabel(option);
       if (label) return label;
@@ -581,7 +581,10 @@ function singleSelectSelectedLabel(container: Element): string {
 
   const selectedValue = host.getAttribute("value")?.trim();
   if (selectedValue) {
-    const opt = host.querySelector(`spl-select-option[value="${CSS.escape(selectedValue)}"]`);
+    const opt = deepQuerySelector(
+      host,
+      `spl-select-option[value="${CSS.escape(selectedValue)}"]`
+    );
     if (opt) {
       const label = selectOptionLabel(opt);
       if (label) return label;
@@ -636,14 +639,17 @@ function profileAutocompleteHostMatches(
 
   const valueAttr = host.getAttribute("value")?.trim();
   if (valueAttr) {
-    const opt = host.querySelector(`spl-select-option[value="${CSS.escape(valueAttr)}"]`);
+    const opt = deepQuerySelector(
+      host,
+      `spl-select-option[value="${CSS.escape(valueAttr)}"]`
+    );
     if (opt) {
       const optLabel = selectOptionLabel(opt);
       if (optLabel && profileOptionLabelMatchesKind(optLabel, kind)) return true;
     }
   }
 
-  const optionLabels = Array.from(host.querySelectorAll("spl-select-option")).map((opt) =>
+  const optionLabels = deepQuerySelectorAll(host, "spl-select-option").map((opt) =>
     selectOptionLabel(opt)
   );
   const targetLabel = pickProfileOptionLabel(optionLabels, kind);
@@ -2225,7 +2231,7 @@ export function parseScreeningDefinition(): ScreeningQuestionDef[] {
           id: q.id,
           type: q.type || field?.type || "text",
           label: q.label,
-          required: true,
+          required: q.required === true || fields.some((f) => f.required === true),
           options: isCompound ? [] : options,
           element: findQuestionContainer(q.id, q.label),
           ...(isCompound ? { subFields } : {}),
