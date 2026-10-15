@@ -38,7 +38,7 @@ import {
   type BotProfileDetailResult,
   type ExtensionProfile,
 } from "../graphql";
-import { parseBatchAnswers, fileFieldIdsFromQuestionsPayload } from "../bot/answers";
+import { parseBatchAnswers, fileFieldsFromQuestionsPayload } from "../bot/answers";
 import { resolveBotJobOpenUrl } from "../bot/jobOpenUrl";
 import { isBamboohrCareersListUrl } from "../bot/scenarios/bamboohr/bamboohrUrls";
 import { isLeverExternalSuccessUrl } from "../bot/scenarios/lever/leverUrls";
@@ -106,17 +106,19 @@ function buildCoverLetterBlobsFromAnswers(
   questions: string,
   answers: Record<string, string | string[]>
 ): Record<string, BotResumeBlob> | undefined {
-  const fileIds = fileFieldIdsFromQuestionsPayload(questions);
-  if (fileIds.length === 0) return undefined;
+  const fileFields = fileFieldsFromQuestionsPayload(questions);
+  if (fileFields.length === 0) return undefined;
 
   const blobs: Record<string, BotResumeBlob> = {};
-  for (const id of fileIds) {
+  for (const { id, label } of fileFields) {
     const raw = answers[id];
     const text = Array.isArray(raw) ? raw.join("\n") : raw;
     if (typeof text !== "string" || !text.trim()) continue;
 
     const filename =
-      id === "cover_letter" || /cover[_.\s-]*letter/i.test(id)
+      id === "cover_letter" ||
+      /cover[_.\s-]*letter/i.test(id) ||
+      /cover\s*letter/i.test(label)
         ? "cover letter.pdf"
         : "document.pdf";
     blobs[id] = coverLetterTextToBlob(text.trim(), filename);

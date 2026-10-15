@@ -488,7 +488,14 @@ export function fillTextInputByName(name: string, value: string): boolean {
   return nativeInputHasValue(name);
 }
 
-export type CustomQuestionControl = "radio" | "checkbox" | "select" | "textarea" | "text" | "date";
+export type CustomQuestionControl =
+  | "radio"
+  | "checkbox"
+  | "select"
+  | "textarea"
+  | "text"
+  | "date"
+  | "file";
 
 export interface CustomQuestion {
   id: string;
@@ -712,10 +719,75 @@ function detectControl(container: Element): CustomQuestionControl | null {
   if (container.querySelector('input[type="checkbox"]')) return "checkbox";
   if (container.querySelector("select")) return "select";
   if (container.querySelector("textarea")) return "textarea";
+  if (questionFileInput(container)) return "file";
   if (container.querySelector(TEXT_INPUT_SELECTOR)) {
     return "text";
   }
   return null;
+}
+
+/** Custom-question file input (cover letter and other uploads — not resume/avatar). */
+function questionFileInput(container: Element): HTMLInputElement | null {
+  return container.querySelector<HTMLInputElement>(
+    'input[type="file"]:not([data-ui="resume"]):not([data-ui="avatar"])'
+  );
+}
+
+function questionFileDropzone(container: Element): Element {
+  return questionFileInput(container)?.closest('[data-role="dropzone"]') ?? container;
+}
+
+function dropzoneFilename(dropzone: Element): string {
+  const filename = dropzone.querySelector('[data-id="filename"]');
+  return (filename?.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
+/** File uploaded — filename shown with view action, no progress bar. */
+export function questionFileUploadComplete(container: Element): boolean {
+  const dropzone = questionFileDropzone(container);
+  if (dropzone.querySelector('[role="progressbar"]')) return false;
+
+  const name = dropzoneFilename(dropzone);
+  if (!name || /^choose file$/i.test(name)) return false;
+  return dropzone.querySelector('[data-action="view"]') != null;
+}
+
+/** File selected but still uploading to Workable. */
+export function questionFileUploadPending(container: Element): boolean {
+  if (!questionFileInput(container) || questionFileUploadComplete(container)) return false;
+
+  const dropzone = questionFileDropzone(container);
+  if (dropzone.querySelector('[role="progressbar"]')) return true;
+
+  const name = dropzoneFilename(dropzone);
+  if (name && !/^choose file$/i.test(name)) return true;
+
+  return (questionFileInput(container)?.files?.length ?? 0) > 0;
+}
+
+/** Attach a PDF to a custom question dropzone (cover letter, etc.). */
+export function attachFileToQuestion(
+  container: Element,
+  dataBase64: string,
+  filename: string
+): boolean {
+  if (questionFileUploadComplete(container) || questionFileUploadPending(container)) return true;
+
+  const input = questionFileInput(container);
+  if (!(input instanceof HTMLInputElement)) return false;
+
+  try {
+    const bytes = Uint8Array.from(atob(dataBase64), (c) => c.charCodeAt(0));
+    const file = new File([bytes], filename || "document.pdf", { type: "application/pdf" });
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    input.files = dt.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function textInputInContainer(container: Element): HTMLInputElement | null {
@@ -1130,6 +1202,8 @@ export function customQuestionHasValue(question: CustomQuestion): boolean {
       return textareaHasValue(question.element);
     case "date":
       return dateInputHasValue(question.element);
+    case "file":
+      return questionFileUploadComplete(question.element);
     default:
       return textInputHasValue(question.element);
   }
@@ -1152,6 +1226,8 @@ export function customQuestionMatchesAnswer(
         );
       }
       return customQuestionHasValue(question);
+    case "file":
+      return questionFileUploadComplete(question.element);
     default:
       return customQuestionHasValue(question);
   }
@@ -1165,6 +1241,7 @@ export function customQuestionNeedsFill(
   // Prefer DOM validity. Re-opening a filled Workable combobox to "correct" a
   // mismatched stored answer (e.g. DOM N/A vs answer "No") often leaves the
   // field in an error state and keeps Submit disabled.
+  if (question.control === "file" && questionFileUploadPending(question.element)) return false;
   if (customQuestionHasValue(question)) return false;
 
   const storedAnswer = answers[question.id] ?? answers[question.label];

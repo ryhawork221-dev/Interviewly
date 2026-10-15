@@ -98,19 +98,33 @@ export function normalizeAnswersByFields(
   return normalized;
 }
 
-/** Field ids with `type: "file"` from a questions JSON payload. */
-export function fileFieldIdsFromQuestionsPayload(questions: string): string[] {
+/** File questions from a questions JSON payload (`type: "file"`). */
+export function fileFieldsFromQuestionsPayload(
+  questions: string
+): { id: string; label: string }[] {
   const idx = questions.indexOf("[");
   if (idx < 0) return [];
   try {
-    const parsed = JSON.parse(questions.slice(idx)) as { id?: string; type?: string }[];
+    const parsed = JSON.parse(questions.slice(idx)) as {
+      id?: string;
+      type?: string;
+      label?: string;
+    }[];
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter((q) => q.type === "file" && typeof q.id === "string" && q.id.length > 0)
-      .map((q) => q.id as string);
+      .map((q) => ({
+        id: q.id as string,
+        label: typeof q.label === "string" ? q.label : "",
+      }));
   } catch {
     return [];
   }
+}
+
+/** Field ids with `type: "file"` from a questions JSON payload. */
+export function fileFieldIdsFromQuestionsPayload(questions: string): string[] {
+  return fileFieldsFromQuestionsPayload(questions).map((field) => field.id);
 }
 
 function inputFormatHint(type: BotFormField["type"]): string | undefined {

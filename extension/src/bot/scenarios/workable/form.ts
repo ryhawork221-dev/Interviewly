@@ -4,10 +4,11 @@ import {
   type BotFormField,
   type BotProfileDetail,
 } from "../../types";
-import { loadPageResume } from "../../pageSession";
+import { loadPageCoverLetter, loadPageResume } from "../../pageSession";
 import {
   type CustomQuestion,
   acceptGdpr,
+  attachFileToQuestion,
   attachResumeFile,
   customQuestionHasValue,
   customQuestionMatchesAnswer,
@@ -32,6 +33,8 @@ import {
   isNumericQuestion,
   maxLengthForContainer,
   maxLengthForInputByName,
+  questionFileUploadComplete,
+  questionFileUploadPending,
   requiredProfileFieldNames,
   resumeUploadComplete,
 } from "./dom";
@@ -56,9 +59,20 @@ function customQuestionFieldType(question: CustomQuestion): BotFormField["type"]
       return "textarea";
     case "date":
       return "date";
+    case "file":
+      return "file";
     default:
       return isNumericQuestion(question.element, question.label) ? "number" : "text";
   }
+}
+
+const COVER_LETTER_FILE_DESCRIPTION =
+  "Provide the full cover letter body as plain text (paragraphs separated by blank lines). It will be converted to PDF and uploaded.";
+const DOCUMENT_FILE_DESCRIPTION =
+  "Provide the full document body as plain text (paragraphs separated by blank lines). It will be converted to PDF and uploaded.";
+
+function fileQuestionDescription(label: string): string {
+  return /cover\s*letter/i.test(label) ? COVER_LETTER_FILE_DESCRIPTION : DOCUMENT_FILE_DESCRIPTION;
 }
 
 function dateFormatDescription(placeholder: string): string {
@@ -160,11 +174,13 @@ export async function extractForm(options: {
       source: "question",
       options: fieldOptions?.length ? fieldOptions : undefined,
       description: joinDescription(
-        question.control === "date"
-          ? dateFormatDescription(datePlaceholderForContainer(question.element))
-          : type === "number"
-            ? numberFormatDescription(question.label)
-            : undefined,
+        question.control === "file"
+          ? fileQuestionDescription(question.label)
+          : question.control === "date"
+            ? dateFormatDescription(datePlaceholderForContainer(question.element))
+            : type === "number"
+              ? numberFormatDescription(question.label)
+              : undefined,
         maxLengthDescription(maxLength)
       ),
     });
@@ -262,6 +278,24 @@ export async function fillForm(
           break;
         case "date":
           ok = Boolean(value) && (await fillDateInput(question.element, String(value)));
+          break;
+        case "file":
+          if (
+            questionFileUploadComplete(question.element) ||
+            questionFileUploadPending(question.element)
+          ) {
+            ok = true;
+          } else {
+            const blob = loadPageCoverLetter(field.id);
+            const coverLetterLike = /cover\s*letter/i.test(field.label);
+            if (blob?.dataBase64) {
+              ok = attachFileToQuestion(
+                question.element,
+                blob.dataBase64,
+                coverLetterLike ? "cover letter.pdf" : blob.filename ?? "document.pdf"
+              );
+            }
+          }
           break;
         default:
           if (field.type === "number") {
