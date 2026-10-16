@@ -65,7 +65,6 @@ import {
 import { createInterview, deleteInterview, updateInterview } from "@/lib/graphql/api";
 import { toastPromise } from "@/lib/toast";
 import { InterviewCalendarSlotHoverCard } from "@/components/InterviewCalendarSlotHoverCard";
-import { InterviewDescriptionSheet } from "@/components/InterviewDescriptionSheet";
 import type { ApplicationInterviewListRow } from "@/components/applicationDetailTypes";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -366,16 +365,13 @@ function InterviewTimelineSlot({
   selected,
   profileColor,
   profileMap,
-  profileDetailLinks,
-  profileColors,
   whoLabel,
   avatarUrl,
   history,
   intervieweeOptions,
   onOpenInterview,
-  onDescriptionSaved,
   onOpenRecording,
-  onBeforeOpen,
+  onOpenDescription,
   onStatusChanged,
   onInterviewDetailsChanged,
   onDeleted,
@@ -401,16 +397,13 @@ function InterviewTimelineSlot({
   selected?: boolean;
   profileColor: string;
   profileMap: Record<string, string>;
-  profileDetailLinks?: Record<string, string>;
-  profileColors?: Record<string, string>;
   whoLabel: (iv: InterviewDetails | null | undefined) => string;
   avatarUrl: string;
   history?: ApplicationInterviewListRow[];
   intervieweeOptions: { id: string; name: string; avatar?: string | null }[];
   onOpenInterview: (row: TimelineInterviewRow) => void;
-  onDescriptionSaved: (interviewId: string, description: string) => void;
   onOpenRecording: (interviewId: string) => void;
-  onBeforeOpen?: (row: TimelineInterviewRow, open: () => void) => boolean;
+  onOpenDescription: (interviewId: string) => void;
   onStatusChanged: (interviewId: string, status: InterviewWorkflowStatus) => void;
   onInterviewDetailsChanged: (
     interviewId: string,
@@ -912,17 +905,6 @@ function InterviewTimelineSlot({
               </span>
             </button>
           ) : (
-          <InterviewDescriptionSheet
-            row={row}
-            profileMap={profileMap}
-            profileDetailLinks={profileDetailLinks}
-            profileColors={profileColors}
-            onOpenInterview={() => onOpenInterview(row)}
-            onSaved={(description) => onDescriptionSaved(row._id, description)}
-            onBeforeOpen={
-              onBeforeOpen ? (open) => onBeforeOpen(row, open) : undefined
-            }
-          >
             <button
               type="button"
               aria-haspopup="dialog"
@@ -930,6 +912,7 @@ function InterviewTimelineSlot({
               title={title}
               className={slotClass}
               style={colorStyle}
+              onClick={() => onOpenDescription(row._id)}
             >
               <span className="flex h-full w-full min-h-0 items-start gap-1 overflow-hidden">
                 <Avatar
@@ -956,7 +939,6 @@ function InterviewTimelineSlot({
                 </span>
               </span>
             </button>
-          </InterviewDescriptionSheet>
           )}
           {showRecordingBubble || (showStatusBubble && st) ? (
             <div className="pointer-events-none absolute right-2.5 bottom-0 z-10 flex translate-y-1/2 items-center gap-1.5">
@@ -1140,15 +1122,13 @@ export function InterviewCalendarTimeline({
   interviews,
   historyByApplication,
   profileMap,
-  profileDetailLinks,
   profileColors,
   whoLabel,
   avatarMap,
   intervieweeOptions = [],
   onOpenInterview,
-  onDescriptionSaved,
   onOpenRecording,
-  onBeforeOpenSheet,
+  onOpenDescription,
   onStatusChanged,
   onInterviewDetailsChanged,
   onDeleted,
@@ -1178,17 +1158,14 @@ export function InterviewCalendarTimeline({
   interviews: TimelineInterviewRow[];
   historyByApplication?: Record<string, ApplicationInterviewListRow[]>;
   profileMap: Record<string, string>;
-  profileDetailLinks?: Record<string, string>;
   profileColors?: Record<string, string>;
   whoLabel: (iv: InterviewDetails | null | undefined) => string;
   /** intervieweeId → avatar path (null/missing uses default). */
   avatarMap?: Record<string, string | null | undefined>;
   intervieweeOptions?: { id: string; name: string; avatar?: string | null }[];
   onOpenInterview: (row: TimelineInterviewRow) => void;
-  onDescriptionSaved: (interviewId: string, description: string) => void;
   onOpenRecording: (interviewId: string) => void;
-  /** Return false to defer sheet open (call `open` later, e.g. after a gate dialog). */
-  onBeforeOpenSheet?: (row: TimelineInterviewRow, open: () => void) => boolean;
+  onOpenDescription: (interviewId: string) => void;
   onStatusChanged: (interviewId: string, status: InterviewWorkflowStatus) => void;
   onInterviewDetailsChanged: (
     interviewId: string,
@@ -1621,16 +1598,13 @@ export function InterviewCalendarTimeline({
                               profileColors?.[ev.row.associatedProfile],
                             )}
                             profileMap={profileMap}
-                            profileDetailLinks={profileDetailLinks}
-                            profileColors={profileColors}
                             whoLabel={whoLabel}
                             avatarUrl={avatarUrl}
                             history={historyByApplication?.[ev.row.associatedApplication]}
                             intervieweeOptions={intervieweeOptions}
                             onOpenInterview={onOpenInterview}
-                            onDescriptionSaved={onDescriptionSaved}
                             onOpenRecording={onOpenRecording}
-                            onBeforeOpen={onBeforeOpenSheet}
+                            onOpenDescription={onOpenDescription}
                             onStatusChanged={onStatusChanged}
                             onInterviewDetailsChanged={onInterviewDetailsChanged}
                             onDeleted={onDeleted}

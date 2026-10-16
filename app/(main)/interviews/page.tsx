@@ -30,9 +30,9 @@ import {
 } from "@/components/InterviewSchedulePanel";
 import { InterviewCalendarSettingsDialog } from "@/components/InterviewCalendarSettingsDialog";
 import { InterviewMonthGrid, monthGridDateRange } from "@/components/InterviewMonthGrid";
+import { InterviewDescriptionSheet } from "@/components/InterviewDescriptionSheet";
 import { InterviewRecordingsDialog } from "@/components/InterviewRecordingsDialog";
 import type { ApplicationInterviewListRow } from "@/components/applicationDetailTypes";
-import { VideoInterviewRecordingReminderDialog } from "@/components/VideoInterviewRecordingReminderDialog";
 import { BubbleReactions } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import { Calendar, CalendarDayButton } from "@/components/ui/calendar";
@@ -90,7 +90,6 @@ import {
   isScheduleDragData,
   parseCalendarDayDropId,
 } from "@/lib/scheduleDrag";
-import { isVideoInterviewPlatform } from "@/lib/videoInterviewRecordingReminder";
 import { toastPromise } from "@/lib/toast";
 import {
   deleteInterview as deleteInterviewApi,
@@ -427,15 +426,21 @@ function InterviewsPageContent() {
   );
   /** After history → calendar jump, focus this slot button once load finishes. */
   const pendingFocusSlotIdRef = useRef<string | null>(null);
-  // Click opens the dialog immediately. `undefined` means follow the URL;
-  // a string or null is the value still waiting to be written to ?recording=.
+  // Click opens the overlay immediately. `undefined` means follow the URL;
+  // a string or null is the value still waiting to be written to the query.
   const recordingIntentRef = useRef<string | null | undefined>(undefined);
-  const recordingUrlRef = useRef<string | null>(null);
+  const descriptionIntentRef = useRef<string | null | undefined>(undefined);
+  const overlayUrlRef = useRef<string | null>(null);
   const [recordingOpenId, setRecordingOpenId] = useState<string | null>(() =>
     searchParams.get("recording")
   );
   const recordingOpenIdRef = useRef(recordingOpenId);
   recordingOpenIdRef.current = recordingOpenId;
+  const [descriptionOpenId, setDescriptionOpenId] = useState<string | null>(() =>
+    searchParams.get("description")
+  );
+  const descriptionOpenIdRef = useRef(descriptionOpenId);
+  descriptionOpenIdRef.current = descriptionOpenId;
   const availabilityOpen = sidePanel === "availability";
   const scheduleOpen = sidePanel === "schedule";
   const sidePanelOpen = sidePanel != null;
@@ -451,6 +456,7 @@ function InterviewsPageContent() {
       to: string;
       schedule?: boolean;
       recording?: string | null;
+      description?: string | null;
     }) => {
       const next = new URLSearchParams();
       next.set("viewport", opts.viewport);
@@ -465,6 +471,14 @@ function InterviewsPageContent() {
             ? pendingRecording
             : recordingOpenIdRef.current ?? searchParams.get("recording");
       if (isInterviewId(recording)) next.set("recording", recording);
+      const pendingDescription = descriptionIntentRef.current;
+      const description =
+        opts.description !== undefined
+          ? opts.description
+          : pendingDescription !== undefined
+            ? pendingDescription
+            : descriptionOpenIdRef.current ?? searchParams.get("description");
+      if (isInterviewId(description)) next.set("description", description);
       return next;
     },
     [searchParams]
@@ -511,28 +525,61 @@ function InterviewsPageContent() {
     () => interviews.find((row) => row._id === recordingOpenId) ?? null,
     [interviews, recordingOpenId]
   );
+  const descriptionRow = useMemo(
+    () => interviews.find((row) => row._id === descriptionOpenId) ?? null,
+    [interviews, descriptionOpenId]
+  );
 
   const setRecordingParam = useCallback((id: string | null) => {
     recordingIntentRef.current = id;
     recordingOpenIdRef.current = id;
     setRecordingOpenId(id);
+    if (id) {
+      descriptionIntentRef.current = null;
+      descriptionOpenIdRef.current = null;
+      setDescriptionOpenId(null);
+    }
   }, []);
 
-  // Write ?recording= after the dialog is already open. router.replace waits
-  // on a server round trip, so the dialog must not wait for search params.
+  const setDescriptionParam = useCallback((id: string | null) => {
+    descriptionIntentRef.current = id;
+    descriptionOpenIdRef.current = id;
+    setDescriptionOpenId(id);
+    if (id) {
+      recordingIntentRef.current = null;
+      recordingOpenIdRef.current = null;
+      setRecordingOpenId(null);
+    }
+  }, []);
+
+  // Write ?recording= / ?description= after the overlay is already open.
+  // router.replace waits on a server round trip, so the overlay must not wait
+  // for search params.
   useEffect(() => {
     if (!urlReady) return;
-    const intent = recordingIntentRef.current;
-    const urlId = searchParams.get("recording") ?? null;
+    const recordingIntent = recordingIntentRef.current;
+    const descriptionIntent = descriptionIntentRef.current;
+    const urlRecording = searchParams.get("recording") ?? null;
+    const urlDescription = searchParams.get("description") ?? null;
     const currentQs = searchParams.toString();
-    if (intent === undefined) {
-      if (recordingUrlRef.current != null && currentQs !== recordingUrlRef.current) return;
-      if (urlId !== recordingOpenIdRef.current) setRecordingOpenId(urlId);
+    if (recordingIntent === undefined && descriptionIntent === undefined) {
+      if (overlayUrlRef.current != null && currentQs !== overlayUrlRef.current) return;
+      if (urlRecording !== recordingOpenIdRef.current) setRecordingOpenId(urlRecording);
+      if (urlDescription !== descriptionOpenIdRef.current) setDescriptionOpenId(urlDescription);
       return;
     }
-    if (urlId === intent) {
+    const recording =
+      recordingIntent !== undefined
+        ? recordingIntent
+        : recordingOpenIdRef.current ?? urlRecording;
+    const description =
+      descriptionIntent !== undefined
+        ? descriptionIntent
+        : descriptionOpenIdRef.current ?? urlDescription;
+    if (urlRecording === recording && urlDescription === description) {
       recordingIntentRef.current = undefined;
-      recordingUrlRef.current = currentQs;
+      descriptionIntentRef.current = undefined;
+      overlayUrlRef.current = currentQs;
       return;
     }
     const next = buildCalendarParams({
@@ -540,20 +587,23 @@ function InterviewsPageContent() {
       from: fetchRange.dateFrom,
       to: fetchRange.dateTo,
       schedule: scheduleOpen,
-      recording: intent,
+      recording,
+      description,
     });
     const qs = next.toString();
     if (qs === currentQs) {
       recordingIntentRef.current = undefined;
-      recordingUrlRef.current = qs;
+      descriptionIntentRef.current = undefined;
+      overlayUrlRef.current = qs;
       return;
     }
-    recordingUrlRef.current = qs;
+    overlayUrlRef.current = qs;
     router.replace(`/interviews?${qs}`, { scroll: false });
   }, [
     urlReady,
     searchParams,
     recordingOpenId,
+    descriptionOpenId,
     buildCalendarParams,
     calendarView,
     fetchRange.dateFrom,
@@ -569,11 +619,6 @@ function InterviewsPageContent() {
       setAvailabilityDays([]);
     }
   }, [searchParams]);
-
-  const [videoReminder, setVideoReminder] = useState<{
-    row: TimelineInterviewRow;
-    proceed: () => void;
-  } | null>(null);
 
   // Fill missing/invalid URL params once (default period from saved settings).
   useEffect(() => {
@@ -677,6 +722,71 @@ function InterviewsPageContent() {
     fetchRange.dateTo,
     navigateCalendar,
     setRecordingParam,
+  ]);
+
+  const descriptionLocatedRef = useRef<string | null>(null);
+  const descriptionLookupRef = useRef<string | null>(null);
+
+  // Open an upcoming interview from ?description=, including links outside the current range.
+  useEffect(() => {
+    if (!urlReady || slotsLoading) return;
+    const id = searchParams.get("description");
+    if (!id) {
+      descriptionLocatedRef.current = null;
+      descriptionLookupRef.current = null;
+      return;
+    }
+    if (!isInterviewId(id)) {
+      setDescriptionParam(null);
+      return;
+    }
+    const row = interviews.find((item) => item._id === id);
+    if (row) {
+      descriptionLocatedRef.current = id;
+      if (isInterviewPast(row.interview)) setDescriptionParam(null);
+      return;
+    }
+    if (descriptionLocatedRef.current === id) {
+      setDescriptionParam(null);
+      return;
+    }
+    if (descriptionLookupRef.current === id) return;
+    descriptionLookupRef.current = id;
+    let cancelled = false;
+    void loadInterviewsApi({ interviewsTab: true, page: 1, pageSize: 1, id })
+      .then((data) => {
+        if (cancelled) return;
+        const found = (data.interviews?.[0] ?? null) as unknown as InterviewRow | null;
+        const day = interviewDayKey(found?.interview?.date);
+        if (!found || !day || isInterviewPast(found.interview)) {
+          setDescriptionParam(null);
+          return;
+        }
+        const target = dayKeyToReferenceDate(day);
+        const range = rangeForViewportAndDay(calendarView, target);
+        if (range.from === fetchRange.dateFrom && range.to === fetchRange.dateTo) {
+          setDescriptionParam(null);
+          return;
+        }
+        navigateCalendar(calendarView, target);
+      })
+      .catch(() => {
+        if (!cancelled) setDescriptionParam(null);
+      });
+    return () => {
+      cancelled = true;
+      if (descriptionLookupRef.current === id) descriptionLookupRef.current = null;
+    };
+  }, [
+    urlReady,
+    slotsLoading,
+    searchParams,
+    interviews,
+    calendarView,
+    fetchRange.dateFrom,
+    fetchRange.dateTo,
+    navigateCalendar,
+    setDescriptionParam,
   ]);
 
   // Back/forward / URL range change: keep selectedDay inside the visible range.
@@ -986,7 +1096,7 @@ function InterviewsPageContent() {
       const minutes = defaultInterviewDurationMinutes(row.interview?.durationMinutes);
       totalCount += 1;
       totalMinutes += minutes;
-      if (isVideoInterviewPlatform(row.interview?.platform)) {
+      if (row.interview?.platform === "video") {
         videoCount += 1;
         videoMinutes += minutes;
       } else if (row.interview?.platform === "phone") {
@@ -1136,31 +1246,6 @@ function InterviewsPageContent() {
   const toggleSchedule = useCallback(() => {
     setSidePanel(sidePanel === "schedule" ? null : "schedule");
   }, [sidePanel, setSidePanel]);
-
-  const handleBeforeOpenSheet = useCallback(
-    (row: TimelineInterviewRow, open: () => void) => {
-      if (
-        isVideoInterviewPlatform(row.interview?.platform) &&
-        !isInterviewPast(row.interview)
-      ) {
-        setVideoReminder({ row, proceed: open });
-        return false;
-      }
-      return true;
-    },
-    [],
-  );
-
-  const closeVideoReminder = useCallback(() => {
-    setVideoReminder(null);
-  }, []);
-
-  const continueFromVideoReminder = useCallback(() => {
-    if (!videoReminder) return;
-    const { proceed } = videoReminder;
-    setVideoReminder(null);
-    proceed();
-  }, [videoReminder]);
 
   const handleDescriptionSaved = useCallback((interviewId: string, description: string) => {
     setInterviews((prev) =>
@@ -1812,14 +1897,9 @@ function InterviewsPageContent() {
                   selectedDay={selectedDay}
                   onSelectDay={onSelectDay}
                   interviews={listFilteredInterviews}
-                  profileMap={profileMap}
-                  profileDetailLinks={profileDetailLinks}
                   profileColors={profileColors}
-                  onOpenInterview={openInterviewFromTimeline}
-                  onDescriptionSaved={handleDescriptionSaved}
                   onOpenRecording={setRecordingParam}
-                  onBeforeOpenSheet={handleBeforeOpenSheet}
-                  selectedSlotId={videoReminder?.row._id ?? null}
+                  onOpenDescription={setDescriptionParam}
                 />
               ) : null}
               {calendarView === "week" ? (
@@ -1833,20 +1913,18 @@ function InterviewsPageContent() {
                   interviews={listFilteredInterviews}
                   historyByApplication={historyByApplication}
                   profileMap={profileMap}
-                  profileDetailLinks={profileDetailLinks}
                   profileColors={profileColors}
                   whoLabel={whoLabel}
                   avatarMap={avatarMap}
                   intervieweeOptions={intervieweeOptions}
                   onOpenInterview={openInterviewFromTimeline}
-                  onDescriptionSaved={handleDescriptionSaved}
                   onOpenRecording={setRecordingParam}
-                  onBeforeOpenSheet={handleBeforeOpenSheet}
+                  onOpenDescription={setDescriptionParam}
                   onStatusChanged={handleStatusChanged}
                   onInterviewDetailsChanged={handleInterviewDetailsChanged}
                   onDeleted={handleInterviewDeleted}
                   availabilityDays={availabilityOpen ? availabilityDays : []}
-                  selectedSlotId={videoReminder?.row._id ?? placementHoverId}
+                  selectedSlotId={placementHoverId}
                   hideHeader
                   fillHeight
                   {...timelinePlacementProps}
@@ -1865,20 +1943,18 @@ function InterviewsPageContent() {
                   interviews={listFilteredInterviews}
                   historyByApplication={historyByApplication}
                   profileMap={profileMap}
-                  profileDetailLinks={profileDetailLinks}
                   profileColors={profileColors}
                   whoLabel={whoLabel}
                   avatarMap={avatarMap}
                   intervieweeOptions={intervieweeOptions}
                   onOpenInterview={openInterviewFromTimeline}
-                  onDescriptionSaved={handleDescriptionSaved}
                   onOpenRecording={setRecordingParam}
-                  onBeforeOpenSheet={handleBeforeOpenSheet}
+                  onOpenDescription={setDescriptionParam}
                   onStatusChanged={handleStatusChanged}
                   onInterviewDetailsChanged={handleInterviewDetailsChanged}
                   onDeleted={handleInterviewDeleted}
                   availabilityDays={availabilityOpen ? availabilityDays : []}
-                  selectedSlotId={videoReminder?.row._id ?? placementHoverId}
+                  selectedSlotId={placementHoverId}
                   hideHeader
                   fillHeight
                   {...timelinePlacementProps}
@@ -1973,11 +2049,27 @@ function InterviewsPageContent() {
           }
         />
       ) : null}
-      <VideoInterviewRecordingReminderDialog
-        open={videoReminder != null}
-        onContinue={continueFromVideoReminder}
-        onClose={closeVideoReminder}
-      />
+      {descriptionRow && !isInterviewPast(descriptionRow.interview) ? (
+        <InterviewDescriptionSheet
+          key={descriptionRow._id}
+          open
+          onOpenChange={(next) => {
+            if (!next) setDescriptionParam(null);
+          }}
+          row={descriptionRow}
+          profileMap={profileMap}
+          profileDetailLinks={profileDetailLinks}
+          profileColors={profileColors}
+          intervieweeName={whoLabel(descriptionRow.interview)}
+          avatarUrl={resolveAvatarUrl(
+            descriptionRow.interview?.intervieweeId
+              ? avatarMap[descriptionRow.interview.intervieweeId]
+              : null
+          )}
+          onOpenInterview={() => openInterviewFromTimeline(descriptionRow)}
+          onSaved={(description) => handleDescriptionSaved(descriptionRow._id, description)}
+        />
+      ) : null}
       <InterviewCalendarSettingsDialog
         open={settingsOpen}
         onOpenChange={setSettingsOpen}

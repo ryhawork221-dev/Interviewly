@@ -16,7 +16,6 @@ import { endOfMonth } from "date-fns";
 import { parseInterviewClock } from "@/lib/interviewTimeline";
 import { isInterviewPast } from "@/lib/interviewScheduledAt";
 import { profileDotStyle, profileOutlineBorderStyle, resolveProfileColor } from "@/lib/profileTimelineColor";
-import { InterviewDescriptionSheet } from "@/components/InterviewDescriptionSheet";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -76,26 +75,16 @@ export function InterviewMonthGrid({
   selectedDay,
   onSelectDay,
   interviews,
-  profileMap,
-  profileDetailLinks,
   profileColors,
-  onOpenInterview,
-  onDescriptionSaved,
   onOpenRecording,
-  onBeforeOpenSheet,
-  selectedSlotId = null,
+  onOpenDescription,
 }: {
   selectedDay: Date;
   onSelectDay: (day: Date) => void;
   interviews: MonthGridInterviewRow[];
-  profileMap: Record<string, string>;
-  profileDetailLinks?: Record<string, string>;
   profileColors?: Record<string, string>;
-  onOpenInterview: (row: MonthGridInterviewRow) => void;
-  onDescriptionSaved: (interviewId: string, description: string) => void;
   onOpenRecording: (interviewId: string) => void;
-  onBeforeOpenSheet?: (row: MonthGridInterviewRow, open: () => void) => boolean;
-  selectedSlotId?: string | null;
+  onOpenDescription: (interviewId: string) => void;
 }) {
   const monthStart = monthStartDayKey(toDayKey(selectedDay));
   const monthPrefix = monthStart.slice(0, 7);
@@ -222,7 +211,6 @@ export function InterviewMonthGrid({
                         (row.status === "waiting_feedback" ||
                           row.status === "failed" ||
                           row.status === "pass");
-                      const selected = selectedSlotId === row._id;
                       const color = resolveProfileColor(
                         row.associatedProfile,
                         profileColors?.[row.associatedProfile],
@@ -253,8 +241,6 @@ export function InterviewMonthGrid({
                                 eventRowClassName(inMonth, canceled, past && !statusBubble),
                                 outlineStatus && "border-2 bg-transparent hover:bg-muted/40",
                                 statusBubble && past && "opacity-100",
-                                selected &&
-                                  "ring-2 ring-blue-500 ring-offset-1 dark:ring-blue-400",
                               )}
                             >
                               <span
@@ -298,21 +284,6 @@ export function InterviewMonthGrid({
                               ) : null}
                             </Button>
                           ) : (
-                          <InterviewDescriptionSheet
-                            row={row}
-                            profileMap={profileMap}
-                            profileDetailLinks={profileDetailLinks}
-                            profileColors={profileColors}
-                            onOpenInterview={() => onOpenInterview(row)}
-                            onSaved={(description) =>
-                              onDescriptionSaved(row._id, description)
-                            }
-                            onBeforeOpen={
-                              onBeforeOpenSheet
-                                ? (open) => onBeforeOpenSheet(row, open)
-                                : undefined
-                            }
-                          >
                             <Button
                               type="button"
                               variant="ghost"
@@ -327,14 +298,15 @@ export function InterviewMonthGrid({
                                     }`
                                   : ""
                               }`}
-                              onClick={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenDescription(row._id);
+                              }}
                               style={outlineStatus ? profileOutlineBorderStyle(color) : undefined}
                               className={cn(
                                 eventRowClassName(inMonth, canceled, past && !statusBubble),
                                 outlineStatus && "border-2 bg-transparent hover:bg-muted/40",
                                 statusBubble && past && "opacity-100",
-                                selected &&
-                                  "ring-2 ring-blue-500 ring-offset-1 dark:ring-blue-400",
                               )}
                             >
                               <span
@@ -377,7 +349,6 @@ export function InterviewMonthGrid({
                                 </span>
                               ) : null}
                             </Button>
-                          </InterviewDescriptionSheet>
                           )}
                         </li>
                       );
