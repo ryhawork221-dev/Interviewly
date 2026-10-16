@@ -13,11 +13,63 @@ import {
 import { FRAMES_STORAGE_KEY, isAutoScriptFrame, type ChatGptFrameRecord } from "../frames";
 import { releaseChromeFrameMapping, sendToChatGptIframeElement } from "./iframeBridge";
 
+const CHATGPT_FRAME_SRC = "https://chatgpt.com/";
+/** ~30s when pings return; longer while the Chrome frame id is still missing. */
+const FRAME_READY_ATTEMPTS = 120;
+/** Shorter so a refresh plus the first wait still finishes inside the port timeout. */
+const FRAME_READY_RETRY_ATTEMPTS = 60;
+const FRAME_READY_POLL_MS = 250;
+
 type UiFrame = {
   id: string;
   path: string;
   status: string;
 };
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function waitForMountedFrameReady(
+  frameId: string,
+  getIframe: (frameId: string) => HTMLIFrameElement | undefined,
+  attempts: number
+): Promise<boolean> {
+  for (let i = 0; i < attempts; i++) {
+    await sleep(FRAME_READY_POLL_MS);
+    const iframe = getIframe(frameId);
+    if (!iframe) continue;
+    try {
+      const ping = await sendToChatGptIframeElement<{
+        ok?: boolean;
+        isChatGpt?: boolean;
+        composerReady?: boolean;
+        error?: string;
+      }>(iframe, { action: "chatgptPing" }, { resolveTimeoutMs: 1200 });
+      if (ping?.ok && ping.isChatGpt && ping.composerReady !== false) return true;
+    } catch {
+      /* still loading */
+    }
+  }
+  return false;
+}
+
+/**
+ * Reload chatgpt.com inside this frame.
+ * Assigning the same src does not navigate, so blank the frame first.
+ */
+async function refreshChatGptIframe(
+  frameId: string,
+  getIframe: (frameId: string) => HTMLIFrameElement | undefined
+): Promise<void> {
+  const iframe = getIframe(frameId);
+  if (!iframe) return;
+  releaseChromeFrameMapping(frameId);
+  iframe.src = "about:blank";
+  await sleep(200);
+  const next = getIframe(frameId) ?? iframe;
+  next.src = CHATGPT_FRAME_SRC;
+}
 
 function frameLabel(path: string): string {
   if (isAutoScriptFrame({ path })) return "Auto script";
@@ -149,24 +201,19 @@ export default function App() {
 
       // Wait until React mounts the iframe and the top-level ChatGPT composer is ready.
       // (Nested chatgpt.com frames look like ChatGPT but have no prompt input.)
-      for (let i = 0; i < 120; i++) {
-        await new Promise((r) => setTimeout(r, 250));
-        const iframe = iframeRefs.current.get(msg.frameId);
-        if (!iframe) continue;
-        try {
-          const ping = await sendToChatGptIframeElement<{
-            ok?: boolean;
-            isChatGpt?: boolean;
-            composerReady?: boolean;
-            error?: string;
-          }>(iframe, { action: "chatgptPing" }, { resolveTimeoutMs: 1200 });
-          if (ping?.ok && ping.isChatGpt && ping.composerReady !== false) {
-            return { ok: true };
-          }
-        } catch {
-          /* still loading */
-        }
+      const getIframeEl = (id: string) => iframeRefs.current.get(id);
+      if (await waitForMountedFrameReady(msg.frameId, getIframeEl, FRAME_READY_ATTEMPTS)) {
+        return { ok: true };
       }
+
+      console.warn("[chatgpt-page] frame not ready, refreshing iframe", { frameId: msg.frameId });
+      setStatus(`Refreshing frame · ${msg.path}`);
+      await refreshChatGptIframe(msg.frameId, getIframeEl);
+      if (await waitForMountedFrameReady(msg.frameId, getIframeEl, FRAME_READY_RETRY_ATTEMPTS)) {
+        setStatus(`Frame ready after refresh · ${msg.path}`);
+        return { ok: true };
+      }
+
       return { ok: false, error: `Frame ${msg.frameId} did not become ready` };
     }
 
@@ -340,7 +387,7 @@ export default function App() {
                 title={`ChatGPT ${frame.path}`}
                 name={frame.id}
                 data-frame-id={frame.id}
-                src="https://chatgpt.com/"
+                src={CHATGPT_FRAME_SRC}
                 ref={(el) => {
                   if (el) iframeRefs.current.set(frame.id, el);
                   else iframeRefs.current.delete(frame.id);
