@@ -590,6 +590,48 @@ export async function loadIntervieweeOptions() {
   return data.interviewees;
 }
 
+export interface UserAvailabilityRecord {
+  userId: string;
+  days: Record<string, { startMin: number; endMin: number }[]>;
+  updatedAt?: string | null;
+}
+
+export async function loadUserAvailabilities(userIds: string[]): Promise<UserAvailabilityRecord[]> {
+  if (!userIds.length) return [];
+  const data = await runQuery<{ userAvailabilities: UserAvailabilityRecord[] }>(
+    gql`
+      query UserAvailabilities($userIds: [ID!]) {
+        userAvailabilities(userIds: $userIds) {
+          userId
+          days
+          updatedAt
+        }
+      }
+    `,
+    { userIds }
+  );
+  return data.userAvailabilities ?? [];
+}
+
+export async function updateUserAvailability(
+  userId: string,
+  days: Record<string, { startMin: number; endMin: number }[]>
+): Promise<UserAvailabilityRecord> {
+  const data = await runMutation<{ updateUserAvailability: UserAvailabilityRecord }>(
+    gql`
+      mutation UpdateUserAvailability($userId: ID!, $days: JSON!) {
+        updateUserAvailability(userId: $userId, days: $days) {
+          userId
+          days
+          updatedAt
+        }
+      }
+    `,
+    { userId, days }
+  );
+  return data.updateUserAvailability;
+}
+
 export async function loadInterviewees(): Promise<IntervieweeFull[]> {
   const data = await runQuery<{ interviewees: IntervieweeFull[] }>(
     gql`

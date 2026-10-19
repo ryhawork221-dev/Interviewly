@@ -55,7 +55,13 @@ import {
   isScheduleDragData,
 } from "@/lib/scheduleDrag";
 import { interviewScheduledAtMs, isInterviewPast, isInterviewStartInPast } from "@/lib/interviewScheduledAt";
-import type { AvailabilityDay } from "@/lib/interviewAvailability";
+import { formatMinutesClock, type AvailabilityDay } from "@/lib/interviewAvailability";
+import {
+  moveAvailabilityBlock,
+  paintAvailabilityRange,
+  removeAvailabilityBlock,
+  resizeAvailabilityBlock,
+} from "@/lib/userAvailability";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
 import {
   profileOutlineBorderStyle,
@@ -77,7 +83,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { CalendarPlus, CircleDot, Eye, RotateCcw, Trash2, User, Video } from "lucide-react";
+import { CalendarPlus, CircleDot, Eye, RotateCcw, Trash2, User, Video, X } from "lucide-react";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -125,12 +131,14 @@ function TimelineDayDropColumn({
   className,
   style,
   setColumnEl,
+  onPointerDown,
   children,
 }: {
   dayKeyStr: string;
   className?: string;
   style?: CSSProperties;
   setColumnEl: (el: HTMLDivElement | null) => void;
+  onPointerDown?: (event: ReactPointerEvent<HTMLDivElement>) => void;
   children: ReactNode;
 }) {
   const { setNodeRef } = useDroppable({
@@ -147,6 +155,7 @@ function TimelineDayDropColumn({
       data-timeline-day={dayKeyStr}
       className={className}
       style={style}
+      onPointerDown={onPointerDown}
     >
       {children}
     </div>
@@ -1112,6 +1121,86 @@ function InterviewTimelineSlot({
   );
 }
 
+const AVAILABILITY_STRIPE = `repeating-linear-gradient(
+  -45deg,
+  transparent,
+  transparent 3px,
+  color-mix(in oklab, var(--muted-foreground) 22%, transparent) 3px,
+  color-mix(in oklab, var(--muted-foreground) 22%, transparent) 6px
+)`;
+
+function EditableAvailabilityBlock({
+  dayKey,
+  startMin,
+  endMin,
+  top,
+  height,
+  onDragStart,
+  onRemove,
+}: {
+  dayKey: string;
+  startMin: number;
+  endMin: number;
+  top: number;
+  height: number;
+  onDragStart: (
+    kind: "move" | "resize",
+    dayKey: string,
+    startMin: number,
+    endMin: number,
+    clientY: number
+  ) => void;
+  onRemove: (dayKey: string, startMin: number) => void;
+}) {
+  const startDrag =
+    (kind: "move" | "resize") => (event: ReactPointerEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      event.stopPropagation();
+      onDragStart(kind, dayKey, startMin, endMin, event.clientY);
+    };
+
+  return (
+    <div
+      data-availability-block
+      className="absolute inset-x-1 z-[110] cursor-grab overflow-hidden rounded-md border border-primary/40 active:cursor-grabbing"
+      style={{ top, height, backgroundImage: AVAILABILITY_STRIPE }}
+      onPointerDown={startDrag("move")}
+    >
+      <span className="pointer-events-none absolute top-0.5 right-5 left-1 truncate text-[10px] leading-none font-medium text-foreground">
+        {formatMinutesClock(startMin)} – {formatMinutesClock(endMin)}
+      </span>
+      <button
+        type="button"
+        aria-label="Remove availability"
+        className="absolute top-0.5 right-0.5 z-10 flex size-4 items-center justify-center rounded-full bg-background text-foreground shadow-sm hover:bg-destructive hover:text-white"
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          onRemove(dayKey, startMin);
+        }}
+      >
+        <X className="size-3" />
+      </button>
+      <div
+        role="slider"
+        tabIndex={0}
+        aria-label="Extend availability"
+        aria-valuemin={startMin + 30}
+        aria-valuemax={24 * 60}
+        aria-valuenow={endMin}
+        aria-valuetext={formatMinutesClock(endMin)}
+        className="absolute inset-x-0 bottom-0 z-10 flex h-2 cursor-ns-resize items-end justify-center"
+        onPointerDown={startDrag("resize")}
+      >
+        <span className="mb-px flex w-4 flex-col gap-px" aria-hidden>
+          <span className="h-px w-full rounded-full bg-foreground/75" />
+          <span className="h-px w-full rounded-full bg-foreground/75" />
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export function InterviewCalendarTimeline({
   mode,
   columnDays,
@@ -1133,6 +1222,8 @@ export function InterviewCalendarTimeline({
   onInterviewDetailsChanged,
   onDeleted,
   availabilityDays = [],
+  availabilityEditable = false,
+  onAvailabilityDaysChange,
   selectedSlotId = null,
   hideHeader = false,
   fillHeight = false,
@@ -1174,6 +1265,9 @@ export function InterviewCalendarTimeline({
   onDeleted: (interviewId: string) => void;
   /** Free availability windows to preview as striped blocks on the grid. */
   availabilityDays?: AvailabilityDay[];
+  /** When set, preview blocks can be added, extended, and removed. */
+  availabilityEditable?: boolean;
+  onAvailabilityDaysChange?: (days: AvailabilityDay[]) => void;
   selectedSlotId?: string | null;
   /** Hide built-in Today / prev / next header when the parent page owns navigation. */
   hideHeader?: boolean;
@@ -1285,6 +1379,174 @@ export function InterviewCalendarTimeline({
       });
     },
     [columnDays]
+  );
+
+  const availabilityDaysRef = useRef(availabilityDays);
+  availabilityDaysRef.current = availabilityDays;
+
+  const commitAvailability = useCallback(
+    (next: AvailabilityDay[]) => {
+      onAvailabilityDaysChange?.(next);
+    },
+    [onAvailabilityDaysChange]
+  );
+
+  const availabilityDragRef = useRef<{
+    kind: "move" | "resize" | "create";
+    snapshot: AvailabilityDay[];
+    fromDayKey: string;
+    fromStartMin: number;
+    originMin: number;
+    originY: number;
+    duration: number;
+    moved: boolean;
+  } | null>(null);
+
+  const dayKeyAtClientX = useCallback(
+    (clientX: number) => {
+      const els = columnElsRef.current;
+      for (let i = 0; i < columnDays.length; i++) {
+        const el = els[i];
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (clientX >= rect.left && clientX <= rect.right) return toDayKey(columnDays[i]!);
+      }
+      return null;
+    },
+    [columnDays]
+  );
+
+  const minutesInDay = useCallback((dayKey: string, clientY: number): number | null => {
+    const idx = columnDays.findIndex((day) => toDayKey(day) === dayKey);
+    const el = idx >= 0 ? columnElsRef.current[idx] : null;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    const rel = clientY - rect.top;
+    const abs = TIMELINE_START_HOUR * 60 + (rel / HOUR_PX) * 60;
+    return Math.min(TIMELINE_END_HOUR * 60, Math.max(TIMELINE_START_HOUR * 60, abs));
+  }, [columnDays]);
+
+  const applyAvailabilityDrag = useCallback(
+    (clientX: number, clientY: number, merge: boolean) => {
+      const drag = availabilityDragRef.current;
+      if (!drag) return;
+      if (Math.abs(clientY - drag.originY) > 3) drag.moved = true;
+      if (drag.kind === "create") {
+        if (!drag.moved) {
+          if (merge) commitAvailability(drag.snapshot);
+          return;
+        }
+        const pointerMin = minutesInDay(drag.fromDayKey, clientY);
+        if (pointerMin == null) return;
+        const next = paintAvailabilityRange(
+          drag.snapshot,
+          drag.fromDayKey,
+          drag.originMin,
+          pointerMin,
+          merge
+        );
+        if (next) commitAvailability(next);
+        return;
+      }
+      const deltaMin = ((clientY - drag.originY) / HOUR_PX) * 60;
+      if (drag.kind === "resize") {
+        commitAvailability(
+          resizeAvailabilityBlock(
+            drag.snapshot,
+            drag.fromDayKey,
+            drag.fromStartMin,
+            drag.fromStartMin + drag.duration + deltaMin,
+            merge
+          )
+        );
+        return;
+      }
+      const toDay = dayKeyAtClientX(clientX) ?? drag.fromDayKey;
+      if (toDay !== drag.fromDayKey) drag.moved = true;
+      commitAvailability(
+        moveAvailabilityBlock(
+          drag.snapshot,
+          drag.fromDayKey,
+          drag.fromStartMin,
+          toDay,
+          drag.fromStartMin + deltaMin,
+          merge
+        )
+      );
+    },
+    [commitAvailability, dayKeyAtClientX, minutesInDay]
+  );
+
+  const handleAvailabilityPaintStart = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>, dayKey: string) => {
+      if (!availabilityEditable) return;
+      const target = event.target as HTMLElement;
+      if (target.closest("[data-availability-block], button, a")) return;
+      event.preventDefault();
+      const originMin = minutesInDay(dayKey, event.clientY);
+      if (originMin == null) return;
+      availabilityDragRef.current = {
+        kind: "create",
+        snapshot: availabilityDaysRef.current,
+        fromDayKey: dayKey,
+        fromStartMin: 0,
+        originMin,
+        originY: event.clientY,
+        duration: 0,
+        moved: false,
+      };
+    },
+    [availabilityEditable, minutesInDay]
+  );
+
+  useEffect(() => {
+    const onMove = (event: PointerEvent) => {
+      if (!availabilityDragRef.current) return;
+      applyAvailabilityDrag(event.clientX, event.clientY, false);
+    };
+    const onUp = (event: PointerEvent) => {
+      const drag = availabilityDragRef.current;
+      if (!drag) return;
+      applyAvailabilityDrag(event.clientX, event.clientY, true);
+      availabilityDragRef.current = null;
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, [applyAvailabilityDrag]);
+
+  const handleAvailabilityDragStart = useCallback(
+    (
+      kind: "move" | "resize",
+      dayKey: string,
+      startMin: number,
+      endMin: number,
+      clientY: number
+    ) => {
+      availabilityDragRef.current = {
+        kind,
+        snapshot: availabilityDaysRef.current,
+        fromDayKey: dayKey,
+        fromStartMin: startMin,
+        originMin: startMin,
+        originY: clientY,
+        duration: endMin - startMin,
+        moved: false,
+      };
+    },
+    []
+  );
+
+  const handleAvailabilityRemove = useCallback(
+    (dayKey: string, startMin: number) => {
+      commitAvailability(
+        removeAvailabilityBlock(availabilityDaysRef.current, dayKey, startMin)
+      );
+    },
+    [commitAvailability]
   );
 
   const availabilityByCol = useMemo(() => {
@@ -1486,11 +1748,16 @@ export function InterviewCalendarTimeline({
                     <TimelineDayDropColumn
                       key={dayKey(day)}
                       dayKeyStr={dayKeyStr}
-                      className="relative border-l border-border first:border-l-0"
+                      className={`relative border-l border-border first:border-l-0${availabilityEditable ? " cursor-crosshair" : ""}`}
                       style={{ minHeight: GRID_HEIGHT_PX }}
                       setColumnEl={(el) => {
                         columnElsRef.current[colIdx] = el;
                       }}
+                      onPointerDown={
+                        availabilityEditable
+                          ? (event) => handleAvailabilityPaintStart(event, dayKeyStr)
+                          : undefined
+                      }
                     >
                       {hours.map((h) => (
                         <div
@@ -1521,26 +1788,35 @@ export function InterviewCalendarTimeline({
                           ((block.endMin - block.startMin) / 60) * HOUR_PX,
                           2
                         );
+                        if (!availabilityEditable) {
+                          return (
+                            <div
+                              key={`avail-${block.startMin}-${block.endMin}`}
+                              className="pointer-events-none absolute inset-x-0 z-1 overflow-hidden"
+                              style={{ top, height, backgroundImage: AVAILABILITY_STRIPE }}
+                            >
+                              <span className="absolute top-0.5 right-1 left-1 truncate text-[10px] leading-none font-medium text-foreground">
+                                {formatMinutesClock(block.startMin)} – {formatMinutesClock(block.endMin)}
+                              </span>
+                            </div>
+                          );
+                        }
                         return (
-                          <div
-                            key={`avail-${block.startMin}-${block.endMin}`}
-                            aria-hidden
-                            className="pointer-events-none absolute inset-x-0 z-1"
-                            style={{
-                              top,
-                              height,
-                              backgroundImage: `repeating-linear-gradient(
-                                -45deg,
-                                transparent,
-                                transparent 3px,
-                                color-mix(in oklab, var(--muted-foreground) 22%, transparent) 3px,
-                                color-mix(in oklab, var(--muted-foreground) 22%, transparent) 6px
-                              )`,
-                            }}
+                          <EditableAvailabilityBlock
+                            key={`avail-${dayKeyStr}-${block.startMin}`}
+                            dayKey={dayKeyStr}
+                            startMin={block.startMin}
+                            endMin={block.endMin}
+                            top={top}
+                            height={height}
+                            onDragStart={handleAvailabilityDragStart}
+                            onRemove={handleAvailabilityRemove}
                           />
                         );
                       })}
-                      {(placedByCol.get(colIdx) ?? []).map((ev) => {
+                      {availabilityEditable
+                        ? null
+                        : (placedByCol.get(colIdx) ?? []).map((ev) => {
                         const top = (ev.startMin / 60) * HOUR_PX;
                         const durationMin = ev.endMin - ev.startMin;
                         const rawHeight = (durationMin / 60) * HOUR_PX;

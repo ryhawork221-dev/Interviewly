@@ -40,6 +40,8 @@ export const collections = {
   applications: "applications",
   interviews: "interviews",
   tasks: "tasks",
+  /** One document per user. `days` is an object keyed by yyyy-MM-dd. */
+  availabilities: "availabilities",
   /** Singleton-style docs; banned list uses `_id: "global"`. */
   bannedCompaniesGlobal: "banned_companies_global",
   /** Connected Google accounts for Gmail monitoring (keyed by mailbox email). */

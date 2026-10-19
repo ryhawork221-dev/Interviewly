@@ -3,6 +3,7 @@
 import { addMonths, startOfDay, subMonths } from "date-fns";
 import { CalendarClock, CalendarPlus, Loader2Icon, Settings } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useSession } from "next-auth/react";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   DndContext,
@@ -348,6 +349,7 @@ function CalendarFilterSection({
 function InterviewsPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { data: session } = useSession();
   const [interviews, setInterviews] = useState<InterviewRow[]>([]);
   const [historyByApplication, setHistoryByApplication] = useState<
     Record<string, ApplicationInterviewListRow[]>
@@ -398,6 +400,7 @@ function InterviewsPageContent() {
     () => (searchParams.get("schedule") === "1" ? "schedule" : null)
   );
   const [availabilityDays, setAvailabilityDays] = useState<AvailabilityDay[]>([]);
+  const [availabilityEditing, setAvailabilityEditing] = useState(false);
   const [scheduleRows, setScheduleRows] = useState<SchedulePanelRow[]>([]);
   const [scheduleLoading, setScheduleLoading] = useState(false);
   const [activeScheduleDragId, setActiveScheduleDragId] = useState<string | null>(
@@ -511,7 +514,10 @@ function InterviewsPageContent() {
   const setSidePanel = useCallback(
     (panel: "availability" | "schedule" | null) => {
       setSidePanelState(panel);
-      if (panel !== "availability") setAvailabilityDays([]);
+      if (panel !== "availability") {
+        setAvailabilityDays([]);
+        setAvailabilityEditing(false);
+      }
       syncScheduleUrl(panel === "schedule");
     },
     [syncScheduleUrl]
@@ -1239,6 +1245,16 @@ function InterviewsPageContent() {
     []
   );
 
+  const handleAvailabilityEditingChange = useCallback(
+    (editing: boolean) => {
+      setAvailabilityEditing(editing);
+      if (editing && calendarView === "month") {
+        navigateCalendar("week", selectedDay);
+      }
+    },
+    [calendarView, navigateCalendar, selectedDay]
+  );
+
   const toggleAvailability = useCallback(() => {
     setSidePanel(sidePanel === "availability" ? null : "availability");
   }, [sidePanel, setSidePanel]);
@@ -1924,6 +1940,10 @@ function InterviewsPageContent() {
                   onInterviewDetailsChanged={handleInterviewDetailsChanged}
                   onDeleted={handleInterviewDeleted}
                   availabilityDays={availabilityOpen ? availabilityDays : []}
+                  availabilityEditable={availabilityOpen && availabilityEditing}
+                  onAvailabilityDaysChange={
+                    availabilityOpen && availabilityEditing ? setAvailabilityDays : undefined
+                  }
                   selectedSlotId={placementHoverId}
                   hideHeader
                   fillHeight
@@ -1954,6 +1974,10 @@ function InterviewsPageContent() {
                   onInterviewDetailsChanged={handleInterviewDetailsChanged}
                   onDeleted={handleInterviewDeleted}
                   availabilityDays={availabilityOpen ? availabilityDays : []}
+                  availabilityEditable={availabilityOpen && availabilityEditing}
+                  onAvailabilityDaysChange={
+                    availabilityOpen && availabilityEditing ? setAvailabilityDays : undefined
+                  }
                   selectedSlotId={placementHoverId}
                   hideHeader
                   fillHeight
@@ -1974,12 +1998,18 @@ function InterviewsPageContent() {
                   <InterviewAvailabilityPanel
                     dayKeys={availabilityDayKeys}
                     interviews={availabilityInterviews}
+                    users={intervieweeOptions}
+                    currentUserId={session?.user?.id}
+                    active={sidePanel === "availability"}
+                    previewDays={availabilityDays}
+                    editing={availabilityEditing}
                     onClose={closeSidePanel}
                     onDaysChange={
                       sidePanel === "availability"
                         ? handleAvailabilityDaysChange
                         : undefined
                     }
+                    onEditingChange={handleAvailabilityEditingChange}
                   />
                 </div>
                 <div

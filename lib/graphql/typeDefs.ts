@@ -186,6 +186,12 @@ export const typeDefs = /* GraphQL */ `
     updatedAt: String
   }
 
+  type UserAvailability {
+    userId: ID!
+    days: JSON!
+    updatedAt: String
+  }
+
   type Me {
     _id: ID
     email: String
@@ -472,6 +478,8 @@ export const typeDefs = /* GraphQL */ `
     listeningPaths: [String!]!
     relayPrompts: [RelayPromptOption!]!
     relayPromptContent(id: ID!): String!
+
+    userAvailabilities(userIds: [ID!]): [UserAvailability!]!
   }
 
   type Mutation {
@@ -574,6 +582,8 @@ export const typeDefs = /* GraphQL */ `
 
     sendApplicationQuestions(applicationId: ID!, path: String!, questions: String!): SendQuestionsResult!
     submitApplicationAnswer(trackId: ID!, answer: String!): MutationResult!
+
+    updateUserAvailability(userId: ID!, days: JSON!): UserAvailability!
   }
 
   type Subscription {

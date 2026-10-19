@@ -18,6 +18,10 @@ import {
   relayQueryResolvers,
   relaySubscriptionResolvers,
 } from "./resolvers/relay";
+import {
+  availabilityMutationResolvers,
+  availabilityQueryResolvers,
+} from "./resolvers/availability";
 
 const profiles = buildReadResolvers(COLLECTION_CONFIGS.profiles);
 const templates = buildReadResolvers(COLLECTION_CONFIGS.templates);
@@ -50,6 +54,7 @@ export const schema = createSchema<GraphQLContext>({
       ...dashboardQueryResolvers,
       ...extensionQueryResolvers,
       ...relayQueryResolvers,
+      ...availabilityQueryResolvers,
     },
     Mutation: {
       ...entityMutationResolvers,
@@ -59,6 +64,7 @@ export const schema = createSchema<GraphQLContext>({
       ...miscMutationResolvers,
       ...extensionMutationResolvers,
       ...relayMutationResolvers,
+      ...availabilityMutationResolvers,
     },
     Subscription: {
       ...relaySubscriptionResolvers,

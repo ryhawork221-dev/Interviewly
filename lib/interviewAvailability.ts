@@ -204,6 +204,59 @@ export function dayKeysInRange(from: string, to: string): string[] {
   return keys;
 }
 
+function subtractBusy(
+  free: AvailabilityFreeBlock[],
+  busy: AvailabilityFreeBlock[]
+): AvailabilityFreeBlock[] {
+  let gaps = mergeIntervals(free);
+  for (const block of mergeIntervals(busy)) {
+    const next: AvailabilityFreeBlock[] = [];
+    for (const gap of gaps) {
+      if (block.endMin <= gap.startMin || block.startMin >= gap.endMin) {
+        next.push(gap);
+        continue;
+      }
+      if (block.startMin > gap.startMin) {
+        next.push({ startMin: gap.startMin, endMin: block.startMin });
+      }
+      if (block.endMin < gap.endMin) {
+        next.push({ startMin: block.endMin, endMin: gap.endMin });
+      }
+    }
+    gaps = next;
+  }
+  return gaps;
+}
+
+/**
+ * Script for saved availability: punch interview slots out of the saved blocks,
+ * then keep only ranges that satisfy the start step and minimum duration.
+ */
+export function scriptDaysFromSavedAvailability(options: {
+  days: AvailabilityDay[];
+  config: AvailabilityConfig;
+  interviews: AvailabilityInterviewLike[];
+}): AvailabilityDay[] {
+  const busy = busyBlocksFromInterviews(options.interviews);
+  const step = options.config.startStepMinutes;
+  const minDur = options.config.minDurationMinutes;
+  return options.days
+    .map((day) => {
+      const dayBusy = busy
+        .filter((block) => block.dayKey === day.dayKey)
+        .map((block) => ({ startMin: block.startMin, endMin: block.endMin }));
+      const open = subtractBusy(day.free, dayBusy);
+      const snapped: AvailabilityFreeBlock[] = [];
+      for (const gap of open) {
+        const startMin = ceilToStep(gap.startMin, step);
+        const endMin = floorToStep(gap.endMin, step);
+        if (endMin - startMin >= minDur) snapped.push({ startMin, endMin });
+      }
+      return { dayKey: day.dayKey, free: mergeIntervals(snapped) };
+    })
+    .filter((day) => day.free.length > 0);
+}
+
 export function computeAvailability(options: {
   dayKeys: string[];
   config: AvailabilityConfig;
@@ -222,9 +275,9 @@ export function computeAvailability(options: {
 }
 
 function dayParts(dayKey: string): { weekday: string; day: number; month: string } {
-  const weekday = formatDayKey(dayKey, { weekday: "long" });
+  const weekday = formatDayKey(dayKey, { weekday: "short" });
   const day = parseInt(dayKey.slice(8, 10), 10);
-  const month = formatDayKey(dayKey, { month: "long" });
+  const month = formatDayKey(dayKey, { month: "short" });
   return { weekday, day, month };
 }
 
@@ -277,8 +330,8 @@ export function isWeekendDayKey(dayKey: string): boolean {
 
 /**
  * Script format:
- * Week 3rd, August:
- * Monday, 3rd: 9:00 AM – 11:00 AM, 2:00 PM – 6:00 PM
+ * Week 3rd, Aug:
+ * Mon, 3rd: 9:00 AM – 11:00 AM, 2:00 PM – 6:00 PM
  */
 export function formatAvailabilityScript(
   days: AvailabilityDay[],
