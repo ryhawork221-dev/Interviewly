@@ -7,6 +7,7 @@ import {
   CircleDot,
   EllipsisVertical,
   Eye,
+  ListTodo,
   Loader2Icon,
   RotateCcw,
   SearchIcon,
@@ -184,12 +185,14 @@ export function InterviewCalendarSearch({
   profileDetailLinks,
   onSelectInterview,
   onScheduleCreated,
+  onCreateTask,
 }: {
   profileMap: Record<string, string>;
   profileColors?: Record<string, string>;
   profileDetailLinks?: Record<string, string>;
   onSelectInterview: (interview: ApplicationInterviewListRow) => void;
   onScheduleCreated: () => void;
+  onCreateTask: (applicationId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -498,6 +501,10 @@ export function InterviewCalendarSearch({
                           onChangeStatus={(status) => {
                             void handleChangeStatus(app._id, status);
                           }}
+                          onCreateTask={() => {
+                            setOpen(false);
+                            onCreateTask(app._id);
+                          }}
                           onClose={() => setOpen(false)}
                           onSelectInterview={(iv) => {
                             setOpen(false);
@@ -560,6 +567,7 @@ function AppResultRows({
   canReschedule,
   onSchedule,
   onReschedule,
+  onCreateTask,
   onChangeStatus,
   onClose,
   onSelectInterview,
@@ -583,6 +591,7 @@ function AppResultRows({
   canReschedule: boolean;
   onSchedule: () => void;
   onReschedule: () => void;
+  onCreateTask: () => void;
   onChangeStatus: (status: string) => void;
   onClose: () => void;
   onSelectInterview: (interview: ApplicationInterviewListRow) => void;
@@ -659,6 +668,13 @@ function AppResultRows({
               >
                 <CalendarPlus />
                 Schedule
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={menuDisabled}
+                onClick={() => onCreateTask()}
+              >
+                <ListTodo />
+                Create task
               </DropdownMenuItem>
               <DropdownMenuItem
                 disabled={menuDisabled || !canReschedule}

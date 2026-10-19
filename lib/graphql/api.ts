@@ -1312,8 +1312,8 @@ export async function updateInterview(vars: {
 
 export interface TaskRecord {
   _id: string;
-  applicationId: string;
-  profileId: string;
+  applicationId?: string | null;
+  profileId?: string | null;
   company: string;
   jobTitle: string;
   jobLink?: string | null;
@@ -1338,7 +1338,7 @@ export interface TaskRecord {
 }
 
 export interface TaskInput {
-  applicationId: string;
+  applicationId?: string | null;
   deadline: string;
   type: string;
   assigneeId: string;

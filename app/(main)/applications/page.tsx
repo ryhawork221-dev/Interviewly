@@ -767,10 +767,12 @@ function ApplicationsPageContent() {
                   Schedule
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  onClick={() => router.push(`/tasks?new=1&applicationId=${row.original._id}`)}
+                  onClick={() =>
+                    router.push(`/interviews?tasks=1&new=1&applicationId=${row.original._id}`)
+                  }
                 >
                   <ListTodo />
-                  New task
+                  Create task
                 </DropdownMenuItem>
                 {row.original.schedulingInterviewId ? (
                   <DropdownMenuItem

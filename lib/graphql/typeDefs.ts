@@ -234,8 +234,8 @@ export const typeDefs = /* GraphQL */ `
 
   type Task {
     _id: ID!
-    applicationId: ID!
-    profileId: ID!
+    applicationId: ID
+    profileId: ID
     company: String!
     jobTitle: String!
     jobLink: String
@@ -265,7 +265,7 @@ export const typeDefs = /* GraphQL */ `
   }
 
   input TaskInput {
-    applicationId: ID!
+    applicationId: ID
     deadline: String!
     type: TaskType!
     assigneeId: ID!

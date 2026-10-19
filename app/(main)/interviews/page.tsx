@@ -1,7 +1,7 @@
 "use client";
 
 import { addMonths, startOfDay, subMonths } from "date-fns";
-import { CalendarClock, CalendarPlus, Loader2Icon, Settings } from "lucide-react";
+import { CalendarClock, CalendarPlus, ListTodo, Loader2Icon, Settings } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -24,6 +24,9 @@ import {
 } from "@/components/InterviewCalendarTimeline";
 import { InterviewAvailabilityPanel } from "@/components/InterviewAvailabilityPanel";
 import { InterviewCalendarSearch } from "@/components/InterviewCalendarSearch";
+import { InterviewTasksPanel } from "@/components/InterviewTasksPanel";
+import { CreateTaskDialog } from "@/components/CreateTaskDialog";
+import { TaskViewDialog } from "@/components/TaskViewDialog";
 import {
   InterviewSchedulePanel,
   ScheduleDragOverlayCard,
@@ -52,6 +55,7 @@ import {
   type InterviewPlatform,
   type InterviewWorkflowStatus,
   type ScheduleQueueMode,
+  type TaskStatus,
 } from "@/types";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
 import {
@@ -92,14 +96,22 @@ import {
   parseCalendarDayDropId,
 } from "@/lib/scheduleDrag";
 import { toastPromise } from "@/lib/toast";
+import { isAdminRole } from "@/lib/userRole";
+import { toast } from "sonner";
 import {
   deleteInterview as deleteInterviewApi,
+  deleteTask,
   loadIntervieweeOptions,
   loadInterviews as loadInterviewsApi,
   loadProfileOptions,
+  loadTask,
+  loadTasks,
+  loadTasksPendingCount,
   promotePastScheduledToWaitingFeedback,
   updateInterview,
+  updateTask,
   type ProfileOption,
+  type TaskRecord,
 } from "@/lib/graphql/api";
 
 /** Counted in the calendar period summary (actually conducted / on the books). */
@@ -349,7 +361,8 @@ function CalendarFilterSection({
 function InterviewsPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { data: session } = useSession();
+  const { data: session, status: sessionStatus } = useSession();
+  const isAdmin = sessionStatus === "authenticated" && isAdminRole(session?.user?.role);
   const [interviews, setInterviews] = useState<InterviewRow[]>([]);
   const [historyByApplication, setHistoryByApplication] = useState<
     Record<string, ApplicationInterviewListRow[]>
@@ -396,13 +409,30 @@ function InterviewsPageContent() {
     () => new Set(loadInterviewCalendarSettings().visibleStatuses)
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [sidePanel, setSidePanelState] = useState<"availability" | "schedule" | null>(
-    () => (searchParams.get("schedule") === "1" ? "schedule" : null)
+  const [sidePanel, setSidePanelState] = useState<"availability" | "schedule" | "tasks" | null>(
+    () =>
+      searchParams.get("tasks") === "1" || isInterviewId(searchParams.get("task"))
+        ? "tasks"
+        : searchParams.get("schedule") === "1"
+          ? "schedule"
+          : null
   );
   const [availabilityDays, setAvailabilityDays] = useState<AvailabilityDay[]>([]);
   const [availabilityEditing, setAvailabilityEditing] = useState(false);
   const [scheduleRows, setScheduleRows] = useState<SchedulePanelRow[]>([]);
   const [scheduleLoading, setScheduleLoading] = useState(false);
+  const [taskStatus, setTaskStatus] = useState<TaskStatus>("pending");
+  const [taskRows, setTaskRows] = useState<TaskRecord[]>([]);
+  const [taskLoading, setTaskLoading] = useState(false);
+  const [pendingTaskCount, setPendingTaskCount] = useState(0);
+  const [taskListVersion, setTaskListVersion] = useState(0);
+  const [createTaskOpen, setCreateTaskOpen] = useState(false);
+  const [createTaskApplicationId, setCreateTaskApplicationId] = useState<string | null>(null);
+  const [editTask, setEditTask] = useState<TaskRecord | null>(null);
+  const [viewTask, setViewTask] = useState<TaskRecord | null>(null);
+  const viewTaskIdRef = useRef<string | null>(null);
+  viewTaskIdRef.current = viewTask?._id ?? null;
+  const consumedTaskLinkRef = useRef<string | null>(null);
   const [activeScheduleDragId, setActiveScheduleDragId] = useState<string | null>(
     null
   );
@@ -433,6 +463,7 @@ function InterviewsPageContent() {
   // a string or null is the value still waiting to be written to the query.
   const recordingIntentRef = useRef<string | null | undefined>(undefined);
   const descriptionIntentRef = useRef<string | null | undefined>(undefined);
+  const taskIntentRef = useRef<string | null | undefined>(undefined);
   const overlayUrlRef = useRef<string | null>(null);
   const [recordingOpenId, setRecordingOpenId] = useState<string | null>(() =>
     searchParams.get("recording")
@@ -444,8 +475,12 @@ function InterviewsPageContent() {
   );
   const descriptionOpenIdRef = useRef(descriptionOpenId);
   descriptionOpenIdRef.current = descriptionOpenId;
+  const [taskOpenId, setTaskOpenId] = useState<string | null>(() => searchParams.get("task"));
+  const taskOpenIdRef = useRef(taskOpenId);
+  taskOpenIdRef.current = taskOpenId;
   const availabilityOpen = sidePanel === "availability";
   const scheduleOpen = sidePanel === "schedule";
+  const tasksOpen = sidePanel === "tasks";
   const sidePanelOpen = sidePanel != null;
 
   const handleAvailabilityDaysChange = useCallback((days: AvailabilityDay[]) => {
@@ -458,14 +493,17 @@ function InterviewsPageContent() {
       from: string;
       to: string;
       schedule?: boolean;
+      tasks?: boolean;
       recording?: string | null;
       description?: string | null;
+      task?: string | null;
     }) => {
       const next = new URLSearchParams();
       next.set("viewport", opts.viewport);
       next.set("from", opts.from);
       next.set("to", opts.to);
       if (opts.schedule) next.set("schedule", "1");
+      if (opts.tasks) next.set("tasks", "1");
       const pendingRecording = recordingIntentRef.current;
       const recording =
         opts.recording !== undefined
@@ -482,21 +520,36 @@ function InterviewsPageContent() {
             ? pendingDescription
             : descriptionOpenIdRef.current ?? searchParams.get("description");
       if (isInterviewId(description)) next.set("description", description);
+      const pendingTask = taskIntentRef.current;
+      const task =
+        opts.task !== undefined
+          ? opts.task
+          : pendingTask !== undefined
+            ? pendingTask
+            : taskOpenIdRef.current ?? searchParams.get("task");
+      if (isInterviewId(task)) next.set("task", task);
       return next;
     },
     [searchParams]
   );
 
-  const syncScheduleUrl = useCallback(
-    (open: boolean) => {
+  const syncSidePanelUrl = useCallback(
+    (panel: "availability" | "schedule" | "tasks" | null) => {
       if (!urlReady) return;
-      const hasSchedule = searchParams.get("schedule") === "1";
-      if (hasSchedule === open) return;
+      const schedule = panel === "schedule";
+      const tasks = panel === "tasks";
+      if (
+        (searchParams.get("schedule") === "1") === schedule &&
+        (searchParams.get("tasks") === "1") === tasks
+      ) {
+        return;
+      }
       const next = buildCalendarParams({
         viewport: calendarView,
         from: fetchRange.dateFrom,
         to: fetchRange.dateTo,
-        schedule: open,
+        schedule,
+        tasks,
       });
       router.replace(`/interviews?${next.toString()}`, { scroll: false });
     },
@@ -512,15 +565,15 @@ function InterviewsPageContent() {
   );
 
   const setSidePanel = useCallback(
-    (panel: "availability" | "schedule" | null) => {
+    (panel: "availability" | "schedule" | "tasks" | null) => {
       setSidePanelState(panel);
       if (panel !== "availability") {
         setAvailabilityDays([]);
         setAvailabilityEditing(false);
       }
-      syncScheduleUrl(panel === "schedule");
+      syncSidePanelUrl(panel);
     },
-    [syncScheduleUrl]
+    [syncSidePanelUrl]
   );
 
   const closeSidePanel = useCallback(() => {
@@ -547,6 +600,12 @@ function InterviewsPageContent() {
     }
   }, []);
 
+  const setTaskParam = useCallback((id: string | null) => {
+    taskIntentRef.current = id;
+    taskOpenIdRef.current = id;
+    setTaskOpenId(id);
+  }, []);
+
   const setDescriptionParam = useCallback((id: string | null) => {
     descriptionIntentRef.current = id;
     descriptionOpenIdRef.current = id;
@@ -565,13 +624,20 @@ function InterviewsPageContent() {
     if (!urlReady) return;
     const recordingIntent = recordingIntentRef.current;
     const descriptionIntent = descriptionIntentRef.current;
+    const taskIntent = taskIntentRef.current;
     const urlRecording = searchParams.get("recording") ?? null;
     const urlDescription = searchParams.get("description") ?? null;
+    const urlTask = searchParams.get("task") ?? null;
     const currentQs = searchParams.toString();
-    if (recordingIntent === undefined && descriptionIntent === undefined) {
+    if (
+      recordingIntent === undefined &&
+      descriptionIntent === undefined &&
+      taskIntent === undefined
+    ) {
       if (overlayUrlRef.current != null && currentQs !== overlayUrlRef.current) return;
       if (urlRecording !== recordingOpenIdRef.current) setRecordingOpenId(urlRecording);
       if (urlDescription !== descriptionOpenIdRef.current) setDescriptionOpenId(urlDescription);
+      if (urlTask !== taskOpenIdRef.current) setTaskOpenId(urlTask);
       return;
     }
     const recording =
@@ -582,9 +648,12 @@ function InterviewsPageContent() {
       descriptionIntent !== undefined
         ? descriptionIntent
         : descriptionOpenIdRef.current ?? urlDescription;
-    if (urlRecording === recording && urlDescription === description) {
+    const task =
+      taskIntent !== undefined ? taskIntent : taskOpenIdRef.current ?? urlTask;
+    if (urlRecording === recording && urlDescription === description && urlTask === task) {
       recordingIntentRef.current = undefined;
       descriptionIntentRef.current = undefined;
+      taskIntentRef.current = undefined;
       overlayUrlRef.current = currentQs;
       return;
     }
@@ -593,13 +662,16 @@ function InterviewsPageContent() {
       from: fetchRange.dateFrom,
       to: fetchRange.dateTo,
       schedule: scheduleOpen,
+      tasks: tasksOpen,
       recording,
       description,
+      task,
     });
     const qs = next.toString();
     if (qs === currentQs) {
       recordingIntentRef.current = undefined;
       descriptionIntentRef.current = undefined;
+      taskIntentRef.current = undefined;
       overlayUrlRef.current = qs;
       return;
     }
@@ -610,19 +682,28 @@ function InterviewsPageContent() {
     searchParams,
     recordingOpenId,
     descriptionOpenId,
+    taskOpenId,
     buildCalendarParams,
     calendarView,
     fetchRange.dateFrom,
     fetchRange.dateTo,
     scheduleOpen,
+    tasksOpen,
     router,
   ]);
 
-  // Applications / deep-link: open schedule tab when URL has schedule=1.
+  // Deep links: tasks panel wins over the schedule queue when both are set.
   useEffect(() => {
+    if (searchParams.get("tasks") === "1") {
+      setSidePanelState("tasks");
+      setAvailabilityDays([]);
+      setAvailabilityEditing(false);
+      return;
+    }
     if (searchParams.get("schedule") === "1") {
       setSidePanelState("schedule");
       setAvailabilityDays([]);
+      setAvailabilityEditing(false);
     }
   }, [searchParams]);
 
@@ -637,6 +718,7 @@ function InterviewsPageContent() {
       from: r.from,
       to: r.to,
       schedule: searchParams.get("schedule") === "1",
+      tasks: searchParams.get("tasks") === "1",
     });
     router.replace(`/interviews?${params.toString()}`, { scroll: false });
   }, [urlReady, router, buildCalendarParams, searchParams]);
@@ -650,19 +732,21 @@ function InterviewsPageContent() {
         from: r.from,
         to: r.to,
         schedule: scheduleOpen,
+        tasks: tasksOpen,
       });
       const qs = next.toString();
       if (
         searchParams.get("viewport") === viewport &&
         searchParams.get("from") === r.from &&
         searchParams.get("to") === r.to &&
-        (searchParams.get("schedule") === "1") === scheduleOpen
+        (searchParams.get("schedule") === "1") === scheduleOpen &&
+        (searchParams.get("tasks") === "1") === tasksOpen
       ) {
         return;
       }
       router.replace(`/interviews?${qs}`, { scroll: false });
     },
-    [router, searchParams, buildCalendarParams, scheduleOpen]
+    [router, searchParams, buildCalendarParams, scheduleOpen, tasksOpen]
   );
 
   const recordingLocatedRef = useRef<string | null>(null);
@@ -914,6 +998,105 @@ function InterviewsPageContent() {
     if (!scheduleOpen) return;
     void loadScheduleRows({ silent: true });
   }, [scheduleOpen, loadScheduleRows]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => {
+      loadTasksPendingCount()
+        .then((count) => {
+          if (!cancelled) setPendingTaskCount(typeof count === "number" ? count : 0);
+        })
+        .catch(() => {
+          if (!cancelled) setPendingTaskCount(0);
+        });
+    };
+    load();
+    const onFocus = () => load();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [taskListVersion]);
+
+  useEffect(() => {
+    if (!tasksOpen) return;
+    let cancelled = false;
+    setTaskLoading(true);
+    loadTasks({ page: 1, pageSize: 100, statuses: [taskStatus] })
+      .then((data) => {
+        if (!cancelled) setTaskRows(data.tasks ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setTaskRows([]);
+      })
+      .finally(() => {
+        if (!cancelled) setTaskLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tasksOpen, taskStatus, taskListVersion]);
+
+  useEffect(() => {
+    const creating = searchParams.get("new") === "1";
+    const linkedTaskId = searchParams.get("view")?.trim() ?? "";
+    if (!creating && !isInterviewId(linkedTaskId)) return;
+    const marker = searchParams.toString();
+    if (consumedTaskLinkRef.current === marker) return;
+    consumedTaskLinkRef.current = marker;
+    setSidePanelState("tasks");
+    setAvailabilityDays([]);
+    setAvailabilityEditing(false);
+    if (creating) {
+      setEditTask(null);
+      setCreateTaskOpen(true);
+      setCreateTaskApplicationId(searchParams.get("applicationId"));
+    }
+    if (isInterviewId(linkedTaskId)) {
+      taskIntentRef.current = linkedTaskId;
+      taskOpenIdRef.current = linkedTaskId;
+      setTaskOpenId(linkedTaskId);
+    }
+    if (!urlReady) return;
+    const next = buildCalendarParams({
+      viewport: calendarView,
+      from: fetchRange.dateFrom,
+      to: fetchRange.dateTo,
+      schedule: false,
+      tasks: true,
+    });
+    const qs = next.toString();
+    if (qs === searchParams.toString()) return;
+    router.replace(`/interviews?${qs}`, { scroll: false });
+  }, [
+    searchParams,
+    urlReady,
+    buildCalendarParams,
+    calendarView,
+    fetchRange.dateFrom,
+    fetchRange.dateTo,
+    router,
+  ]);
+
+  useEffect(() => {
+    if (!isInterviewId(taskOpenId)) {
+      if (viewTaskIdRef.current) setViewTask(null);
+      return;
+    }
+    if (viewTaskIdRef.current === taskOpenId) return;
+    let cancelled = false;
+    loadTask(taskOpenId)
+      .then((task) => {
+        if (cancelled) return;
+        if (task) setViewTask(task);
+        else setTaskParam(null);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [taskOpenId, setTaskParam]);
 
   useEffect(() => {
     loadProfileOptions()
@@ -1262,6 +1445,95 @@ function InterviewsPageContent() {
   const toggleSchedule = useCallback(() => {
     setSidePanel(sidePanel === "schedule" ? null : "schedule");
   }, [sidePanel, setSidePanel]);
+
+  const toggleTasks = useCallback(() => {
+    setSidePanel(sidePanel === "tasks" ? null : "tasks");
+  }, [sidePanel, setSidePanel]);
+
+  const openCreateTask = useCallback(
+    (applicationId: string) => {
+      setEditTask(null);
+      setCreateTaskApplicationId(applicationId);
+      setCreateTaskOpen(true);
+      setSidePanel("tasks");
+    },
+    [setSidePanel]
+  );
+
+  const openNewTask = useCallback(() => {
+    setEditTask(null);
+    setCreateTaskApplicationId(null);
+    setCreateTaskOpen(true);
+  }, []);
+
+  const handleTaskStatus = useCallback((task: TaskRecord, status: TaskStatus) => {
+    if (task.status === status) return;
+    const deadline = task.deadline?.trim() ?? "";
+    const assigneeId = task.assigneeId?.trim() ?? "";
+    const description = task.description?.trim() ?? "";
+    if (!deadline || !assigneeId || !description || !task.type) {
+      toast.error("This task is missing required fields. Edit it before changing status.");
+      return;
+    }
+    toastPromise(
+      updateTask(task._id, {
+        ...(task.applicationId ? { applicationId: task.applicationId } : {}),
+        deadline,
+        type: task.type,
+        assigneeId,
+        description,
+        status,
+      }),
+      {
+        loading: "Updating status…",
+        success: "Status updated",
+        error: "Failed to update status",
+      }
+    )
+      .then(() => {
+        setViewTask((current) =>
+          current?._id === task._id ? { ...current, status } : current
+        );
+        setTaskListVersion((value) => value + 1);
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleDeleteTask = useCallback((task: TaskRecord) => {
+    if (!confirm("Delete this task?")) return;
+    toastPromise(deleteTask(task._id), {
+      loading: "Deleting…",
+      success: "Task deleted",
+      error: "Failed to delete task",
+    })
+      .then(() => {
+        setViewTask((current) => (current?._id === task._id ? null : current));
+        if (taskOpenIdRef.current === task._id) setTaskParam(null);
+        setTaskListVersion((value) => value + 1);
+      })
+      .catch(() => {});
+  }, []);
+
+  const openTaskDetail = useCallback(
+    (task: TaskRecord) => {
+      setViewTask(task);
+      setTaskParam(task._id);
+    },
+    [setTaskParam]
+  );
+
+  const closeTaskDetail = useCallback(() => {
+    setViewTask(null);
+    setTaskParam(null);
+  }, [setTaskParam]);
+
+  const handleEditTask = useCallback((task: TaskRecord) => {
+    setViewTask(null);
+    setTaskParam(null);
+    setCreateTaskApplicationId(null);
+    setEditTask(task);
+    setCreateTaskOpen(true);
+  }, [setTaskParam]);
 
   const handleDescriptionSaved = useCallback((interviewId: string, description: string) => {
     setInterviews((prev) =>
@@ -1814,11 +2086,34 @@ function InterviewsPageContent() {
                   setSidePanel("schedule");
                   void loadScheduleRows({ silent: true });
                 }}
+                onCreateTask={openCreateTask}
               />
               <div
                 data-slot="button-group"
                 className="ml-8 flex items-center rounded-lg border border-border p-0.5"
               >
+                <Button
+                  type="button"
+                  variant={tasksOpen ? "secondary" : "ghost"}
+                  size="icon-sm"
+                  className="relative"
+                  aria-label="Tasks"
+                  title="Tasks"
+                  aria-pressed={tasksOpen}
+                  onClick={toggleTasks}
+                >
+                  <ListTodo className="size-4" />
+                  {pendingTaskCount > 0 ? (
+                    <BubbleReactions
+                      side="top"
+                      align="end"
+                      className="pointer-events-none right-0 left-auto h-4 min-w-4 translate-x-1/4 -translate-y-1/4 justify-center bg-destructive px-1 text-[10px] font-bold text-highlight-foreground ring ring-background"
+                      aria-label={`${pendingTaskCount} pending tasks`}
+                    >
+                      {pendingTaskCount > 99 ? "99+" : pendingTaskCount}
+                    </BubbleReactions>
+                  ) : null}
+                </Button>
                 <Button
                   type="button"
                   variant={availabilityOpen ? "secondary" : "ghost"}
@@ -1950,6 +2245,7 @@ function InterviewsPageContent() {
                   {...timelinePlacementProps}
                   onSelectHistoryInterview={focusInterviewOnCalendar}
                   onScheduleCreated={handleScheduleCreated}
+                  onCreateTask={openCreateTask}
                 />
               ) : null}
               {calendarView === "day" ? (
@@ -1984,6 +2280,7 @@ function InterviewsPageContent() {
                   {...timelinePlacementProps}
                   onSelectHistoryInterview={focusInterviewOnCalendar}
                   onScheduleCreated={handleScheduleCreated}
+                  onCreateTask={openCreateTask}
                 />
               ) : null}
             </div>
@@ -2027,6 +2324,23 @@ function InterviewsPageContent() {
                     onClose={closeSidePanel}
                     onToggleQueueMode={handleToggleScheduleQueueMode}
                     placedIds={pendingPlacementIds}
+                  />
+                </div>
+                <div
+                  className={cn(
+                    "absolute inset-0 flex min-h-0 flex-col",
+                    sidePanel !== "tasks" && "hidden"
+                  )}
+                >
+                  <InterviewTasksPanel
+                    rows={taskRows}
+                    loading={taskLoading}
+                    status={taskStatus}
+                    pendingCount={pendingTaskCount}
+                    onStatusChange={setTaskStatus}
+                    onClose={closeSidePanel}
+                    onSelect={openTaskDetail}
+                    onCreate={openNewTask}
                   />
                 </div>
               </div>
@@ -2100,6 +2414,38 @@ function InterviewsPageContent() {
           onSaved={(description) => handleDescriptionSaved(descriptionRow._id, description)}
         />
       ) : null}
+      <CreateTaskDialog
+        open={createTaskOpen}
+        applicationId={editTask ? null : createTaskApplicationId}
+        taskId={editTask?._id ?? null}
+        task={editTask}
+        catalogReady
+        onOpenChange={(next) => {
+          if (!next) {
+            setCreateTaskOpen(false);
+            setEditTask(null);
+          }
+        }}
+        onCreated={() => {
+          const created = !editTask;
+          setCreateTaskOpen(false);
+          setEditTask(null);
+          if (created) setTaskStatus("pending");
+          setTaskListVersion((value) => value + 1);
+        }}
+      />
+      <TaskViewDialog
+        open={viewTask != null}
+        task={viewTask}
+        onOpenChange={(next) => {
+          if (!next) closeTaskDetail();
+        }}
+        onStatusChange={
+          viewTask ? (status) => handleTaskStatus(viewTask, status) : undefined
+        }
+        onEdit={isAdmin && viewTask ? () => handleEditTask(viewTask) : undefined}
+        onDelete={viewTask ? () => handleDeleteTask(viewTask) : undefined}
+      />
       <InterviewCalendarSettingsDialog
         open={settingsOpen}
         onOpenChange={setSettingsOpen}

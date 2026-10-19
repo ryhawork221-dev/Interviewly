@@ -331,12 +331,14 @@ function ApplicationPicker({
   profiles,
   disabled,
   onSelect,
+  onClear,
 }: {
   dialogOpen: boolean;
   selected: ApplicationChoice | null;
   profiles: ProfileOption[];
   disabled?: boolean;
   onSelect: (choice: ApplicationChoice) => void;
+  onClear: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -471,16 +473,26 @@ function ApplicationPicker({
                 <p className="truncate text-base leading-tight font-semibold">{selected.company}</p>
                 <p className="mt-0.5 truncate text-sm text-muted-foreground">{selected.title}</p>
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="shrink-0"
-                disabled={disabled}
-                onClick={() => setMenuOpen(true)}
-              >
-                Change
-              </Button>
+              <div className="flex shrink-0 gap-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={disabled}
+                  onClick={onClear}
+                >
+                  Remove
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={disabled}
+                  onClick={() => setMenuOpen(true)}
+                >
+                  Change
+                </Button>
+              </div>
             </div>
             <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
               <ProfileBadge
@@ -672,15 +684,19 @@ export function CreateTaskDialog({
       .catch(() => setAssignees([]));
 
     const fillTask = (row: TaskRecord) => {
-      setSelected({
-        id: row.applicationId,
-        company: row.company?.trim() || "Untitled company",
-        title: row.jobTitle?.trim() || "Untitled role",
-        profileId: row.profileId,
-        profileName: row.profileName,
-        profileColor: row.profileColor,
-        status: row.applicationStatus ?? "",
-      });
+      if (row.applicationId) {
+        setSelected({
+          id: row.applicationId,
+          company: row.company?.trim() || "Untitled company",
+          title: row.jobTitle?.trim() || "Untitled role",
+          profileId: row.profileId ?? "",
+          profileName: row.profileName,
+          profileColor: row.profileColor,
+          status: row.applicationStatus ?? "",
+        });
+      } else {
+        setSelected(null);
+      }
       if (TASK_TYPES.includes(row.type as TaskType)) setTypeValue(row.type as TaskType);
       setAssigneeId(row.assigneeId ?? "");
       setDescription(row.description ?? "");
@@ -744,16 +760,16 @@ export function CreateTaskDialog({
   const TypeIcon = TYPE_ICONS[typeValue];
 
   const formValid = Boolean(
-    selected && deadlineIso && typeValue && assigneeId.trim() && description.trim()
+    deadlineIso && typeValue && assigneeId.trim() && description.trim()
   );
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!formValid || !selected || !deadlineIso) return;
+    if (!formValid || !deadlineIso) return;
     setSaving(true);
     const input = {
-      applicationId: selected!.id,
-      deadline: deadlineIso!,
+      ...(selected ? { applicationId: selected.id } : {}),
+      deadline: deadlineIso,
       type: typeValue,
       assigneeId,
       description: description.trim(),
@@ -779,9 +795,10 @@ export function CreateTaskDialog({
       selected={selected}
       profiles={profiles}
       disabled={loadingApplication || loadingTask}
-        onSelect={(choice) => {
-          setSelected(choice);
-        }}
+      onSelect={(choice) => {
+        setSelected(choice);
+      }}
+      onClear={() => setSelected(null)}
     />
   );
 
@@ -795,7 +812,10 @@ export function CreateTaskDialog({
           <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-2 md:overflow-hidden">
             <div className="min-h-0 space-y-4 p-4 md:overflow-y-auto">
             <div className="space-y-2">
-              <Label>Application</Label>
+              <Label>
+                Application
+                <span className="ml-1.5 font-normal text-muted-foreground">Optional</span>
+              </Label>
               {applicationPicker}
             </div>
 
@@ -880,7 +900,7 @@ export function CreateTaskDialog({
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
                 placeholder="What needs to be done"
-                className="min-h-48 flex-1 resize-none field-sizing-fixed md:min-h-0"
+                className="min-h-48 flex-1 resize-none rounded-none border-0 bg-transparent px-0 shadow-none field-sizing-fixed focus-visible:border-transparent focus-visible:ring-0 md:min-h-0 dark:bg-transparent"
               />
             </div>
           </div>

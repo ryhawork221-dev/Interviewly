@@ -382,11 +382,11 @@ export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   overdue: "Overdue",
 };
 
-/** Work item tied to an application (assessment, async interview, or other). */
+/** Work item, optionally tied to an application (assessment, async interview, or other). */
 export interface TaskDoc {
   _id: ObjectId;
-  associatedApplication: ObjectId;
-  associatedProfile: ObjectId;
+  associatedApplication?: ObjectId | null;
+  associatedProfile?: ObjectId | null;
   /** Calendar day `yyyy-MM-dd` in the app timezone. Empty means no deadline. */
   deadline?: string | null;
   type: TaskType;

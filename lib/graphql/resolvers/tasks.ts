@@ -182,13 +182,26 @@ async function loadTaskAccess(ctx: GraphQLContext): Promise<TaskAccess> {
   };
 }
 
-/** Admins see every task. Others see tasks on an accessible profile assigned to an accessible person. */
+/** Admins see every task. Others see tasks assigned to an accessible person, on an accessible profile or with no application. */
 function taskScope(auth: TaskAccess): Document | null {
   if (auth.isAdmin) return {};
-  if (!auth.profileIds.length || !auth.intervieweeIds.length) return null;
+  if (!auth.intervieweeIds.length) return null;
+  const assigned = { assigneeId: { $in: auth.intervieweeIds } };
+  const unlinked = {
+    $or: [{ associatedProfile: null }, { associatedProfile: { $exists: false } }],
+  };
+  if (!auth.profileIds.length) return { $and: [assigned, unlinked] };
   return {
-    associatedProfile: { $in: auth.profileIds },
-    assigneeId: { $in: auth.intervieweeIds },
+    $and: [
+      assigned,
+      {
+        $or: [
+          { associatedProfile: { $in: auth.profileIds } },
+          { associatedProfile: null },
+          { associatedProfile: { $exists: false } },
+        ],
+      },
+    ],
   };
 }
 
@@ -244,9 +257,14 @@ function requireDescription(value: unknown): string {
   return text;
 }
 
-async function requireApplication(ctx: GraphQLContext, auth: TaskAccess, applicationId: string) {
-  const raw = applicationId.trim();
-  if (!raw || !ObjectId.isValid(raw)) throw badRequest("Valid application is required");
+async function resolveApplication(
+  ctx: GraphQLContext,
+  auth: TaskAccess,
+  applicationId: string | null | undefined
+) {
+  const raw = (applicationId ?? "").trim();
+  if (!raw) return null;
+  if (!ObjectId.isValid(raw)) throw badRequest("Valid application is required");
   const application = await ctx.db.collection(collections.applications).findOne(
     { _id: new ObjectId(raw) },
     { projection: { associatedProfile: 1, associatedJob: 1 } }
@@ -310,8 +328,8 @@ function serializeTask(doc: Document) {
   const createdAt = iso(doc.createdAt) ?? new Date(0).toISOString();
   return {
     _id: idString(doc._id),
-    applicationId: idString(doc.associatedApplication),
-    profileId: idString(doc.associatedProfile),
+    applicationId: doc.associatedApplication ? idString(doc.associatedApplication) : null,
+    profileId: doc.associatedProfile ? idString(doc.associatedProfile) : null,
     company: (job?.company ?? "").trim(),
     jobTitle: (job?.title ?? "").trim(),
     jobLink: (job?.link ?? "").trim() || null,
@@ -513,11 +531,7 @@ export const taskMutationResolvers = {
   createTask: requireAuth(async (_p: unknown, args: { input: TaskInput }, ctx: GraphQLContext) => {
     const auth = await loadTaskAccess(ctx);
     const input = args.input ?? {};
-    const { applicationId, profileOid } = await requireApplication(
-      ctx,
-      auth,
-      input.applicationId ?? ""
-    );
+    const linked = await resolveApplication(ctx, auth, input.applicationId);
     const type = normalizeType(input.type);
     const status = normalizeStatus(input.status);
     const assigneeId = await resolveAssignee(ctx, auth, input.assigneeId);
@@ -526,8 +540,8 @@ export const taskMutationResolvers = {
     const now = new Date();
     const times = stampTimes(status, now, null);
     const result = await ctx.db.collection(collections.tasks).insertOne({
-      associatedApplication: applicationId,
-      associatedProfile: profileOid,
+      associatedApplication: linked?.applicationId ?? null,
+      associatedProfile: linked?.profileOid ?? null,
       deadline: requireDeadline(input.deadline),
       type,
       assigneeId,
@@ -582,17 +596,13 @@ export const taskMutationResolvers = {
         return { ok: true };
       }
 
-      const { applicationId, profileOid } = await requireApplication(
-        ctx,
-        auth,
-        input.applicationId ?? ""
-      );
+      const linked = await resolveApplication(ctx, auth, input.applicationId);
       await ctx.db.collection(collections.tasks).updateOne(
         { _id: existing._id },
         {
           $set: {
-            associatedApplication: applicationId,
-            associatedProfile: profileOid,
+            associatedApplication: linked?.applicationId ?? null,
+            associatedProfile: linked?.profileOid ?? null,
             deadline: requireDeadline(input.deadline),
             type: normalizeType(input.type),
             assigneeId: await resolveAssignee(ctx, auth, input.assigneeId),

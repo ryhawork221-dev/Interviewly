@@ -186,7 +186,7 @@ export function ApplicationDetailsSidebar({
           />
         </div>
 
-        <Button variant="secondary" className="w-full" render={<Link href={`/tasks?new=1&applicationId=${applicationId}`} />}>
+        <Button variant="secondary" className="w-full" render={<Link href={`/interviews?tasks=1&new=1&applicationId=${applicationId}`} />}>
           New task
         </Button>
         <div className="flex gap-2">

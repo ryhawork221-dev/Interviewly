@@ -83,7 +83,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { CalendarPlus, CircleDot, Eye, RotateCcw, Trash2, User, Video, X } from "lucide-react";
+import { CalendarPlus, CircleDot, Eye, ListTodo, RotateCcw, Trash2, User, Video, X } from "lucide-react";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -397,6 +397,7 @@ function InterviewTimelineSlot({
   onSelectHistoryInterview,
   isLatestInterview,
   onScheduleCreated,
+  onCreateTask,
 }: {
   row: TimelineInterviewRow;
   headline: string;
@@ -442,6 +443,7 @@ function InterviewTimelineSlot({
   onSelectHistoryInterview?: (interview: ApplicationInterviewListRow) => void;
   isLatestInterview?: boolean;
   onScheduleCreated?: () => void;
+  onCreateTask?: (applicationId: string) => void;
 }) {
   const st = row.status;
   const isRescheduled = st === "rescheduled";
@@ -979,6 +981,12 @@ function InterviewTimelineSlot({
           <Eye />
           View
         </ContextMenuItem>
+        {onCreateTask && row.associatedApplication ? (
+          <ContextMenuItem onClick={() => onCreateTask(row.associatedApplication)}>
+            <ListTodo />
+            Create task
+          </ContextMenuItem>
+        ) : null}
         {showQueueActions ? (
           <>
             <ContextMenuItem
@@ -1239,6 +1247,7 @@ export function InterviewCalendarTimeline({
   onSlotGeometryCommit,
   onSelectHistoryInterview,
   onScheduleCreated,
+  onCreateTask,
 }: {
   mode: "week" | "day";
   columnDays: Date[];
@@ -1299,6 +1308,7 @@ export function InterviewCalendarTimeline({
   onSelectHistoryInterview?: (interview: ApplicationInterviewListRow) => void;
   /** After Schedule / Reschedule, e.g. open the schedule panel and refresh the queue. */
   onScheduleCreated?: () => void;
+  onCreateTask?: (applicationId: string) => void;
 }) {
   const now = useNowTick(60_000);
   const tz = useMemo(() => appTzAbbrev(), []);
@@ -1936,6 +1946,7 @@ export function InterviewCalendarTimeline({
                               ev.row._id
                             }
                             onScheduleCreated={onScheduleCreated}
+                            onCreateTask={onCreateTask}
                           />
                         );
                       })}

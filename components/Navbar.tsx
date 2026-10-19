@@ -30,13 +30,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { formatNavbarClockLabel } from "@/lib/appTimezone";
-import { loadInterviewsTodayCount, loadTasksPendingCount } from "@/lib/graphql/api";
+import { loadInterviewsTodayCount } from "@/lib/graphql/api";
 
 const userNavItems = [
   { href: "/dashboard", label: "Dashboard" },
   { href: "/applications", label: "Applications" },
   { href: "/interviews", label: "Interviews" },
-  { href: "/tasks", label: "Tasks" },
 ];
 
 function initialsFromEmail(email: string): string {
@@ -54,7 +53,6 @@ export function Navbar() {
   const router = useRouter();
   const { data: session } = useSession();
   const [todayInterviewCount, setTodayInterviewCount] = useState(0);
-  const [pendingTaskCount, setPendingTaskCount] = useState(0);
   const [clockNow, setClockNow] = useState<Date | null>(null);
   const [signOutOpen, setSignOutOpen] = useState(false);
 
@@ -75,11 +73,6 @@ export function Navbar() {
         setTodayInterviewCount(typeof data.count === "number" ? data.count : 0);
       })
       .catch(() => setTodayInterviewCount(0));
-    loadTasksPendingCount()
-      .then((count) => {
-        setPendingTaskCount(typeof count === "number" ? count : 0);
-      })
-      .catch(() => setPendingTaskCount(0));
   }, []);
 
   useEffect(() => {
@@ -126,16 +119,8 @@ export function Navbar() {
         <div className="flex items-center gap-1">
           {userNavItems.map((item) => {
             const isActive = pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href + "/"));
-            const badgeCount =
-              item.href === "/interviews"
-                ? todayInterviewCount
-                : item.href === "/tasks"
-                  ? pendingTaskCount
-                  : 0;
-            const badgeLabel =
-              item.href === "/tasks"
-                ? `${badgeCount} pending tasks`
-                : `${badgeCount} interviews today`;
+            const badgeCount = item.href === "/interviews" ? todayInterviewCount : 0;
+            const badgeLabel = `${badgeCount} interviews today`;
             return (
               <Button
                 key={item.href}
