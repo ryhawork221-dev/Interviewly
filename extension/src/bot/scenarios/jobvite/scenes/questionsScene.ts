@@ -84,8 +84,13 @@ export class JobviteQuestionsScene implements BotSceneHandler {
     const answers = loadPageAnswers();
     const fields = extractQuestions({ answers, loadSelectOptions: false });
     if (fields.length === 0) {
-      console.log("[bot] questions not ready — no required fields extracted yet");
-      return false;
+      // A prescreen can be entirely optional. Empty extract is valid once
+      // Send Application is on the page; keep waiting only if the step isn't ready.
+      if (!findVisiblePrimaryAction()) {
+        console.log("[bot] questions not ready — no required fields extracted yet");
+        return false;
+      }
+      return true;
     }
 
     const { valid, missing } = validateQuestions(fields, answers);

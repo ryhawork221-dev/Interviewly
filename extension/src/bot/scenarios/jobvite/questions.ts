@@ -154,7 +154,7 @@ export function validateQuestions(
   fields: BotFormField[],
   _answers: Record<string, string | string[]>
 ): { valid: boolean; missing: string[] } {
-  if (fields.length === 0) return { valid: false, missing: [] };
+  if (fields.length === 0) return { valid: true, missing: [] };
 
   const missing: string[] = [];
   for (const field of fields) {
