@@ -37,6 +37,7 @@ import { InterviewMonthGrid, monthGridDateRange } from "@/components/InterviewMo
 import { InterviewDescriptionSheet } from "@/components/InterviewDescriptionSheet";
 import { InterviewRecordingsDialog } from "@/components/InterviewRecordingsDialog";
 import type { ApplicationInterviewListRow } from "@/components/applicationDetailTypes";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { BubbleReactions } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import { Calendar, CalendarDayButton } from "@/components/ui/calendar";
@@ -234,6 +235,13 @@ function InterviewSideCalendar({
   );
 }
 
+function filterItemInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "?";
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return `${parts[0]![0] ?? ""}${parts[1]![0] ?? ""}`.toUpperCase();
+}
+
 function CalendarFilterSection({
   title,
   items,
@@ -245,7 +253,13 @@ function CalendarFilterSection({
   defaultOpen = true,
 }: {
   title: string;
-  items: { id: string; name: string; href?: string }[];
+  items: {
+    id: string;
+    name: string;
+    href?: string;
+    count?: number;
+    avatar?: string | null;
+  }[];
   hiddenIds: Set<string>;
   onToggle: (id: string) => void;
   onSetAllChecked: (checked: boolean) => void;
@@ -307,6 +321,10 @@ function CalendarFilterSection({
                   ? href
                   : `https://${href}`
                 : null;
+              const countLabel =
+                item.count
+                  ? `${item.count} interview${item.count === 1 ? "" : "s"}`
+                  : null;
               return (
                 <li key={item.id}>
                   <div className="flex items-center gap-0.5 rounded-md hover:bg-muted">
@@ -324,6 +342,23 @@ function CalendarFilterSection({
                       />
                       <span className="min-w-0 truncate">{item.name}</span>
                     </Label>
+                    {typeof item.count === "number" ? (
+                      <span
+                        className="min-w-4 shrink-0 px-0.5 text-right text-xs font-medium tabular-nums text-foreground"
+                        title={countLabel ?? undefined}
+                        aria-label={countLabel ?? undefined}
+                      >
+                        {item.count > 0 ? item.count : null}
+                      </span>
+                    ) : null}
+                    {"avatar" in item ? (
+                      <Avatar className="ml-1.5 mr-0.5 size-5 border-0">
+                        <AvatarImage src={resolveAvatarUrl(item.avatar)} alt="" />
+                        <AvatarFallback className="text-[9px]">
+                          {filterItemInitials(item.name)}
+                        </AvatarFallback>
+                      </Avatar>
+                    ) : null}
                     {externalHref ? (
                       <Button
                         variant="ghost"
@@ -1141,6 +1176,27 @@ function InterviewsPageContent() {
     return "—";
   }, [intervieweeMap]);
 
+  const rangeInterviewCounts = useMemo(() => {
+    const byInterviewee = new Map<string, number>();
+    const byProfile = new Map<string, number>();
+    for (const row of interviews) {
+      if (!visibleStatuses.has(row.status)) continue;
+      const day = interviewDayKey(row.interview?.date);
+      if (!day || day < fetchRange.dateFrom || day > fetchRange.dateTo) continue;
+      const intervieweeKey = interviewIntervieweeKey(row.interview ?? undefined);
+      if (intervieweeKey) {
+        byInterviewee.set(intervieweeKey, (byInterviewee.get(intervieweeKey) ?? 0) + 1);
+      }
+      if (row.associatedProfile) {
+        byProfile.set(
+          row.associatedProfile,
+          (byProfile.get(row.associatedProfile) ?? 0) + 1,
+        );
+      }
+    }
+    return { byInterviewee, byProfile };
+  }, [interviews, visibleStatuses, fetchRange.dateFrom, fetchRange.dateTo]);
+
   const intervieweeFilterItems = useMemo(() => {
     const map = new Map<string, string>();
     for (const p of interviewees) {
@@ -1153,9 +1209,14 @@ function InterviewsPageContent() {
       map.set(key, label !== "—" ? label : key);
     }
     return [...map.entries()]
-      .map(([id, name]) => ({ id, name }))
+      .map(([id, name]) => ({
+        id,
+        name,
+        count: rangeInterviewCounts.byInterviewee.get(id) ?? 0,
+        avatar: avatarMap[id] ?? null,
+      }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [interviewees, interviews, whoLabel]);
+  }, [interviewees, interviews, whoLabel, rangeInterviewCounts, avatarMap]);
 
   const profileFilterItems = useMemo(() => {
     const ids = new Set<string>();
@@ -1168,9 +1229,10 @@ function InterviewsPageContent() {
         id,
         name: profileMap[id] || id,
         href: profileDetailLinks[id] || undefined,
+        count: rangeInterviewCounts.byProfile.get(id) ?? 0,
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [interviews, profiles, profileMap, profileDetailLinks]);
+  }, [interviews, profiles, profileMap, profileDetailLinks, rangeInterviewCounts]);
 
   const toggleHiddenInterviewee = useCallback((id: string) => {
     setHiddenIntervieweeIds((prev) => {
