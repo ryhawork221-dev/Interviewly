@@ -418,15 +418,26 @@ export function isSubmitButtonEnabled(): boolean {
 
 // --- Cloudflare Turnstile --------------------------------------------------
 
+function turnstileResponseInput(): HTMLInputElement | null {
+  return document.querySelector<HTMLInputElement>('input[name="cf-turnstile-response"]');
+}
+
 /** Parent of the hidden `cf-turnstile-response` input (widget host). */
 export function getTurnstileContainer(): HTMLElement | null {
-  const input = document.querySelector<HTMLInputElement>('input[name="cf-turnstile-response"]');
+  const input = turnstileResponseInput();
   if (!input) return null;
   return input.parentElement;
 }
 
-/** True when the Turnstile widget host has non-zero height (challenge visible). */
+/** True once Cloudflare has written a token. The widget stays visible after that. */
+export function isTurnstileSolved(): boolean {
+  return (turnstileResponseInput()?.value ?? "").trim().length > 0;
+}
+
+/** True when an unsolved Turnstile widget is on screen. A filled token is not a captcha. */
 export function hasTurnstileCaptcha(): boolean {
+  if (isTurnstileSolved()) return false;
+
   const container = getTurnstileContainer();
   if (!container) return false;
 

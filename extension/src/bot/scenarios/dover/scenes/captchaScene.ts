@@ -1,7 +1,7 @@
 import { requestRealMouseClick } from "../../../contentRequests";
 import { sleep } from "../../../util";
 import type { BotSceneHandler } from "../../base";
-import { hasTurnstileCaptcha, turnstileClickPoint } from "../dom";
+import { clickSubmit, hasTurnstileCaptcha, isTurnstileSolved, turnstileClickPoint } from "../dom";
 
 const CLICK_DELAY_MS = 1000;
 
@@ -14,6 +14,7 @@ export class DoverCaptchaScene implements BotSceneHandler {
   }
 
   async validate(): Promise<boolean> {
+    if (isTurnstileSolved()) return true;
     if (!hasTurnstileCaptcha()) {
       console.log("[bot] captcha not ready — turnstile container missing or empty");
       return false;
@@ -22,6 +23,12 @@ export class DoverCaptchaScene implements BotSceneHandler {
   }
 
   async next(): Promise<void> {
+    if (isTurnstileSolved()) {
+      console.log("[bot] turnstile solved — submitting application");
+      if (!clickSubmit()) throw new Error("Dover Apply button not found or disabled");
+      return;
+    }
+
     await sleep(CLICK_DELAY_MS);
 
     const point = turnstileClickPoint();
@@ -29,6 +36,16 @@ export class DoverCaptchaScene implements BotSceneHandler {
 
     console.log("[bot] turnstile trusted click", point);
     await requestRealMouseClick(point.x, point.y);
+
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline && !isTurnstileSolved()) {
+      await sleep(200);
+    }
+
+    if (!isTurnstileSolved()) return;
+
+    console.log("[bot] turnstile solved — submitting application");
+    if (!clickSubmit()) throw new Error("Dover Apply button not found or disabled");
   }
 }
 
