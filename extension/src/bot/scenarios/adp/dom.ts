@@ -1177,13 +1177,51 @@ function textOfSelector(selector: string): string {
   return document.querySelector(selector)?.textContent?.replace(/\s+/g, " ").trim() ?? "";
 }
 
+function elementSays(el: Element | null, pattern: RegExp): boolean {
+  if (!el) return false;
+  const label = `${el.getAttribute("aria-label") ?? ""} ${el.textContent ?? ""}`;
+  return pattern.test(label);
+}
+
+/** BrightJump slide-in after submit (`sdf-alert#app-submitted`). */
+function hasApplicationSubmittedAlert(): boolean {
+  return elementSays(document.getElementById("app-submitted"), /application\s+submitted/i);
+}
+
+function successCardText(): { header: string; message: string } {
+  const header =
+    textOfSelector(".success-card .success-message-container .message-header") ||
+    textOfSelector(".success-card .message-header");
+  const message =
+    textOfSelector(".success-card .success-message-container .message") ||
+    textOfSelector(".success-card .message");
+  return { header, message };
+}
+
+/**
+ * Post-submit Work Opportunity Tax Credit card ("Almost there!").
+ * ADP swaps the wizard for this prompt; the survey itself is not part of apply.
+ */
+function hasPostSubmitWotcCard(): boolean {
+  if (document.getElementById("jobApplicationSubmit")) return false;
+  const card = document.querySelector(
+    ".complete-wotc-surver-container, #complete_wotc_survey_continue_btn"
+  );
+  if (!card) return false;
+  const { header, message } = successCardText();
+  const blob = `${header} ${message} ${card.textContent ?? ""}`;
+  return /almost there|one more step|work opportunity tax credit/i.test(blob);
+}
+
 /** ADP application submit success (postLogin thank-you card or in-flow confirmation). */
 export function isAdpSubmitSuccess(): boolean {
+  if (hasApplicationSubmittedAlert()) return true;
+
   if (document.querySelector("#postLogin_root")) {
     if (document.querySelector("#recruitment_success_viewCareerCenter")) return true;
-    const header = textOfSelector(".success-card .success-message-container .message-header");
-    const message = textOfSelector(".success-card .success-message-container .message");
+    const { header, message } = successCardText();
     if (/thank\s*you/i.test(header) && /received your application/i.test(message)) return true;
+    if (hasPostSubmitWotcCard()) return true;
   }
 
   // Job description page after a prior apply — status chip "Application Submitted".
