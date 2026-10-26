@@ -41,15 +41,14 @@ export function hasPersonalInfoStep(): boolean {
 }
 
 export async function fillPersonalInfoForm(profile: BotProfileDetail): Promise<void> {
-  await fillSelect(ADP_PROFILE_INPUTS.country, pickUnitedStates, { force: true });
+  await fillSelect(ADP_PROFILE_INPUTS.country, pickUnitedStates);
 
-  const stateValue = profile.county?.trim() + " - " + profile.state?.trim();  // NY - New York
-  if (stateValue) {
-    await fillSelect(
-      ADP_PROFILE_INPUTS.state,
-      (options) => pickProfileState(options, stateValue),
-      { force: true }
+  const state = profile.state?.trim() ?? "";
+  if (state) {
+    const filled = await fillSelect(ADP_PROFILE_INPUTS.state, (options) =>
+      pickProfileState(options, state)
     );
+    if (!filled) console.log("[bot] ADP state not selected", state);
   }
 
   const values = buildProfileValues(profile);

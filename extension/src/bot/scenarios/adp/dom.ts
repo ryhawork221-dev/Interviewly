@@ -309,13 +309,17 @@ export function clickWizardNext(): boolean {
 
 // --- React-select (MDFSelectBox) and VDL dropdown ---------------------------
 
-type AdpSelectKind = "mdf" | "vdl";
+type AdpSelectKind = "mdf" | "vdl" | "wfn";
+
+const EMPTY_SELECT_LABEL =
+  /^(choose an option|select currency type|select one\.{0,3}|--\s*select one\s*--)$/i;
 
 function adpSelectKind(id: string): AdpSelectKind | null {
   const el = document.getElementById(id);
   if (!el) return null;
   if (el instanceof HTMLInputElement) return "mdf";
   if (el.getAttribute("role") === "combobox" && el.querySelector(".vdl-dropdown-list")) return "vdl";
+  if (el.tagName.toLowerCase() === "wfn-dropdown-list") return "wfn";
   return null;
 }
 
@@ -356,15 +360,16 @@ function vdlDropdownSelectedLabel(inputId: string): string {
 }
 
 function adpSelectSelectedLabel(inputId: string): string {
-  if (adpSelectKind(inputId) === "vdl") return vdlDropdownSelectedLabel(inputId);
+  const kind = adpSelectKind(inputId);
+  if (kind === "vdl") return vdlDropdownSelectedLabel(inputId);
+  if (kind === "wfn") return sdfSelectSelectedText(inputId) || wfnDropdownValue(inputId);
   return mdfSelectedLabel(inputId);
 }
 
 export function mdfSelectHasValue(inputId: string): boolean {
   const label = adpSelectSelectedLabel(inputId);
   if (!label) return false;
-  if (/^--select one--$/i.test(label)) return false;
-  if (/^select currency type$/i.test(label)) return false;
+  if (EMPTY_SELECT_LABEL.test(label)) return false;
   return true;
 }
 
@@ -499,6 +504,7 @@ async function clearSelect(inputId: string): Promise<boolean> {
   const kind = adpSelectKind(inputId);
   if (kind === "vdl") return clearVdlDropdown(inputId);
   if (kind === "mdf") return clearMdfSelect(inputId);
+  if (kind === "wfn") return clearWfnDropdown(inputId);
   return false;
 }
 
@@ -547,6 +553,75 @@ async function fillVdlDropdownSelect(
   return ok && mdfSelectHasValue(inputId);
 }
 
+async function clearWfnDropdown(inputId: string): Promise<boolean> {
+  if (!mdfSelectHasValue(inputId)) return true;
+  const host = wfnDropdownHost(inputId);
+  if (!host) return false;
+  try {
+    (host as HTMLElement & { value?: string }).value = "";
+  } catch {
+    /* ignore */
+  }
+  host.setAttribute("value", "");
+  host.dispatchEvent(new Event("input", { bubbles: true }));
+  host.dispatchEvent(new Event("change", { bubbles: true }));
+  await sleep(100);
+  return !mdfSelectHasValue(inputId);
+}
+
+/** State / territory uses wfn-dropdown-list → sdf-select-simple, options in a portal. */
+async function fillWfnDropdownSelect(
+  inputId: string,
+  picker: (options: string[]) => string
+): Promise<boolean> {
+  if (!(await openSdfSelect(inputId))) return false;
+  clearSdfSelectFilter(inputId);
+  await sleep(50);
+
+  const items = await waitForSdfSelectItems(inputId);
+  const options = items
+    .map((item) => (item.textContent ?? "").replace(/\s+/g, " ").trim())
+    .filter((text) => text.length > 0 && !EMPTY_SELECT_LABEL.test(text));
+  const choice = picker(options);
+  if (!choice) {
+    closeSdfSelect(inputId);
+    return false;
+  }
+
+  const match = findSdfSelectItem(items, choice);
+  if (match) {
+    clickSdfSelectItem(match);
+    await sleep(250);
+  }
+
+  if (!sdfSelectHasValue(inputId) && match) {
+    const optionValue = (match.getAttribute("value") ?? "").trim();
+    if (optionValue) applyWfnDropdownValue(inputId, optionValue);
+    await sleep(150);
+  }
+
+  const ok = sdfSelectHasValue(inputId) || mdfSelectHasValue(inputId);
+  if (ok) closeSdfSelect(inputId);
+  return ok;
+}
+
+function applyWfnDropdownValue(selectId: string, value: string): void {
+  const outer = wfnDropdownHost(selectId);
+  const inner = sdfSelectHost(selectId);
+  for (const host of [outer, inner]) {
+    if (!host) continue;
+    try {
+      (host as HTMLElement & { value?: string }).value = value;
+    } catch {
+      /* ignore */
+    }
+    host.setAttribute("value", value);
+    host.dispatchEvent(new Event("input", { bubbles: true }));
+    host.dispatchEvent(new Event("change", { bubbles: true }));
+    host.dispatchEvent(new CustomEvent("sdfChange", { bubbles: true, detail: { value } }));
+  }
+}
+
 export async function fillSelect(
   inputId: string,
   picker: (options: string[]) => string,
@@ -561,6 +636,7 @@ export async function fillSelect(
   const kind = adpSelectKind(inputId);
   if (kind === "vdl") return fillVdlDropdownSelect(inputId, picker);
   if (kind === "mdf") return fillMdfSelect(inputId, picker);
+  if (kind === "wfn") return fillWfnDropdownSelect(inputId, picker);
 
   const el = document.getElementById(inputId);
   console.warn("[bot] fillSelect unsupported element", {
@@ -643,21 +719,27 @@ export function pickUnitedStatesDollar(options: string[]): string {
   return options[0] ?? "";
 }
 
+/** Match "Texas" or "TX" to ADP options like "TX - Texas". */
 export function pickProfileState(options: string[], state: string): string {
-  const target = state.trim();
-  if (!target) return options[options.length - 1] ?? "";
+  const target = state.trim().toLowerCase();
+  if (!target) return "";
 
-  const lower = target.toLowerCase();
-  const exact = options.find((o) => o.trim().toLowerCase() === lower);
+  const exact = options.find((o) => o.trim().toLowerCase() === target);
   if (exact) return exact;
+
+  const dashed = options.find((o) => {
+    const parts = o.split(/\s[-–—]\s/).map((part) => part.trim().toLowerCase());
+    if (parts.length !== 2) return false;
+    const [code, name] = parts;
+    return code === target || name === target;
+  });
+  if (dashed) return dashed;
 
   const wordStart = options.find((o) => {
     const ol = o.trim().toLowerCase();
-    return ol === lower || ol.startsWith(`${lower} `) || ol.startsWith(`${lower}(`);
+    return ol.startsWith(`${target} `) || ol.startsWith(`${target}(`);
   });
-  if (wordStart) return wordStart;
-
-  return options[options.length - 1] ?? "";
+  return wordStart ?? "";
 }
 
 export function pickMaleGender(options: string[]): string {
@@ -673,14 +755,37 @@ export function pickNotHispanicEthnicity(options: string[]): string {
 
 // --- sdf-select-simple ------------------------------------------------------
 
-function sdfSelectRoot(selectId: string): ParentNode | null {
-  const select = document.getElementById(selectId);
-  return select?.shadowRoot ?? select;
+function wfnDropdownHost(selectId: string): HTMLElement | null {
+  const el = document.getElementById(selectId);
+  if (!(el instanceof HTMLElement)) return null;
+  if (el.tagName.toLowerCase() !== "wfn-dropdown-list") return null;
+  return el;
 }
 
+function wfnDropdownValue(selectId: string): string {
+  const host = wfnDropdownHost(selectId);
+  if (!host) return "";
+  const prop = (host as HTMLElement & { value?: unknown }).value;
+  const fromProp = typeof prop === "string" ? prop.trim() : "";
+  return fromProp || (host.getAttribute("value") ?? "").trim();
+}
+
+/** sdf-select-simple, or the one nested in a wfn-dropdown-list shadow root. */
 function sdfSelectHost(selectId: string): (HTMLElement & { value?: string }) | null {
   const el = document.getElementById(selectId);
-  return el instanceof HTMLElement ? (el as HTMLElement & { value?: string }) : null;
+  if (!(el instanceof HTMLElement)) return null;
+  if (el.tagName.toLowerCase() === "wfn-dropdown-list") {
+    const inner =
+      el.shadowRoot?.querySelector("sdf-select-simple") ?? el.querySelector("sdf-select-simple");
+    if (inner instanceof HTMLElement) return inner as HTMLElement & { value?: string };
+  }
+  return el as HTMLElement & { value?: string };
+}
+
+function sdfSelectRoot(selectId: string): ParentNode | null {
+  const host = sdfSelectHost(selectId);
+  if (!host) return null;
+  return host.shadowRoot ?? host;
 }
 
 function sdfSelectSelectedText(selectId: string): string {
@@ -690,17 +795,18 @@ function sdfSelectSelectedText(selectId: string): string {
   const selected = trigger?.querySelector("#selected-label, .selected-label");
   if (selected) {
     const text = (selected.textContent ?? "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
-    if (text) return text;
+    if (text && !EMPTY_SELECT_LABEL.test(text)) return text;
   }
   const placeholder = trigger?.querySelector("#select-placeholder");
   const text = (placeholder?.textContent ?? "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
-  if (text && !/choose an option|select currency type/i.test(text)) return text;
+  if (text && !EMPTY_SELECT_LABEL.test(text)) return text;
   return "";
 }
 
 export function sdfSelectHasValue(selectId: string): boolean {
   const text = sdfSelectSelectedText(selectId);
-  return text.length > 0 && !/choose an option|select currency type/i.test(text);
+  if (text.length > 0 && !EMPTY_SELECT_LABEL.test(text)) return true;
+  return wfnDropdownValue(selectId).length > 0;
 }
 
 function sdfSelectIsOpen(selectId: string): boolean {
@@ -818,11 +924,14 @@ async function resetSdfSelectValue(selectId: string): Promise<void> {
 }
 
 function clickSdfSelectItem(el: HTMLElement): void {
-  el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
-  el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
-  el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true }));
-  el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true }));
-  el.click();
+  const inner = el.shadowRoot?.querySelector<HTMLElement>("#content");
+  const target = inner ?? el;
+  target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, composed: true }));
+  target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, composed: true }));
+  target.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, composed: true }));
+  target.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, composed: true }));
+  target.click();
+  if (target !== el) el.click();
 }
 
 function findSdfSelectItem(items: HTMLElement[], value: string): HTMLElement | null {
