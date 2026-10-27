@@ -64,6 +64,7 @@ type SearchApplication = {
   bot: boolean;
   createdAt: string;
   updatedAt: string;
+  appliedAt?: string | null;
 };
 
 function formatShortDate(iso?: string | null): string {
@@ -452,7 +453,7 @@ export function InterviewCalendarSearch({
                         Created
                       </th>
                       <th className="w-0 whitespace-nowrap px-1.5 py-2 font-medium">
-                        Updated
+                        Applied
                       </th>
                       <th className="px-2 py-2 font-medium" />
                     </tr>
@@ -485,7 +486,7 @@ export function InterviewCalendarSearch({
                           statusLabel={appStatusLabel(app.status)}
                           bot={Boolean(app.bot)}
                           createdAt={formatShortDate(app.createdAt)}
-                          updatedAt={formatShortDate(app.updatedAt)}
+                          appliedAt={formatShortDate(app.appliedAt)}
                           interviews={interviews}
                           menuDisabled={Boolean(schedulingId)}
                           scheduleBusy={busy}
@@ -560,7 +561,7 @@ function AppResultRows({
   statusLabel,
   bot,
   createdAt,
-  updatedAt,
+  appliedAt,
   interviews,
   menuDisabled,
   scheduleBusy,
@@ -584,7 +585,7 @@ function AppResultRows({
   statusLabel: string;
   bot: boolean;
   createdAt: string;
-  updatedAt: string;
+  appliedAt: string;
   interviews: ApplicationInterviewListRow[];
   menuDisabled: boolean;
   scheduleBusy: boolean;
@@ -639,7 +640,7 @@ function AppResultRows({
           {createdAt}
         </td>
         <td className="w-0 whitespace-nowrap px-1.5 py-2 text-muted-foreground tabular-nums">
-          {updatedAt}
+          {appliedAt}
         </td>
         <td className="px-2 py-1">
           <DropdownMenu modal={false}>

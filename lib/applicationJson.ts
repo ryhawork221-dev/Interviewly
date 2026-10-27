@@ -129,6 +129,8 @@ export function serializeApplication(doc: WithId<Document>) {
     resume: normalizeResumeBody(doc.resume),
     createdAt: toIso(doc.createdAt),
     updatedAt: toIso(doc.updatedAt),
+    appliedAt: doc.appliedAt ? toIso(doc.appliedAt) : null,
+    acceptedAt: doc.acceptedAt ? toIso(doc.acceptedAt) : null,
     status: typeof doc.status === "string" ? doc.status : "applying",
     bot: doc.bot === true,
     bidder: doc.bidder ? oidToString(doc.bidder) : null,

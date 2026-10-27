@@ -18,6 +18,7 @@ import {
 import {
   INTERVIEW_TAB_STATUSES,
   INTERVIEW_WORKFLOW_STATUSES,
+  applicationStatusTimestamps,
   type AssociatedJob,
   type InterviewDetails,
   type InterviewWorkflowStatus,
@@ -423,7 +424,13 @@ export const interviewMutationResolvers = {
       const now = new Date();
       await ctx.db.collection(collections.applications).updateOne(
         { _id: appOid },
-        { $set: { status: "accepted", updatedAt: now } }
+        {
+          $set: {
+            status: "accepted",
+            updatedAt: now,
+            ...applicationStatusTimestamps("accepted", now),
+          },
+        }
       );
 
       if (existing) {

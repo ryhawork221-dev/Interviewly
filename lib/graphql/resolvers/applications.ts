@@ -5,6 +5,7 @@ import { resolveTemplateIdForProfile } from "@/lib/resolveApplicationTemplate";
 import {
   APPLICATION_STATUSES,
   DEFAULT_APPLICATION_STATUS,
+  applicationStatusTimestamps,
   type ApplicationQuestion,
   type ApplicationStatus,
   type AssociatedJob,
@@ -316,6 +317,7 @@ export const applicationMutationResolvers = {
         bot: bot === true,
         createdAt: now,
         updatedAt: now,
+        ...applicationStatusTimestamps(nextStatus, now),
       };
       if (nextStatus === "applied" && bot !== true) {
         const actor = await ctx.loadUser();
@@ -399,6 +401,7 @@ export const applicationMutationResolvers = {
         coverLetter,
       } = args.input;
 
+      const now = new Date();
       const update: {
         associatedJob?: AssociatedJob;
         resume?: ResumeData;
@@ -410,7 +413,9 @@ export const applicationMutationResolvers = {
         bidder?: ObjectId;
         questions?: ApplicationQuestion[];
         coverLetter?: string;
-      } = { updatedAt: new Date() };
+        appliedAt?: Date;
+        acceptedAt?: Date;
+      } = { updatedAt: now };
 
       const hasJobPayload =
         company !== undefined || title !== undefined || resume !== undefined;
@@ -439,6 +444,7 @@ export const applicationMutationResolvers = {
         const normalized = normalizeStatus(status);
         if (!normalized) throw badRequest("Invalid status");
         update.status = normalized;
+        Object.assign(update, applicationStatusTimestamps(normalized, now));
         const nextBot = update.bot !== undefined ? update.bot : application.bot === true;
         if (normalized === "applied" && !nextBot && user._id) {
           update.bidder = user._id as ObjectId;
@@ -489,13 +495,21 @@ export const applicationMutationResolvers = {
       const oids = parseApplicationObjectIds(args.ids);
       if (!oids.length) throw badRequest("No valid IDs");
 
-      const update: { updatedAt: Date; status?: ApplicationStatus; bot?: boolean } = {
-        updatedAt: new Date(),
+      const now = new Date();
+      const update: {
+        updatedAt: Date;
+        status?: ApplicationStatus;
+        bot?: boolean;
+        appliedAt?: Date;
+        acceptedAt?: Date;
+      } = {
+        updatedAt: now,
       };
       if (args.status !== undefined) {
         const normalized = normalizeStatus(args.status);
         if (!normalized) throw badRequest("Invalid status");
         update.status = normalized;
+        Object.assign(update, applicationStatusTimestamps(normalized, now));
       }
       if (args.bot !== undefined) {
         if (!ctx.isAdmin) throw forbidden("Admin only");

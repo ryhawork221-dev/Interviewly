@@ -3,7 +3,7 @@
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 
-function formatApplicationDateTime(iso: string | undefined): string {
+function formatApplicationDateTime(iso: string | null | undefined): string {
   if (!iso) return "—";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "—";
@@ -11,7 +11,7 @@ function formatApplicationDateTime(iso: string | undefined): string {
 }
 
 interface ApplicationDateTimeProps {
-  value?: string;
+  value?: string | null;
   className?: string;
 }
 

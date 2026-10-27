@@ -94,6 +94,7 @@ interface Application {
   bot: boolean;
   createdAt: string;
   updatedAt: string;
+  appliedAt?: string | null;
   profileName?: string;
 }
 
@@ -714,18 +715,18 @@ function ApplicationsPageContent() {
         cell: ({ row }) => <ApplicationDateTime value={row.original.createdAt} />,
       },
       {
-        id: "updatedAt",
-        accessorKey: "updatedAt",
+        id: "appliedAt",
+        accessorKey: "appliedAt",
         meta: {
-          label: "Updated",
+          label: "Applied",
           widthRatio: 1,
           truncate: false,
         },
         enableColumnFilter: false,
         header: ({ column }) => (
-          <DataTableColumnHeader column={column} label="Updated" />
+          <DataTableColumnHeader column={column} label="Applied" />
         ),
-        cell: ({ row }) => <ApplicationDateTime value={row.original.updatedAt} />,
+        cell: ({ row }) => <ApplicationDateTime value={row.original.appliedAt} />,
       },
       {
         id: "actions",

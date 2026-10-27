@@ -117,6 +117,8 @@ export const typeDefs = /* GraphQL */ `
     resume: Resume!
     createdAt: DateTime!
     updatedAt: DateTime!
+    appliedAt: DateTime
+    acceptedAt: DateTime
     status: ApplicationStatus!
     bot: Boolean!
     bidder: ID

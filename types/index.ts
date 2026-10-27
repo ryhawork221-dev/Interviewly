@@ -339,8 +339,22 @@ export interface ApplicationDoc {
   questions?: ApplicationQuestion[];
   /** Cover letter text when a file-type screening question was answered. */
   coverLetter?: string;
+  /** Set/updated when status is marked applied. */
+  appliedAt?: Date;
+  /** Set/updated when status is marked accepted. */
+  acceptedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
+}
+
+/** Timestamp fields to set when an application is marked applied or accepted. */
+export function applicationStatusTimestamps(
+  status: ApplicationStatus,
+  now: Date = new Date()
+): { appliedAt?: Date; acceptedAt?: Date } {
+  if (status === "applied") return { appliedAt: now };
+  if (status === "accepted") return { acceptedAt: now };
+  return {};
 }
 
 /** One interview round / workflow row; links to an application. */

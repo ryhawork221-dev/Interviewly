@@ -76,6 +76,8 @@ const APPLICATION_FIELDS = `
   }
   createdAt
   updatedAt
+  appliedAt
+  acceptedAt
   status
   bot
   templateId
@@ -99,6 +101,8 @@ const APPLICATION_LIST_FIELDS = `
   }
   createdAt
   updatedAt
+  appliedAt
+  acceptedAt
   status
   bot
   schedulingInterviewId

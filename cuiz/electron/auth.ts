@@ -301,6 +301,9 @@ export function signOut(): void {
 
 export async function beginSignIn(): Promise<void> {
   lastError = null
-  const opened = shell.openExternal(`${mainUrl()}/auth/desktop`)
-  if (opened === false) throw new Error("Could not open the browser.")
+  try {
+    await shell.openExternal(`${mainUrl()}/auth/desktop`)
+  } catch {
+    throw new Error("Could not open the browser.")
+  }
 }
