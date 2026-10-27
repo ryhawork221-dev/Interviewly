@@ -149,6 +149,16 @@ export function InterviewDescriptionSheet({
     }
   };
 
+  const openCuiz = () => {
+    const applicationId = row.associatedApplication?.trim() ?? "";
+    if (!/^[a-f0-9]{24}$/i.test(applicationId)) {
+      setError("Could not open Cuiz");
+      return;
+    }
+    setError("");
+    window.location.href = `cuiz://mode?applicationId=${applicationId}`;
+  };
+
   const company = row.associatedJob?.company?.trim() || "—";
   const profileName = profileMap[row.associatedProfile] ?? row.associatedProfile;
   const who = intervieweeName.trim() && intervieweeName.trim() !== "—" ? intervieweeName.trim() : "—";
@@ -227,7 +237,15 @@ export function InterviewDescriptionSheet({
           />
         </div>
 
-        <SheetFooter className="shrink-0 border-t px-4 py-4">
+        <SheetFooter className="shrink-0 flex-col gap-2 border-t px-4 py-4">
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full"
+            onClick={openCuiz}
+          >
+            Open Cuiz
+          </Button>
           <Button type="button" className="w-full" onClick={onOpenInterview}>
             Open interview
           </Button>

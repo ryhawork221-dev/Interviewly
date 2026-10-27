@@ -1,6 +1,8 @@
 import { useState } from "react"
 import { Check, Plus, Trash2 } from "lucide-react"
+import { Badge } from "../components/ui/badge"
 import { Button } from "../components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card"
 import { Input } from "../components/ui/input"
 import type { Provider } from "../settings/types"
 import type { useAppSettings } from "../settings/useAppSettings"
@@ -38,9 +40,11 @@ const ModelsManager: React.FC<Pick<SettingsApi, "settings" | "select" | "addKey"
       </div>
 
       <div className="grid items-start gap-4 lg:grid-cols-2">
-        <section className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
-          <h2 className="text-sm font-medium">Model</h2>
-          <div className="mt-3 flex flex-col gap-3">
+        <Card>
+          <CardHeader>
+            <CardTitle>Model</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
             {groups.map((group) => (
               <div key={group.provider}>
                 <p className="mb-2 text-xs text-white/40">{group.label}</p>
@@ -50,30 +54,24 @@ const ModelsManager: React.FC<Pick<SettingsApi, "settings" | "select" | "addKey"
                     .map((item) => {
                       const selected = item.id === settings.selectedModel
                       return (
-                        <button
+                        <Button
                           key={item.id}
-                          type="button"
+                          variant={selected ? "secondary" : "outline"}
                           aria-pressed={selected}
                           onClick={() => {
                             setCustomModel("")
                             void select({ model: item.id })
                           }}
-                          className={cn(
-                            "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm",
-                            selected
-                              ? "border-[#3b82f6] bg-[#2563eb]/20 text-white"
-                              : "border-white/10 text-white/75 hover:bg-white/5"
-                          )}
+                          className={cn("h-auto rounded-full px-3 py-1.5", selected && "border-[#3b82f6] bg-[#2563eb]/20 hover:bg-[#2563eb]/20")}
                         >
                           {selected && <Check className="h-3.5 w-3.5 text-[#60a5fa]" />}
                           {item.label}
-                        </button>
+                        </Button>
                       )
                     })}
                 </div>
               </div>
             ))}
-          </div>
           <form
             className="mt-4 flex gap-2"
             onSubmit={(event) => {
@@ -93,10 +91,14 @@ const ModelsManager: React.FC<Pick<SettingsApi, "settings" | "select" | "addKey"
               Use
             </Button>
           </form>
-        </section>
+          </CardContent>
+        </Card>
 
-        <section className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
-          <h2 className="text-sm font-medium">API key</h2>
+        <Card>
+          <CardHeader>
+            <CardTitle>API key</CardTitle>
+          </CardHeader>
+          <CardContent>
           {!activeKey && <p className="mt-2 text-sm text-amber-100/90">Add a key for this model.</p>}
           <div className="mt-3 flex flex-col gap-1.5">
             {settings.keys.length === 0 && <p className="text-sm text-white/40">No keys yet.</p>}
@@ -110,11 +112,11 @@ const ModelsManager: React.FC<Pick<SettingsApi, "settings" | "select" | "addKey"
                     selected ? "bg-[#2563eb]/15" : "hover:bg-white/5"
                   )}
                 >
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost"
                     aria-pressed={selected}
                     onClick={() => void select({ keyId: item.id })}
-                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    className="h-auto min-w-0 flex-1 justify-start gap-2 px-0 font-normal hover:bg-transparent"
                   >
                     <span
                       className={cn(
@@ -125,17 +127,12 @@ const ModelsManager: React.FC<Pick<SettingsApi, "settings" | "select" | "addKey"
                       {selected && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
                     </span>
                     <span className="min-w-0 truncate text-sm">{item.name}</span>
-                    <span className="shrink-0 text-xs text-white/40">{item.provider === "gemini" ? "Gemini" : "OpenAI"}</span>
+                    <Badge className="shrink-0">{item.provider === "gemini" ? "Gemini" : "OpenAI"}</Badge>
                     <span className="ml-auto shrink-0 text-xs text-white/35">{item.hint}</span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${item.name}`}
-                    onClick={() => void removeKey(item.id)}
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-white/40 hover:bg-red-500/15 hover:text-red-200"
-                  >
+                  </Button>
+                  <Button variant="destructive" size="icon" aria-label={`Remove ${item.name}`} onClick={() => void removeKey(item.id)} className="h-7 w-7">
                     <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  </Button>
                 </div>
               )
             })}
@@ -153,18 +150,16 @@ const ModelsManager: React.FC<Pick<SettingsApi, "settings" | "select" | "addKey"
           >
             <div className="flex gap-1">
               {groups.map((group) => (
-                <button
+                <Button
                   key={group.provider}
-                  type="button"
+                  variant="ghost"
+                  size="sm"
                   aria-pressed={keyProvider === group.provider}
                   onClick={() => setKeyProvider(group.provider)}
-                  className={cn(
-                    "rounded-full px-2.5 py-1 text-xs",
-                    keyProvider === group.provider ? "bg-white/15 text-white" : "text-white/45 hover:text-white"
-                  )}
+                  className={cn("rounded-full", keyProvider === group.provider ? "bg-white/15 text-white hover:bg-white/15" : "text-white/45")}
                 >
                   {group.label}
-                </button>
+                </Button>
               ))}
             </div>
             <div className="flex gap-2">
@@ -188,7 +183,8 @@ const ModelsManager: React.FC<Pick<SettingsApi, "settings" | "select" | "addKey"
               </Button>
             </div>
           </form>
-        </section>
+          </CardContent>
+        </Card>
       </div>
     </div>
   )

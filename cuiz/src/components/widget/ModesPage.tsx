@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { createPortal } from "react-dom"
 import { Check, FileText } from "lucide-react"
+import { Button } from "../ui/button"
 import { useAppSettings } from "../../settings/useAppSettings"
 
 function snippet(prompt: string) {
@@ -20,11 +21,11 @@ const ModesPage: React.FC = () => {
             const selected = mode.id === settings.selectedModeId
             const preview = snippet(mode.prompt)
             return (
-              <button
+              <Button
                 key={mode.id}
-                type="button"
+                variant="ghost"
                 onClick={() => void select({ modeId: mode.id })}
-                className="flex items-center gap-2 rounded-lg px-1.5 py-2 text-left hover:bg-white/5"
+                className="h-auto w-full justify-start gap-2 rounded-lg px-1.5 py-2 text-left font-normal hover:bg-white/5"
               >
                 <span className="shrink-0 text-[13px] font-medium text-white">{mode.name}</span>
                 <span className="min-w-0 flex-1 truncate text-[12px] text-white/40">{preview}</span>
@@ -50,7 +51,7 @@ const ModesPage: React.FC = () => {
                 ) : (
                   <span className="h-4 w-4 shrink-0" />
                 )}
-              </button>
+              </Button>
             )
           })}
         </div>

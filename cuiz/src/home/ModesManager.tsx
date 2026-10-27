@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react"
-import { Check, FileText, MoreHorizontal, Plus, Trash2 } from "lucide-react"
+import { Check, Eye, FileText, Plus, Trash2, X } from "lucide-react"
+import { Badge } from "../components/ui/badge"
 import { Button } from "../components/ui/button"
+import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog"
+import { Input } from "../components/ui/input"
+import { Textarea } from "../components/ui/textarea"
 import type { useAppSettings } from "../settings/useAppSettings"
 import { cn } from "../lib/utils"
 
@@ -13,17 +17,31 @@ function formatBytes(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-const ModesManager: React.FC<Pick<SettingsApi, "settings" | "select" | "saveMode" | "deleteMode" | "addModeFile" | "removeModeFile">> = ({
+const ModesManager: React.FC<
+  Pick<SettingsApi, "settings" | "select" | "saveMode" | "deleteMode" | "addModeFile" | "removeModeFile"> & {
+    focusModeId?: string | null
+  }
+> = ({
   settings,
   select,
   saveMode,
   deleteMode,
   addModeFile,
-  removeModeFile
+  removeModeFile,
+  focusModeId = null
 }) => {
   const [openId, setOpenId] = useState<string | null>(null)
-  const [menu, setMenu] = useState<string | null>(null)
-  const mode = settings.modes.find((item) => item.id === (openId ?? settings.selectedModeId)) ?? settings.modes[0]
+  const [trackedFocus, setTrackedFocus] = useState<string | null>(null)
+  const [viewing, setViewing] = useState<{ name: string; text: string } | null>(null)
+  if (focusModeId && focusModeId !== trackedFocus) {
+    setTrackedFocus(focusModeId)
+    setOpenId(focusModeId)
+  }
+  const requestedId = openId ?? settings.selectedModeId
+  const mode =
+    settings.modes.find((item) => item.id === requestedId) ??
+    settings.modes.find((item) => item.id === settings.selectedModeId) ??
+    settings.modes[0]
   const [name, setName] = useState(mode?.name ?? "")
   const [prompt, setPrompt] = useState(mode?.prompt ?? "")
   const [loaded, setLoaded] = useState({ id: mode?.id ?? "", name: mode?.name ?? "", prompt: mode?.prompt ?? "" })
@@ -35,15 +53,20 @@ const ModesManager: React.FC<Pick<SettingsApi, "settings" | "select" | "saveMode
   const dirty = !!mode && (prompt !== mode.prompt || (!mode.builtin && name.trim() !== mode.name))
 
   useEffect(() => {
-    if (!menu) return
-    const close = () => setMenu(null)
-    window.addEventListener("pointerdown", close)
-    return () => window.removeEventListener("pointerdown", close)
-  }, [menu])
+    if (!focusModeId) return
+    document.getElementById(`mode-item-${focusModeId}`)?.scrollIntoView({ block: "nearest" })
+  }, [focusModeId, settings.modes])
 
   const openMode = (next: Mode) => {
     setOpenId(next.id)
-    setMenu(null)
+  }
+
+  const viewFile = (fileId: string, fileName: string) => {
+    const read = window.electronAPI?.getModeFile
+    if (!read) return
+    void read(mode?.id ?? "", fileId)
+      .then((text) => setViewing({ name: fileName, text }))
+      .catch(() => setViewing({ name: fileName, text: "Could not open this file." }))
   }
 
   const createMode = () => {
@@ -76,13 +99,14 @@ const ModesManager: React.FC<Pick<SettingsApi, "settings" | "select" | "saveMode
             const open = item.id === mode.id
             const active = item.id === settings.selectedModeId
             return (
-              <button
+              <Button
+                id={`mode-item-${item.id}`}
                 key={item.id}
-                type="button"
+                variant="ghost"
                 onClick={() => openMode(item)}
                 className={cn(
-                  "flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm",
-                  open ? "bg-white/10 text-white" : "text-white/80 hover:bg-white/5"
+                  "h-auto w-full justify-start gap-2 rounded-lg px-2 py-2 text-left text-sm font-normal",
+                  open ? "bg-white/10 text-white hover:bg-white/10" : "text-white/80"
                 )}
               >
                 <FileText className="h-4 w-4 shrink-0 text-white/45" />
@@ -92,51 +116,46 @@ const ModesManager: React.FC<Pick<SettingsApi, "settings" | "select" | "saveMode
                     <Check className="h-2.5 w-2.5" strokeWidth={3} />
                   </span>
                 )}
-              </button>
+              </Button>
             )
           })}
         </div>
       </aside>
 
-      <section className="flex min-h-0 flex-1 flex-col px-8 py-6">
-        <div className="flex h-full min-h-0 w-full flex-col gap-8">
+      <section className="app-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-8 py-6">
+        <div className="flex w-full flex-col gap-8">
           <div className="flex shrink-0 items-start gap-3">
-            <input
+            <Input
               value={name}
               disabled={mode.builtin}
               aria-label="Mode name"
               onChange={(event) => setName(event.target.value)}
-              className="min-w-0 flex-1 bg-transparent text-3xl font-semibold tracking-tight text-white outline-none disabled:opacity-100"
+              className="h-auto min-w-0 flex-1 border-0 bg-transparent px-0 text-3xl font-semibold tracking-tight shadow-none focus-visible:ring-0 disabled:opacity-100"
             />
             <div className="flex shrink-0 items-center gap-2 pt-1.5">
-              <button
-                type="button"
-                aria-pressed={mode.id === settings.selectedModeId}
-                disabled={mode.id === settings.selectedModeId}
-                onClick={() => void select({ modeId: mode.id })}
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium",
-                  mode.id === settings.selectedModeId
-                    ? "bg-[#2563eb]/20 text-[#60a5fa]"
-                    : "border border-white/15 text-white/80 hover:bg-white/5"
-                )}
-              >
-                {mode.id === settings.selectedModeId && <Check className="h-3.5 w-3.5" />}
-                {mode.id === settings.selectedModeId ? "Active" : "Set active"}
-              </button>
+              {mode.id === settings.selectedModeId ? (
+                <Badge className="gap-1 rounded-full border-transparent bg-[#3b82f6] px-2.5 py-1 text-white">
+                  <Check className="h-3.5 w-3.5" />
+                  Active
+                </Badge>
+              ) : (
+                <Button variant="outline" size="sm" className="rounded-full" onClick={() => void select({ modeId: mode.id })}>
+                  Set active
+                </Button>
+              )}
               {!mode.builtin && (
-                <button
-                  type="button"
+                <Button
+                  variant="destructive"
+                  size="icon"
                   aria-label={`Delete ${mode.name}`}
                   title="Delete mode"
                   onClick={() => {
                     setOpenId(null)
                     void deleteMode(mode.id)
                   }}
-                  className="flex h-8 w-8 items-center justify-center rounded-md text-white/55 hover:bg-red-500/15 hover:text-red-200"
                 >
                   <Trash2 className="h-4 w-4" />
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -144,12 +163,12 @@ const ModesManager: React.FC<Pick<SettingsApi, "settings" | "select" | "saveMode
           <div className="flex w-full shrink-0 flex-col">
             <h2 className="mb-3 text-sm font-medium">Real-time prompt</h2>
             <div className="flex h-72 max-h-[40vh] min-h-[8rem] flex-col overflow-hidden rounded-xl border border-white/10 bg-white/[0.03]">
-              <textarea
+              <Textarea
                 value={prompt}
                 aria-label="Real-time prompt"
                 placeholder="Tell Cuiz how to respond during the conversation."
                 onChange={(event) => setPrompt(event.target.value)}
-                className="app-scroll min-h-0 w-full flex-1 resize-none bg-transparent px-4 py-3 text-sm leading-relaxed text-white/90 outline-none placeholder:text-white/35"
+                className="app-scroll min-h-0 w-full flex-1 resize-none rounded-none border-0 bg-transparent px-4 py-3 text-sm leading-relaxed shadow-none focus-visible:ring-0"
               />
               <div className="flex shrink-0 justify-end border-t border-white/10 px-3 py-2.5">
                 <Button variant="secondary" size="sm" disabled={!dirty} onClick={save}>
@@ -159,55 +178,59 @@ const ModesManager: React.FC<Pick<SettingsApi, "settings" | "select" | "saveMode
             </div>
           </div>
 
-          <div className="shrink-0">
+          <div>
             <div className="mb-3 flex items-center justify-between gap-3">
               <h2 className="text-sm font-medium">Reference files</h2>
               <Button variant="outline" size="sm" onClick={() => void addModeFile(mode.id)}>
                 <Plus className="h-3.5 w-3.5" />
-                Add text file
+                Add file
               </Button>
             </div>
-            <div className="app-scroll flex max-h-48 flex-col gap-2 overflow-y-auto rounded-xl border border-white/10 bg-white/[0.03] p-3">
-              {mode.files.length === 0 && <p className="text-sm text-white/40">No files attached.</p>}
-              {mode.files.map((file) => (
-                <div key={file.id} className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-3">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/5">
-                    <FileText className="h-5 w-5 text-white/70" />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{file.name}</p>
-                    {typeof file.bytes === "number" && <p className="text-xs text-white/40">{formatBytes(file.bytes)}</p>}
-                  </div>
-                  <div className="relative" onPointerDown={(event) => event.stopPropagation()}>
-                    <button
-                      type="button"
-                      aria-label={`Actions for ${file.name}`}
-                      onClick={() => setMenu((current) => (current === file.id ? null : file.id))}
-                      className="flex h-8 w-8 items-center justify-center rounded-md text-white/50 hover:bg-white/10 hover:text-white"
+            {mode.files.length === 0 ? (
+              <p className="text-sm text-white/40">No files attached.</p>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {mode.files.map((file) => (
+                  <div key={file.id} className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/5">
+                      <FileText className="h-5 w-5 text-white/70" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{file.name}</p>
+                      {typeof file.bytes === "number" && <p className="text-xs text-white/40">{formatBytes(file.bytes)}</p>}
+                    </div>
+                    <Button variant="ghost" size="icon" aria-label={`View ${file.name}`} title="View" onClick={() => viewFile(file.id, file.name)}>
+                      <Eye className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="destructive"
+                      size="icon"
+                      aria-label={`Delete ${file.name}`}
+                      title="Delete"
+                      onClick={() => void removeModeFile(mode.id, file.id)}
                     >
-                      <MoreHorizontal className="h-4 w-4" />
-                    </button>
-                    {menu === file.id && (
-                      <div className="absolute right-0 top-9 z-20 min-w-36 rounded-lg border border-white/10 bg-[#1c1d22] p-1 shadow-xl">
-                        <button
-                          type="button"
-                          className="flex w-full rounded-md px-2 py-1.5 text-left text-sm text-red-200 hover:bg-white/5"
-                          onClick={() => {
-                            setMenu(null)
-                            void removeModeFile(mode.id, file.id)
-                          }}
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    )}
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </section>
+      <Dialog open={viewing != null} onOpenChange={(open) => { if (!open) setViewing(null) }}>
+        <DialogContent className="flex max-h-[80vh] w-[min(42rem,calc(100%-3rem))] max-w-2xl flex-col gap-0 overflow-hidden border border-white/10 bg-[#1c1d22] p-0">
+          <div className="flex items-center gap-3 border-b border-white/10 px-4 py-3">
+            <DialogTitle className="min-w-0 flex-1 truncate">{viewing?.name}</DialogTitle>
+            <Button variant="ghost" size="icon" aria-label="Close" onClick={() => setViewing(null)}>
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+          <pre className="app-scroll min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap px-4 py-3 text-sm leading-relaxed text-white/85">
+            {viewing?.text}
+          </pre>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

@@ -43,4 +43,12 @@ DialogContent.displayName = DialogPrimitive.Content.displayName
 
 const DialogClose = DialogPrimitive.Close
 
-export { Dialog, DialogTrigger, DialogContent, DialogClose }
+const DialogTitle = React.forwardRef<
+  React.ElementRef<typeof DialogPrimitive.Title>,
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
+>(({ className, ...props }, ref) => (
+  <DialogPrimitive.Title ref={ref} className={cn("text-sm font-medium text-white", className)} {...props} />
+))
+DialogTitle.displayName = DialogPrimitive.Title.displayName
+
+export { Dialog, DialogTrigger, DialogContent, DialogTitle, DialogClose }

@@ -1,98 +1,27 @@
 import { useEffect, useState } from "react"
-import { Minus, Play, Square, X } from "lucide-react"
+import { Play } from "lucide-react"
 import { Button } from "../components/ui/button"
 import { useAppSettings } from "../settings/useAppSettings"
 import { cn } from "../lib/utils"
 import { deleteSession, getSession, listSessions, watchSessions, type SessionSummary } from "../sessions/sessionLog"
+import type { DesktopUser } from "../types/electron"
 import ModesManager from "./ModesManager"
 import ModelsManager from "./ModelsManager"
 import SessionsList from "./SessionsList"
 import SessionDetail from "./SessionDetail"
-import logoUrl from "../../assets/icons/png/64x64.png"
+import { WindowTitleBar } from "./WindowTitleBar"
 
 type HomePage = "sessions" | "modes" | "models"
 
 const pageShell = "mx-auto w-full max-w-5xl"
 
-function BrandMark() {
-  return (
-    <img src={logoUrl} alt="" className="h-7 w-7" draggable={false} />
-  )
-}
-
-function RestoreIcon() {
-  return (
-    <svg viewBox="0 0 12 12" className="h-3 w-3" aria-hidden="true">
-      <rect x="3.2" y="0.6" width="8" height="8" fill="none" stroke="currentColor" strokeWidth="1" />
-      <rect x="0.6" y="3.2" width="8" height="8" fill="#121316" stroke="currentColor" strokeWidth="1" />
-    </svg>
-  )
-}
-
-function WindowTitleBar() {
-  const [maximized, setMaximized] = useState(false)
-
-  useEffect(() => {
-    const api = window.electronAPI
-    if (!api?.windowIsMaximized) return
-    void api.windowIsMaximized().then(setMaximized)
-    return api.onWindowMaximized?.(setMaximized)
-  }, [])
-
-  const run = (action?: () => Promise<void>) => {
-    void action?.()
-  }
-
-  return (
-    <div
-      className="drag-region relative flex h-12 shrink-0 items-center bg-black/20 pl-4"
-      onDoubleClick={(event) => {
-        if ((event.target as HTMLElement).closest("button")) return
-        run(window.electronAPI?.windowToggleMaximize)
-      }}
-    >
-      <div className="flex items-center gap-2.5">
-        <BrandMark />
-        <span className="text-base font-semibold tracking-tight text-white">Cuiz</span>
-      </div>
-      <div className="no-drag absolute right-0 top-0 flex h-full">
-        <button
-          type="button"
-          aria-label="Minimize"
-          title="Minimize"
-          onClick={() => run(window.electronAPI?.windowMinimize)}
-          className="flex h-full w-12 items-center justify-center text-white/70 hover:bg-white/10"
-        >
-          <Minus className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          aria-label={maximized ? "Restore" : "Maximize"}
-          title={maximized ? "Restore" : "Maximize"}
-          onClick={() => run(window.electronAPI?.windowToggleMaximize)}
-          className="flex h-full w-12 items-center justify-center text-white/70 hover:bg-white/10"
-        >
-          {maximized ? <RestoreIcon /> : <Square className="h-3.5 w-3.5" />}
-        </button>
-        <button
-          type="button"
-          aria-label="Close"
-          title="Close"
-          onClick={() => run(window.electronAPI?.windowClose)}
-          className="flex h-full w-12 items-center justify-center text-white/70 hover:bg-[#e81123] hover:text-white"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
-    </div>
-  )
-}
-
-const HomeScreen: React.FC = () => {
+const HomeScreen: React.FC<{ user: DesktopUser }> = ({ user }) => {
   const settingsApi = useAppSettings()
   const [page, setPage] = useState<HomePage>("sessions")
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [openSessionId, setOpenSessionId] = useState<string | null>(null)
+  const [focusModeId, setFocusModeId] = useState<string | null>(null)
+  const [modeToast, setModeToast] = useState<string | null>(null)
 
   useEffect(() => {
     const load = () => {
@@ -100,6 +29,38 @@ const HomeScreen: React.FC = () => {
     }
     load()
     return watchSessions(load)
+  }, [])
+
+  useEffect(() => {
+    const api = window.electronAPI
+    if (!api?.onModeCreateStart || !api.onModeCreated || !api.onModeCreateError) return
+    const showCreating = () => {
+      setPage("modes")
+      setModeToast("creating new mode ....")
+    }
+    const showCreated = (modeId: string) => {
+      setPage("modes")
+      setModeToast(null)
+      setFocusModeId(modeId)
+    }
+    const showError = (message: string) => {
+      setPage("modes")
+      setModeToast(message)
+    }
+    const offStart = api.onModeCreateStart(showCreating)
+    const offDone = api.onModeCreated(showCreated)
+    const offError = api.onModeCreateError(showError)
+    void api.getModeCreateNotice().then((notice) => {
+      if (!notice) return
+      if (notice.phase === "creating") showCreating()
+      else if (notice.phase === "done" && notice.modeId) showCreated(notice.modeId)
+      else if (notice.phase === "error" && notice.error) showError(notice.error)
+    })
+    return () => {
+      offStart()
+      offDone()
+      offError()
+    }
   }, [])
 
   useEffect(() => {
@@ -139,44 +100,48 @@ const HomeScreen: React.FC = () => {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-[#121316] text-white">
-      <WindowTitleBar />
+      <WindowTitleBar user={user} />
       <div className="flex min-h-0 flex-1 flex-col bg-black/20">
-      <header className="shrink-0 border-b border-white/10">
-        <div className={cn(pageShell, "flex items-center gap-3 px-4 py-3")}>
-        <nav className="flex items-center gap-1">
+      <header className="shrink-0">
+        <div className={cn(pageShell, "flex items-center justify-end px-4 py-3")}>
           <Button
-            variant="ghost"
-            className={cn(page === "sessions" && "bg-white/10 text-white")}
-            aria-current={page === "sessions" ? "page" : undefined}
-            onClick={() => {
-              setOpenSessionId(null)
-              setPage("sessions")
-            }}
+            className="btn-start h-auto min-h-11 min-w-[120px] shrink-0 rounded-[0.5em] border-0 bg-transparent px-[1.4em] py-[0.9em] text-base font-medium text-white shadow-none hover:bg-transparent"
+            onClick={(event) => start(event.currentTarget)}
           >
-            Sessions
+            <Play className="h-4 w-4 fill-current" />
+            Start
           </Button>
-          <Button
-            variant="ghost"
-            className={cn(page === "modes" && "bg-white/10 text-white")}
-            aria-current={page === "modes" ? "page" : undefined}
-            onClick={() => setPage("modes")}
-          >
-            Manage modes
-          </Button>
-          <Button
-            variant="ghost"
-            className={cn(page === "models" && "bg-white/10 text-white")}
-            aria-current={page === "models" ? "page" : undefined}
-            onClick={() => setPage("models")}
-          >
-            Manage models
-          </Button>
-        </nav>
-        <button type="button" className="btn-start ml-auto" onClick={(event) => start(event.currentTarget)}>
-          <Play className="h-4 w-4 fill-current" />
-          Start
-        </button>
         </div>
+        <nav className="border-b border-white/10">
+          <div className={cn(pageShell, "flex items-center gap-1 px-4")}>
+            {(
+              [
+                ["sessions", "Sessions"],
+                ["modes", "Manage modes"],
+                ["models", "Manage models"],
+              ] as const
+            ).map(([id, label]) => {
+              const active = page === id
+              return (
+                <Button
+                  key={id}
+                  variant="ghost"
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "-mb-px h-auto rounded-none border-b-2 px-3 py-2.5 text-sm font-medium hover:bg-transparent",
+                    active ? "border-white text-white" : "border-transparent text-white/55 hover:text-white"
+                  )}
+                  onClick={() => {
+                    if (id === "sessions") setOpenSessionId(null)
+                    setPage(id)
+                  }}
+                >
+                  {label}
+                </Button>
+              )
+            })}
+          </div>
+        </nav>
       </header>
       {settingsApi.error && (
         <div className="shrink-0 border-b border-amber-300/20 bg-amber-300/10">
@@ -197,6 +162,7 @@ const HomeScreen: React.FC = () => {
             deleteMode={settingsApi.deleteMode}
             addModeFile={settingsApi.addModeFile}
             removeModeFile={settingsApi.removeModeFile}
+            focusModeId={focusModeId}
           />
         ) : (
           <ModelsManager
@@ -209,6 +175,11 @@ const HomeScreen: React.FC = () => {
         </div>
       </main>
       </div>
+      {modeToast ? (
+        <div className="no-drag pointer-events-none fixed bottom-4 left-4 z-50 max-w-sm rounded-lg bg-[#1c1d22] px-4 py-3 text-sm text-white shadow-lg ring-1 ring-white/10">
+          {modeToast}
+        </div>
+      ) : null}
     </div>
   )
 }

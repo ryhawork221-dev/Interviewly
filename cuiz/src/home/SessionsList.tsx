@@ -1,4 +1,6 @@
 import { Trash2 } from "lucide-react"
+import { Badge } from "../components/ui/badge"
+import { Button } from "../components/ui/button"
 import type { SessionSummary } from "../sessions/sessionLog"
 
 function formatDuration(totalSeconds: number): string {
@@ -63,23 +65,22 @@ const SessionsList: React.FC<{
                 onClick={() => onOpen(session.id)}
               >
                 <span className="min-w-0 flex-1 truncate text-left text-[15px] font-semibold text-white">{session.modeName}</span>
-                <span className="rounded-full bg-white/10 px-2 py-0.5 text-[12px] tabular-nums text-white/80">
-                  {formatDuration(session.durationSec)}
-                </span>
+                <Badge className="rounded-full bg-white/10 text-[12px] tabular-nums text-white/80">{formatDuration(session.durationSec)}</Badge>
                 <span className="flex w-16 justify-end">
                   <span className="text-[13px] text-white/45 group-hover:hidden">{formatClock(session.startedAt)}</span>
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost"
+                    size="icon"
                     aria-label={`Delete ${session.modeName}`}
                     title="Delete"
                     onClick={(event) => {
                       event.stopPropagation()
                       onDelete(session.id)
                     }}
-                    className="hidden text-white/55 hover:text-white group-hover:block"
+                    className="hidden h-7 w-7 text-white/55 group-hover:flex"
                   >
                     <Trash2 className="h-4 w-4" />
-                  </button>
+                  </Button>
                 </span>
               </div>
             ))}

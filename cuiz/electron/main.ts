@@ -1,3 +1,4 @@
+import "./env"
 import { app, BrowserWindow, Tray, Menu, nativeImage, desktopCapturer, screen } from "electron"
 import fs from "node:fs"
 import path from "node:path"
@@ -8,6 +9,7 @@ import { ShortcutsHelper } from "./shortcuts"
 import { ProcessingHelper } from "./ProcessingHelper"
 import { excludeFromCapture } from "./captureExclusion"
 import { registerAppScheme, serveApp } from "./appProtocol"
+import { acceptAuthDeepLink, consumeLaunchDeepLink, focusAuthWindow, registerAuthProtocol } from "./auth"
 import { isDev } from "./runtime"
 import type { StoredSession } from "./sessionStore"
 
@@ -351,6 +353,7 @@ async function initializeApp() {
     if (servesBuiltApp) serveApp(path.join(__dirname, "../dist"))
     appState.processingHelper.applySavedSettings()
     appState.createHomeWindow()
+    consumeLaunchDeepLink()
     appState.createTray()
   })
 
@@ -372,5 +375,20 @@ async function initializeApp() {
   app.commandLine.appendSwitch("disable-background-timer-throttling")
 }
 
-// Start the application
-initializeApp().catch(console.error)
+registerAuthProtocol()
+
+const hasInstanceLock = app.requestSingleInstanceLock()
+if (!hasInstanceLock) {
+  app.quit()
+} else {
+  app.on("second-instance", (_event, argv: string[]) => {
+    const link = argv.find((item) => item.startsWith("cuiz://"))
+    if (link) acceptAuthDeepLink(link)
+    else focusAuthWindow()
+  })
+  app.on("open-url", (event, url) => {
+    event.preventDefault()
+    acceptAuthDeepLink(url)
+  })
+  initializeApp().catch(console.error)
+}

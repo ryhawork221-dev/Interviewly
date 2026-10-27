@@ -25,6 +25,8 @@ import {
   Square,
   type LucideIcon
 } from "lucide-react"
+import { Button } from "../ui/button"
+import { Input } from "../ui/input"
 import { startDesktopCaptions } from "../../caption/liveCaptions"
 import { useAppSettings } from "../../settings/useAppSettings"
 import { readBrowserResume, resumeExchanges, saveSession, type SessionResume } from "../../sessions/sessionLog"
@@ -699,12 +701,12 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
           <LogoMark />
         </div>
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <button
-            type="button"
+          <Button
+            variant="ghost"
             title="End session"
             aria-label="End session"
             onClick={stopCaptions}
-            className={`no-drag pointer-events-auto flex h-5 items-center justify-center gap-1 rounded-full px-1.5 leading-none hover:bg-[#3a3b42] focus:outline-none ${
+            className={`no-drag pointer-events-auto h-5 gap-1 rounded-full px-1.5 text-[12px] leading-none hover:bg-[#3a3b42] ${
               sessionLive ? "text-white/80" : "text-white/35"
             }`}
           >
@@ -712,49 +714,50 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
             <span className="flex items-center text-[12px] leading-none tabular-nums tracking-wide">
               {formatElapsed(elapsed)}
             </span>
-          </button>
+          </Button>
         </div>
         <div className="ml-auto flex items-center gap-1.5">
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="icon"
             aria-label="Keyboard shortcuts"
             title="Keyboard shortcuts"
             onClick={toggleShortcuts}
-            className={`no-drag flex h-5 w-5 items-center justify-center rounded-full focus:outline-none ${
+            className={`no-drag h-5 w-5 rounded-full ${
               shortcutsOpen
-                ? "border border-transparent bg-white/25 text-white"
+                ? "border border-transparent bg-white/25 text-white hover:bg-white/25"
                 : "border border-white/25 bg-transparent text-white/70 hover:bg-white/10"
             }`}
           >
             <Keyboard className="h-3 w-3" />
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="ghost"
             aria-label="Modes"
             title="Modes"
             onClick={toggleModes}
-            className={`no-drag flex h-5 items-center gap-1 rounded-full px-2 text-[11px] focus:outline-none ${
+            className={`no-drag h-5 gap-1 rounded-full px-2 text-[11px] ${
               moreOpen
-                ? "border border-transparent bg-white/25 text-white"
+                ? "border border-transparent bg-white/25 text-white hover:bg-white/25"
                 : "border border-white/25 bg-transparent text-white/70 hover:bg-white/10"
             }`}
           >
             <Layers className="h-3 w-3" />
             Mode
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="ghost"
             title={captionsOn ? "Hide live captions" : "Show live captions"}
             onClick={toggleCaptions}
-            className={`no-drag flex h-5 items-center gap-1 rounded-full px-2 text-[11px] focus:outline-none ${
+            className={`no-drag h-5 gap-1 rounded-full px-2 text-[11px] ${
               captionsOn
-                ? "border border-transparent bg-white/25 text-white"
+                ? "border border-transparent bg-white/25 text-white hover:bg-white/25"
                 : "border border-white/25 bg-transparent text-white/70 hover:bg-white/10"
             }`}
           >
             <Captions className="h-3 w-3" />
             Caption
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -810,15 +813,16 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
               </p>
               <div className="h-20 shrink-0" aria-hidden="true" />
             </div>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="icon"
               aria-label="Scroll to bottom"
               data-show={showCaptionJump}
               onClick={jumpCaptionsToBottom}
-              className="scroll-bottom-btn absolute bottom-3 right-3 flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-[#2a2b31]/80 text-white/80 shadow-lg backdrop-blur-md hover:text-white"
+              className="scroll-bottom-btn absolute bottom-3 right-3 h-8 w-8 rounded-full border border-white/10 bg-[#2a2b31]/80 text-white/80 shadow-lg backdrop-blur-md hover:bg-[#2a2b31]/80 hover:text-white"
             >
               <ArrowDown className="h-4 w-4" />
-            </button>
+            </Button>
             </>
             ) : (
             <>
@@ -846,9 +850,9 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
                     </div>
                     {prompt.screenshot && (
                       <div className="-mt-1 flex justify-start">
-                        <button
-                          type="button"
-                          className="select-none text-[12px] leading-none text-white/50"
+                        <Button
+                          variant="ghost"
+                          className="h-auto select-none px-0 text-[12px] leading-none text-white/50 hover:bg-transparent"
                           onMouseEnter={(event) => {
                             const pane = answerPaneRef.current
                             const shot = prompt.screenshot
@@ -879,7 +883,7 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
                           }}
                         >
                           Viewed screen
-                        </button>
+                        </Button>
                       </div>
                     )}
                     {answer ? (
@@ -894,26 +898,28 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
               })}
 
             <div className="mt-3 flex justify-start">
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="icon"
               onClick={copyTranscript}
               title={copied ? "Copied" : "Copy"}
-              className="text-white/35 hover:text-white/70"
+              className="h-7 w-7 text-white/35 hover:bg-transparent hover:text-white/70"
             >
               <Copy className="h-3.5 w-3.5" />
-            </button>
+            </Button>
             </div>
             <div ref={answerSpacerRef} />
             </div>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="icon"
               aria-label="Scroll to bottom"
               data-show={showJump}
               onClick={jumpToBottom}
-              className="scroll-bottom-btn absolute bottom-3 right-3 flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-[#2a2b31]/80 text-white/80 shadow-lg backdrop-blur-md hover:text-white"
+              className="scroll-bottom-btn absolute bottom-3 right-3 h-8 w-8 rounded-full border border-white/10 bg-[#2a2b31]/80 text-white/80 shadow-lg backdrop-blur-md hover:bg-[#2a2b31]/80 hover:text-white"
             >
               <ArrowDown className="h-4 w-4" />
-            </button>
+            </Button>
             </>
             )}
             {shotTip && (
@@ -936,15 +942,15 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
               return (
                 <React.Fragment key={action.id}>
                   {index > 0 && <span className="text-white/20">·</span>}
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost"
                     onClick={() => runAction(action.id)}
                     disabled={loading}
-                    className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[12px] text-white/75 hover:bg-white/15 hover:text-white focus:bg-white/25 focus:text-white focus:outline-none disabled:opacity-40"
+                    className="h-auto shrink-0 gap-1 rounded-md px-1.5 py-1 text-[12px] font-normal text-white/75 hover:bg-white/15 hover:text-white focus:bg-white/25 focus:text-white"
                   >
                     <Icon className="h-3.5 w-3.5" />
                     {action.label}
-                  </button>
+                  </Button>
                 </React.Fragment>
               )
             })}
@@ -958,17 +964,17 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
             }}
           >
             <div className="flex h-10 items-center gap-1 rounded-xl border border-white/15 bg-black/20 pl-1.5 pr-1">
-              <button
-                type="button"
+              <Button
+                variant="ghost"
                 onClick={() => setSmart((current) => !current)}
-                className={`shrink-0 rounded-md px-1.5 py-1 text-[12px] ${
-                  smart ? "bg-white/20 text-white/80" : "bg-amber-300/40 text-amber-100"
+                className={`h-auto shrink-0 rounded-md px-1.5 py-1 text-[12px] ${
+                  smart ? "bg-white/20 text-white/80 hover:bg-white/20" : "bg-amber-300/40 text-amber-100 hover:bg-amber-300/40"
                 }`}
               >
                 Smart
-              </button>
+              </Button>
               <div className="relative min-w-0 flex-1">
-                <input
+                <Input
                   ref={inputRef}
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
@@ -978,7 +984,7 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
                       runAction("assist")
                     }
                   }}
-                  className="h-8 w-full bg-transparent text-[13px] text-white outline-none placeholder:text-transparent"
+                  className="h-8 border-0 bg-transparent px-0 text-[13px] shadow-none placeholder:text-transparent focus-visible:ring-0"
                   aria-label="Ask about your screen or conversation"
                 />
                 {!draft && (
@@ -990,14 +996,15 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
                   </div>
                 )}
               </div>
-              <button
+              <Button
                 type="submit"
+                size="icon"
                 aria-label="Send"
                 disabled={loading}
-                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#2f6fed] text-white hover:bg-[#3d7af5] disabled:opacity-50"
+                className="h-6 w-6 shrink-0 rounded-full"
               >
                 <ArrowRight className="h-3 w-3" />
-              </button>
+              </Button>
             </div>
           </form>
 

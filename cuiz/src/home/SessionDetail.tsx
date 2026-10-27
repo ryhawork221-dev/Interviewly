@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { ChevronLeft, Play } from "lucide-react"
+import { Button } from "../components/ui/button"
 import { cn } from "../lib/utils"
 import { getSession, type SessionRecord } from "../sessions/sessionLog"
 
@@ -44,10 +45,10 @@ const SessionDetail: React.FC<{
   if (!session) {
     return (
       <div className="px-6 py-6">
-        <button type="button" onClick={onBack} className="mb-4 inline-flex items-center gap-1 text-[13px] text-white/50 hover:text-white">
+        <Button variant="ghost" onClick={onBack} className="mb-4 h-auto px-0 text-[13px] text-white/50 hover:bg-transparent hover:text-white">
           <ChevronLeft className="h-4 w-4" />
           Sessions
-        </button>
+        </Button>
         <p className="text-sm text-white/40">This session is no longer available.</p>
       </div>
     )
@@ -58,38 +59,36 @@ const SessionDetail: React.FC<{
   return (
     <div className="flex h-full min-h-0 w-full flex-col">
       <div className="app-scroll min-h-0 flex-1 overflow-y-auto px-6 py-6">
-        <button type="button" onClick={onBack} className="mb-4 inline-flex items-center gap-1 text-[13px] text-white/50 hover:text-white">
+        <Button variant="ghost" onClick={onBack} className="mb-4 h-auto px-0 text-[13px] text-white/50 hover:bg-transparent hover:text-white">
           <ChevronLeft className="h-4 w-4" />
           Sessions
-        </button>
+        </Button>
         <p className="text-[13px] text-white/45">{whenLabel(session.startedAt)}</p>
         <div className="mt-3 flex items-center gap-4">
           <h1 className="min-w-0 flex-1 text-3xl font-semibold tracking-tight text-white">{session.modeName}</h1>
-          <button
-            type="button"
+          <Button
+            variant="secondary"
             onClick={(event) => onResume(event.currentTarget)}
-            className="inline-flex shrink-0 items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-sm text-white hover:bg-white/15"
+            className="shrink-0 rounded-full border border-white/15 px-4"
           >
             <Play className="h-4 w-4 fill-current" />
             Resume Session
-          </button>
+          </Button>
         </div>
 
         <div role="tablist" aria-label="Session" className="mt-6 flex items-center gap-1">
           {(["captions", "usage"] as const).map((key) => (
-            <button
+            <Button
               key={key}
-              type="button"
+              variant="ghost"
               role="tab"
+              size="sm"
               aria-selected={tab === key}
               onClick={() => setTab(key)}
-              className={cn(
-                "rounded-full px-3 py-1 text-[13px]",
-                tab === key ? "bg-[#3a3b42] text-white" : "text-white/55 hover:bg-white/10 hover:text-white"
-              )}
+              className={cn("rounded-full", tab === key ? "bg-[#3a3b42] text-white hover:bg-[#3a3b42]" : "text-white/55")}
             >
               {key === "captions" ? "Captions" : "Usage"}
-            </button>
+            </Button>
           ))}
         </div>
 

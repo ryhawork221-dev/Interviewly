@@ -7,9 +7,11 @@ import { AppState } from "./main"
 import { pushSpeakerAudio, startLocalCaptions, stopLocalCaptions } from "./LocalCaptions"
 import { addSession, deleteSession, getSession, listSessions, type SessionDraft } from "./sessionStore"
 import { excludeFromCapture } from "./captureExclusion"
+import { beginSignIn, getAuthStatus, getModeCreateNotice, hasStoredAuth, signOut } from "./auth"
 import {
   addKey,
   addModeFile,
+  MODE_FILE_EXTENSIONS,
   deleteMode,
   loadSettings,
   removeKey,
@@ -17,6 +19,7 @@ import {
   saveMode,
   saveSettings,
   selectSettings,
+  readModeFile,
   toPublic,
   type Settings
 } from "./settingsStore"
@@ -183,12 +186,9 @@ export function initializeIpcHandlers(appState: AppState): void {
 
   ipcMain.handle("settings-add-mode-file", async (_event, modeId: string) => {
     const picked = (await dialog.showOpenDialog({
-      title: "Add reference text",
+      title: "Add a text, Markdown, or code file",
       properties: ["openFile", "multiSelections"],
-      filters: [
-        { name: "Text", extensions: ["txt", "md", "markdown", "json", "csv", "ts", "tsx", "js", "jsx", "py", "html", "css", "xml", "yml", "yaml", "log"] },
-        { name: "All files", extensions: ["*"] }
-      ]
+      filters: [{ name: "Text, Markdown, and code", extensions: [...MODE_FILE_EXTENSIONS] }]
     })) as unknown as { canceled: boolean; filePaths: string[] }
     if (picked.canceled || picked.filePaths.length === 0) return toPublic(loadSettings())
     const settings = loadSettings()
@@ -199,6 +199,10 @@ export function initializeIpcHandlers(appState: AppState): void {
       addModeFile(settings, modeId, path.basename(filePath), text)
     }
     return commitSettings(appState, settings)
+  })
+
+  ipcMain.handle("settings-read-mode-file", (_event, modeId: string, fileId: string) => {
+    return readModeFile(loadSettings(), modeId, fileId)
   })
 
   ipcMain.handle("settings-remove-mode-file", (_event, modeId: string, fileId: string) => {
@@ -226,11 +230,21 @@ export function initializeIpcHandlers(appState: AppState): void {
     return publishSessions(deleteSession(id))
   })
 
+  ipcMain.handle("auth-status", () => getAuthStatus())
+
+  ipcMain.handle("auth-sign-in", () => beginSignIn())
+
+  ipcMain.handle("auth-sign-out", () => signOut())
+
+  ipcMain.handle("mode-create-notice", () => getModeCreateNotice())
+
   ipcMain.handle("start-session", () => {
+    if (!hasStoredAuth()) return
     appState.startSession()
   })
 
   ipcMain.handle("resume-session", (_event, id: string) => {
+    if (!hasStoredAuth()) return
     const record = typeof id === "string" ? getSession(id) : null
     if (record) appState.resumeSession(record)
   })

@@ -1,3 +1,10 @@
+export interface DesktopUser {
+  id: string
+  name: string
+  email: string
+  avatarUrl: string
+}
+
 export interface ElectronAPI {
   updateContentDimensions: (dimensions: {
     width: number
@@ -37,6 +44,11 @@ export interface ElectronAPI {
   analyzeAudioFromBase64: (data: string, mimeType: string) => Promise<{ text: string; timestamp: number }>
   analyzeAudioFile: (path: string) => Promise<{ text: string; timestamp: number }>
   quitApp: () => Promise<void>
+  getCurrentLlmConfig: () => Promise<{ provider: "ollama" | "gemini"; model: string; isOllama: boolean }>
+  getAvailableOllamaModels: () => Promise<string[]>
+  switchToOllama: (model?: string, url?: string) => Promise<{ success: boolean; error?: string }>
+  switchToGemini: (apiKey?: string) => Promise<{ success: boolean; error?: string }>
+  testLlmConnection: () => Promise<{ success: boolean; error?: string }>
   getSettings: () => Promise<any>
   selectSettings: (patch: { keyId?: string | null; model?: string; modeId?: string }) => Promise<any>
   addApiKey: (input: { provider: "gemini" | "openai"; name: string; key: string }) => Promise<any>
@@ -45,6 +57,7 @@ export interface ElectronAPI {
   deleteMode: (id: string) => Promise<any>
   addModeFile: (modeId: string) => Promise<any>
   removeModeFile: (modeId: string, fileId: string) => Promise<any>
+  getModeFile: (modeId: string, fileId: string) => Promise<string>
   startSession: () => Promise<void>
   resumeSession: (id: string) => Promise<void>
   sessionReady: () => Promise<void>
@@ -60,6 +73,15 @@ export interface ElectronAPI {
   windowClose: () => Promise<void>
   windowIsMaximized: () => Promise<boolean>
   onWindowMaximized: (callback: (maximized: boolean) => void) => () => void
+  getAuthStatus: () => Promise<{ user: DesktopUser | null; error: string | null }>
+  signIn: () => Promise<void>
+  signOut: () => Promise<void>
+  onAuthChanged: (callback: (user: DesktopUser | null) => void) => () => void
+  onAuthError: (callback: (message: string) => void) => () => void
+  getModeCreateNotice: () => Promise<{ phase: "creating" | "done" | "error"; modeId: string | null; error: string | null } | null>
+  onModeCreateStart: (callback: () => void) => () => void
+  onModeCreated: (callback: (modeId: string) => void) => () => void
+  onModeCreateError: (callback: (message: string) => void) => () => void
   onSettingsChanged: (callback: (settings: any) => void) => () => void
   onSessionStarted: (callback: (session?: any) => void) => () => void
   invoke: (channel: string, ...args: any[]) => Promise<any>

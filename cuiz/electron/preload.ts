@@ -58,6 +58,7 @@ interface ElectronAPI {
   deleteMode: (id: string) => Promise<any>
   addModeFile: (modeId: string) => Promise<any>
   removeModeFile: (modeId: string, fileId: string) => Promise<any>
+  getModeFile: (modeId: string, fileId: string) => Promise<string>
   startSession: () => Promise<void>
   resumeSession: (id: string) => Promise<void>
   sessionReady: () => Promise<void>
@@ -73,6 +74,17 @@ interface ElectronAPI {
   windowClose: () => Promise<void>
   windowIsMaximized: () => Promise<boolean>
   onWindowMaximized: (callback: (maximized: boolean) => void) => () => void
+  getAuthStatus: () => Promise<{ user: { id: string; name: string; email: string; avatarUrl: string } | null; error: string | null }>
+  signIn: () => Promise<void>
+  signOut: () => Promise<void>
+  onAuthChanged: (
+    callback: (user: { id: string; name: string; email: string; avatarUrl: string } | null) => void
+  ) => () => void
+  onAuthError: (callback: (message: string) => void) => () => void
+  getModeCreateNotice: () => Promise<{ phase: "creating" | "done" | "error"; modeId: string | null; error: string | null } | null>
+  onModeCreateStart: (callback: () => void) => () => void
+  onModeCreated: (callback: (modeId: string) => void) => () => void
+  onModeCreateError: (callback: (message: string) => void) => () => void
   onSettingsChanged: (callback: (settings: any) => void) => () => void
   onSessionStarted: (callback: (session?: any) => void) => () => void
   
@@ -267,6 +279,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   addModeFile: (modeId: string) => ipcRenderer.invoke("settings-add-mode-file", modeId),
   removeModeFile: (modeId: string, fileId: string) =>
     ipcRenderer.invoke("settings-remove-mode-file", modeId, fileId),
+  getModeFile: (modeId: string, fileId: string) => ipcRenderer.invoke("settings-read-mode-file", modeId, fileId),
   startSession: () => ipcRenderer.invoke("start-session"),
   resumeSession: (id: string) => ipcRenderer.invoke("resume-session", id),
   sessionReady: () => ipcRenderer.invoke("session-ready"),
@@ -293,6 +306,40 @@ contextBridge.exposeInMainWorld("electronAPI", {
     const subscription = (_event: unknown, maximized: boolean) => callback(maximized)
     ipcRenderer.on("window-maximized", subscription)
     return () => ipcRenderer.removeListener("window-maximized", subscription)
+  },
+  getAuthStatus: () => ipcRenderer.invoke("auth-status"),
+  signIn: () => ipcRenderer.invoke("auth-sign-in"),
+  signOut: () => ipcRenderer.invoke("auth-sign-out"),
+  onAuthChanged: (
+    callback: (user: { id: string; name: string; email: string; avatarUrl: string } | null) => void
+  ) => {
+    const subscription = (
+      _event: unknown,
+      user: { id: string; name: string; email: string; avatarUrl: string } | null
+    ) => callback(user)
+    ipcRenderer.on("auth-changed", subscription)
+    return () => ipcRenderer.removeListener("auth-changed", subscription)
+  },
+  onAuthError: (callback: (message: string) => void) => {
+    const subscription = (_event: unknown, message: string) => callback(message)
+    ipcRenderer.on("auth-error", subscription)
+    return () => ipcRenderer.removeListener("auth-error", subscription)
+  },
+  getModeCreateNotice: () => ipcRenderer.invoke("mode-create-notice"),
+  onModeCreateStart: (callback: () => void) => {
+    const subscription = () => callback()
+    ipcRenderer.on("mode-create-start", subscription)
+    return () => ipcRenderer.removeListener("mode-create-start", subscription)
+  },
+  onModeCreated: (callback: (modeId: string) => void) => {
+    const subscription = (_event: unknown, modeId: string) => callback(modeId)
+    ipcRenderer.on("mode-created", subscription)
+    return () => ipcRenderer.removeListener("mode-created", subscription)
+  },
+  onModeCreateError: (callback: (message: string) => void) => {
+    const subscription = (_event: unknown, message: string) => callback(message)
+    ipcRenderer.on("mode-create-error", subscription)
+    return () => ipcRenderer.removeListener("mode-create-error", subscription)
   },
   onSettingsChanged: (callback: (settings: any) => void) => {
     const subscription = (_event: unknown, settings: any) => callback(settings)

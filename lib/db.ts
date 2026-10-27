@@ -50,4 +50,6 @@ export const collections = {
   gmailProcessedMessages: "gmail_processed_messages",
   /** Incomplete jobs stored from the extension before resume generation completes. */
   pendingJobs: "pending_jobs",
+  /** One-time codes that hand a signed-in browser session to the desktop app. */
+  desktopLoginCodes: "desktop_login_codes",
 } as const;
