@@ -34,7 +34,6 @@ import {
 } from "@/components/InterviewSchedulePanel";
 import { InterviewCalendarSettingsDialog } from "@/components/InterviewCalendarSettingsDialog";
 import { InterviewMonthGrid, monthGridDateRange } from "@/components/InterviewMonthGrid";
-import { InterviewDescriptionSheet } from "@/components/InterviewDescriptionSheet";
 import { InterviewRecordingsDialog } from "@/components/InterviewRecordingsDialog";
 import type { ApplicationInterviewListRow } from "@/components/applicationDetailTypes";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -615,14 +614,26 @@ function InterviewsPageContent() {
     setSidePanel(null);
   }, [setSidePanel]);
 
-  const recordingRow = useMemo(
-    () => interviews.find((row) => row._id === recordingOpenId) ?? null,
-    [interviews, recordingOpenId]
-  );
-  const descriptionRow = useMemo(
-    () => interviews.find((row) => row._id === descriptionOpenId) ?? null,
-    [interviews, descriptionOpenId]
-  );
+  const recordingRow = useMemo(() => {
+    if (!recordingOpenId) return null;
+    const fromCalendar = interviews.find((row) => row._id === recordingOpenId);
+    if (fromCalendar) return fromCalendar;
+    for (const rows of Object.values(historyByApplication)) {
+      const found = rows.find((row) => row._id === recordingOpenId);
+      if (!found) continue;
+      return {
+        _id: found._id,
+        associatedApplication: found.associatedApplication,
+        associatedProfile: found.associatedProfile ?? "",
+        associatedJob: found.associatedJob ?? null,
+        status: found.status,
+        interview: found.interview as InterviewDetails | null | undefined,
+        recordings: found.recordings ?? [],
+        updatedAt: found.updatedAt ?? "",
+      } satisfies InterviewRow;
+    }
+    return null;
+  }, [historyByApplication, interviews, recordingOpenId]);
 
   const setRecordingParam = useCallback((id: string | null) => {
     recordingIntentRef.current = id;
@@ -800,10 +811,14 @@ function InterviewsPageContent() {
       setRecordingParam(null);
       return;
     }
-    const row = interviews.find((item) => item._id === id);
+    const row =
+      interviews.find((item) => item._id === id) ??
+      Object.values(historyByApplication)
+        .flat()
+        .find((item) => item._id === id) ??
+      null;
     if (row) {
       recordingLocatedRef.current = id;
-      if (!isInterviewPast(row.interview)) setRecordingParam(null);
       return;
     }
     if (recordingLocatedRef.current === id) {
@@ -818,14 +833,14 @@ function InterviewsPageContent() {
         if (cancelled) return;
         const found = (data.interviews?.[0] ?? null) as unknown as InterviewRow | null;
         const day = interviewDayKey(found?.interview?.date);
-        if (!found || !day || !isInterviewPast(found.interview)) {
+        if (!found || !day) {
           setRecordingParam(null);
           return;
         }
         const target = dayKeyToReferenceDate(day);
         const range = rangeForViewportAndDay(calendarView, target);
         if (range.from === fetchRange.dateFrom && range.to === fetchRange.dateTo) {
-          setRecordingParam(null);
+          // Same range but row not loaded yet — keep param; next fetch may fill it.
           return;
         }
         navigateCalendar(calendarView, target);
@@ -842,6 +857,7 @@ function InterviewsPageContent() {
     slotsLoading,
     searchParams,
     interviews,
+    historyByApplication,
     calendarView,
     fetchRange.dateFrom,
     fetchRange.dateTo,
@@ -849,70 +865,14 @@ function InterviewsPageContent() {
     setRecordingParam,
   ]);
 
-  const descriptionLocatedRef = useRef<string | null>(null);
-  const descriptionLookupRef = useRef<string | null>(null);
-
-  // Open an upcoming interview from ?description=, including links outside the current range.
+  // Legacy ?description= links now open the recordings modal.
   useEffect(() => {
-    if (!urlReady || slotsLoading) return;
+    if (!urlReady) return;
     const id = searchParams.get("description");
-    if (!id) {
-      descriptionLocatedRef.current = null;
-      descriptionLookupRef.current = null;
-      return;
-    }
-    if (!isInterviewId(id)) {
-      setDescriptionParam(null);
-      return;
-    }
-    const row = interviews.find((item) => item._id === id);
-    if (row) {
-      descriptionLocatedRef.current = id;
-      if (isInterviewPast(row.interview)) setDescriptionParam(null);
-      return;
-    }
-    if (descriptionLocatedRef.current === id) {
-      setDescriptionParam(null);
-      return;
-    }
-    if (descriptionLookupRef.current === id) return;
-    descriptionLookupRef.current = id;
-    let cancelled = false;
-    void loadInterviewsApi({ interviewsTab: true, page: 1, pageSize: 1, id })
-      .then((data) => {
-        if (cancelled) return;
-        const found = (data.interviews?.[0] ?? null) as unknown as InterviewRow | null;
-        const day = interviewDayKey(found?.interview?.date);
-        if (!found || !day || isInterviewPast(found.interview)) {
-          setDescriptionParam(null);
-          return;
-        }
-        const target = dayKeyToReferenceDate(day);
-        const range = rangeForViewportAndDay(calendarView, target);
-        if (range.from === fetchRange.dateFrom && range.to === fetchRange.dateTo) {
-          setDescriptionParam(null);
-          return;
-        }
-        navigateCalendar(calendarView, target);
-      })
-      .catch(() => {
-        if (!cancelled) setDescriptionParam(null);
-      });
-    return () => {
-      cancelled = true;
-      if (descriptionLookupRef.current === id) descriptionLookupRef.current = null;
-    };
-  }, [
-    urlReady,
-    slotsLoading,
-    searchParams,
-    interviews,
-    calendarView,
-    fetchRange.dateFrom,
-    fetchRange.dateTo,
-    navigateCalendar,
-    setDescriptionParam,
-  ]);
+    if (!id || !isInterviewId(id)) return;
+    setDescriptionParam(null);
+    setRecordingParam(id);
+  }, [urlReady, searchParams, setDescriptionParam, setRecordingParam]);
 
   // Back/forward / URL range change: keep selectedDay inside the visible range.
   useEffect(() => {
@@ -1597,37 +1557,76 @@ function InterviewsPageContent() {
     setCreateTaskOpen(true);
   }, [setTaskParam]);
 
-  const handleDescriptionSaved = useCallback((interviewId: string, description: string) => {
-    setInterviews((prev) =>
-      prev.map((row) => {
-        if (row._id !== interviewId) return row;
-        const iv = row.interview && typeof row.interview === "object" ? row.interview : {};
-        return {
-          ...row,
-          interview: { ...iv, description },
-        };
-      })
-    );
-  }, []);
+  const patchHistoryInterview = useCallback(
+    (
+      interviewId: string,
+      patch: (row: ApplicationInterviewListRow) => ApplicationInterviewListRow
+    ) => {
+      setHistoryByApplication((prev) => {
+        let changed = false;
+        const next: Record<string, ApplicationInterviewListRow[]> = {};
+        for (const [appId, rows] of Object.entries(prev)) {
+          next[appId] = rows.map((row) => {
+            if (row._id !== interviewId) return row;
+            changed = true;
+            return patch(row);
+          });
+        }
+        return changed ? next : prev;
+      });
+    },
+    []
+  );
 
-  const handleNoteSaved = useCallback((interviewId: string, note: string) => {
-    setInterviews((prev) =>
-      prev.map((row) => {
-        if (row._id !== interviewId) return row;
+  const handleDescriptionSaved = useCallback(
+    (interviewId: string, description: string) => {
+      setInterviews((prev) =>
+        prev.map((row) => {
+          if (row._id !== interviewId) return row;
+          const iv = row.interview && typeof row.interview === "object" ? row.interview : {};
+          return {
+            ...row,
+            interview: { ...iv, description },
+          };
+        })
+      );
+      patchHistoryInterview(interviewId, (row) => {
         const iv = row.interview && typeof row.interview === "object" ? row.interview : {};
-        return {
-          ...row,
-          interview: { ...iv, note },
-        };
-      })
-    );
-  }, []);
+        return { ...row, interview: { ...iv, description } };
+      });
+    },
+    [patchHistoryInterview]
+  );
 
-  const handleRecordingsChange = useCallback((interviewId: string, recordings: string[]) => {
-    setInterviews((prev) =>
-      prev.map((row) => (row._id === interviewId ? { ...row, recordings } : row))
-    );
-  }, []);
+  const handleNoteSaved = useCallback(
+    (interviewId: string, note: string) => {
+      setInterviews((prev) =>
+        prev.map((row) => {
+          if (row._id !== interviewId) return row;
+          const iv = row.interview && typeof row.interview === "object" ? row.interview : {};
+          return {
+            ...row,
+            interview: { ...iv, note },
+          };
+        })
+      );
+      patchHistoryInterview(interviewId, (row) => {
+        const iv = row.interview && typeof row.interview === "object" ? row.interview : {};
+        return { ...row, interview: { ...iv, note } };
+      });
+    },
+    [patchHistoryInterview]
+  );
+
+  const handleRecordingsChange = useCallback(
+    (interviewId: string, recordings: string[]) => {
+      setInterviews((prev) =>
+        prev.map((row) => (row._id === interviewId ? { ...row, recordings } : row))
+      );
+      patchHistoryInterview(interviewId, (row) => ({ ...row, recordings }));
+    },
+    [patchHistoryInterview]
+  );
 
   const handleStatusChanged = useCallback(
     (interviewId: string, status: InterviewWorkflowStatus) => {
@@ -2272,7 +2271,6 @@ function InterviewsPageContent() {
                   interviews={listFilteredInterviews}
                   profileColors={profileColors}
                   onOpenRecording={setRecordingParam}
-                  onOpenDescription={setDescriptionParam}
                 />
               ) : null}
               {calendarView === "week" ? (
@@ -2292,7 +2290,6 @@ function InterviewsPageContent() {
                   intervieweeOptions={intervieweeOptions}
                   onOpenInterview={openInterviewFromTimeline}
                   onOpenRecording={setRecordingParam}
-                  onOpenDescription={setDescriptionParam}
                   onStatusChanged={handleStatusChanged}
                   onInterviewDetailsChanged={handleInterviewDetailsChanged}
                   onDeleted={handleInterviewDeleted}
@@ -2305,7 +2302,7 @@ function InterviewsPageContent() {
                   hideHeader
                   fillHeight
                   {...timelinePlacementProps}
-                  onSelectHistoryInterview={focusInterviewOnCalendar}
+                  onSelectHistoryInterview={(iv) => setRecordingParam(iv._id)}
                   onScheduleCreated={handleScheduleCreated}
                   onCreateTask={openCreateTask}
                 />
@@ -2327,7 +2324,6 @@ function InterviewsPageContent() {
                   intervieweeOptions={intervieweeOptions}
                   onOpenInterview={openInterviewFromTimeline}
                   onOpenRecording={setRecordingParam}
-                  onOpenDescription={setDescriptionParam}
                   onStatusChanged={handleStatusChanged}
                   onInterviewDetailsChanged={handleInterviewDetailsChanged}
                   onDeleted={handleInterviewDeleted}
@@ -2340,7 +2336,7 @@ function InterviewsPageContent() {
                   hideHeader
                   fillHeight
                   {...timelinePlacementProps}
-                  onSelectHistoryInterview={focusInterviewOnCalendar}
+                  onSelectHistoryInterview={(iv) => setRecordingParam(iv._id)}
                   onScheduleCreated={handleScheduleCreated}
                   onCreateTask={openCreateTask}
                 />
@@ -2429,9 +2425,8 @@ function InterviewsPageContent() {
           </DndContext>
         </section>
       </div>
-      {recordingRow && isInterviewPast(recordingRow.interview) ? (
+      {recordingRow ? (
         <InterviewRecordingsDialog
-          key={recordingRow._id}
           open
           onOpenChange={(next) => {
             if (!next) setRecordingParam(null);
@@ -2446,6 +2441,9 @@ function InterviewsPageContent() {
               ? avatarMap[recordingRow.interview.intervieweeId]
               : null
           )}
+          history={historyByApplication[recordingRow.associatedApplication] ?? []}
+          whoLabel={whoLabel}
+          onSelectHistoryInterview={(iv) => setRecordingParam(iv._id)}
           onNoteSaved={(note) => handleNoteSaved(recordingRow._id, note)}
           onDescriptionSaved={(description) =>
             handleDescriptionSaved(recordingRow._id, description)
@@ -2453,27 +2451,6 @@ function InterviewsPageContent() {
           onRecordingsChange={(recordings) =>
             handleRecordingsChange(recordingRow._id, recordings)
           }
-        />
-      ) : null}
-      {descriptionRow && !isInterviewPast(descriptionRow.interview) ? (
-        <InterviewDescriptionSheet
-          key={descriptionRow._id}
-          open
-          onOpenChange={(next) => {
-            if (!next) setDescriptionParam(null);
-          }}
-          row={descriptionRow}
-          profileMap={profileMap}
-          profileDetailLinks={profileDetailLinks}
-          profileColors={profileColors}
-          intervieweeName={whoLabel(descriptionRow.interview)}
-          avatarUrl={resolveAvatarUrl(
-            descriptionRow.interview?.intervieweeId
-              ? avatarMap[descriptionRow.interview.intervieweeId]
-              : null
-          )}
-          onOpenInterview={() => openInterviewFromTimeline(descriptionRow)}
-          onSaved={(description) => handleDescriptionSaved(descriptionRow._id, description)}
         />
       ) : null}
       <CreateTaskDialog

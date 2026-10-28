@@ -30,6 +30,8 @@ export interface ApplicationDetailModel {
 export interface ApplicationInterviewListRow {
   _id: string;
   associatedApplication: string;
+  associatedProfile?: string;
+  associatedJob?: { company: string; title: string; link: string } | null;
   status: InterviewWorkflowStatus;
   interview?: {
     date?: string;
@@ -38,7 +40,11 @@ export interface ApplicationInterviewListRow {
     intervieweeId?: string;
     who?: string;
     platform?: string;
+    round?: number | string | null;
+    note?: string;
+    description?: string;
   } | null;
+  recordings?: string[] | null;
   createdAt?: string;
   updatedAt?: string;
 }

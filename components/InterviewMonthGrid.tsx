@@ -77,14 +77,12 @@ export function InterviewMonthGrid({
   interviews,
   profileColors,
   onOpenRecording,
-  onOpenDescription,
 }: {
   selectedDay: Date;
   onSelectDay: (day: Date) => void;
   interviews: MonthGridInterviewRow[];
   profileColors?: Record<string, string>;
   onOpenRecording: (interviewId: string) => void;
-  onOpenDescription: (interviewId: string) => void;
 }) {
   const monthStart = monthStartDayKey(toDayKey(selectedDay));
   const monthPrefix = monthStart.slice(0, 7);
@@ -300,7 +298,7 @@ export function InterviewMonthGrid({
                               }`}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                onOpenDescription(row._id);
+                                onOpenRecording(row._id);
                               }}
                               style={outlineStatus ? profileOutlineBorderStyle(color) : undefined}
                               className={cn(

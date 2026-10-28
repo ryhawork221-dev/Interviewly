@@ -1,7 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { CheckIcon, ClockIcon, RotateCcwIcon, XIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ClockIcon,
+  EyeOff,
+  FileAudio,
+  RotateCcwIcon,
+  XIcon,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
   Timeline,
@@ -14,6 +21,10 @@ import {
 import type { ApplicationInterviewListRow } from "@/components/applicationDetailTypes";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
 import { interviewScheduledAtMs } from "@/lib/interviewScheduledAt";
+import {
+  interviewRecordingUrl,
+  recordingKind,
+} from "@/lib/interviewRecordingName";
 import { defaultInterviewDurationMinutes } from "@/lib/interviewTimeline";
 import { cn } from "@/lib/utils";
 import {
@@ -127,16 +138,83 @@ function sortInterviewsNewestFirst(
   });
 }
 
+function HistoryRecordingPreview({
+  interviewId,
+  recordings,
+  onSelect,
+}: {
+  interviewId: string;
+  recordings: string[];
+  onSelect?: () => void;
+}) {
+  if (recordings.length === 0) {
+    return (
+      <div className="mt-2 flex items-center gap-2 text-muted-foreground">
+        <EyeOff className="size-5 shrink-0" aria-hidden />
+        <span className="text-sm">No recordings</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex w-full flex-col items-start gap-1.5">
+      {recordings.map((filename) => {
+        const kind = recordingKind(filename);
+        const url = interviewRecordingUrl(interviewId, filename);
+        const isAudio = kind === "audio";
+        return (
+          <button
+            key={filename}
+            type="button"
+            title={filename}
+            className={cn(
+              "relative aspect-video w-[88%] overflow-hidden rounded-md text-left outline-none",
+              isAudio
+                ? "border border-dashed border-border bg-muted"
+                : "border border-border bg-black"
+            )}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onSelect?.();
+            }}
+          >
+            {isAudio ? (
+              <span className="flex size-full flex-col items-center justify-center gap-1 px-2">
+                <FileAudio className="size-5 text-muted-foreground" />
+                <span className="line-clamp-2 text-center text-[10px] leading-tight text-muted-foreground">
+                  {filename}
+                </span>
+              </span>
+            ) : (
+              <video
+                muted
+                playsInline
+                preload="metadata"
+                src={`${url}#t=0.1`}
+                className="size-full object-contain"
+              />
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export interface InterviewHistoryTimelineProps {
   applicationId: string;
   interviews: ApplicationInterviewListRow[];
   highlightInterviewId?: string;
   whoLabel: (interview: TimelineInterview) => string;
   /**
-   * When set (e.g. calendar hover), selecting a row uses this instead of
-   * navigating to the interview detail page.
+   * When set, selecting a row uses this instead of navigating to the interview detail page.
    */
   onSelectInterview?: (interview: ApplicationInterviewListRow) => void;
+  /** Require a scheduled slot before selection (calendar focus). Default true. */
+  requireScheduled?: boolean;
+  /** Show compact recording thumbnails under each row. */
+  showRecordingPreviews?: boolean;
 }
 
 export function InterviewHistoryTimeline({
@@ -145,6 +223,8 @@ export function InterviewHistoryTimeline({
   highlightInterviewId,
   whoLabel,
   onSelectInterview,
+  requireScheduled = true,
+  showRecordingPreviews = false,
 }: InterviewHistoryTimelineProps) {
   const sorted = sortInterviewsNewestFirst(interviews);
   const activeStep =
@@ -169,9 +249,11 @@ export function InterviewHistoryTimeline({
           const platform = formatPlatform(iv.interview?.platform);
           const duration = formatDuration(iv.interview);
           const timeLabel = formatInterviewTime(iv.interview);
-          const canFocusOnCalendar = Boolean(
-            onSelectInterview && interviewScheduledAtMs(iv.interview) != null
+          const scheduled = interviewScheduledAtMs(iv.interview) != null;
+          const canSelect = Boolean(
+            onSelectInterview && (!requireScheduled || scheduled)
           );
+          const recordings = (iv.recordings ?? []).filter(Boolean);
 
           return (
             <TimelineItem
@@ -201,7 +283,7 @@ export function InterviewHistoryTimeline({
                   ) : null}
                   <StatusIcon status={status} />
                 </TimelineIndicator>
-                <div className="flex min-w-0 flex-col items-start gap-0 leading-none">
+                <div className="flex w-full min-w-0 flex-col items-start gap-1.5 leading-none">
                   <div className="flex min-w-0 flex-wrap items-center gap-1.5 leading-none">
                     {highlighted ? (
                       <span
@@ -220,18 +302,20 @@ export function InterviewHistoryTimeline({
                           type="button"
                           className={cn(
                             "text-left hover:underline",
-                            !canFocusOnCalendar && "cursor-default opacity-60 hover:no-underline"
+                            !canSelect && "cursor-default opacity-60 hover:no-underline"
                           )}
-                          disabled={!canFocusOnCalendar}
+                          disabled={!canSelect}
                           title={
-                            canFocusOnCalendar
-                              ? "Show on calendar"
+                            canSelect
+                              ? requireScheduled
+                                ? "Show on calendar"
+                                : "View this interview"
                               : "Unscheduled — no calendar slot"
                           }
                           onClick={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
-                            if (!canFocusOnCalendar) return;
+                            if (!canSelect) return;
                             onSelectInterview(iv);
                           }}
                         >
@@ -257,6 +341,17 @@ export function InterviewHistoryTimeline({
                     <span aria-hidden>·</span>
                     <span>{duration}</span>
                   </div>
+                  {showRecordingPreviews ? (
+                    <div className="w-full pt-1">
+                      <HistoryRecordingPreview
+                        interviewId={iv._id}
+                        recordings={recordings}
+                        onSelect={
+                          onSelectInterview ? () => onSelectInterview(iv) : undefined
+                        }
+                      />
+                    </div>
+                  ) : null}
                 </div>
               </TimelineHeader>
             </TimelineItem>

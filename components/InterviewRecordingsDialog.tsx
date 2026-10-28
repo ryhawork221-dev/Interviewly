@@ -1,6 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState, type ReactElement } from "react";
+import type { ApplicationInterviewListRow } from "@/components/applicationDetailTypes";
+import { InterviewHistoryTimeline } from "@/components/InterviewHistoryTimeline";
 import { JobTitleLink } from "@/components/JobTitleLink";
 import { ProfileNameLink } from "@/components/ProfileNameLink";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -8,17 +11,22 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { interviewDayKey, formatDayKey } from "@/lib/appTimezone";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
-import { parseInterviewClock } from "@/lib/interviewTimeline";
+import {
+  defaultInterviewDurationMinutes,
+  parseInterviewClock,
+} from "@/lib/interviewTimeline";
 import {
   interviewRecordingUrl,
   INTERVIEW_RECORDING_MAX_BYTES,
@@ -29,11 +37,27 @@ import { updateInterview } from "@/lib/graphql/api";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import {
+  INTERVIEW_PLATFORM_LABELS,
   INTERVIEW_WORKFLOW_LABELS,
   type InterviewDetails,
+  type InterviewPlatform,
   type InterviewWorkflowStatus,
 } from "@/types";
-import { ChevronLeft, ChevronRight, Download, FileAudio, Loader2Icon, Trash2, Upload } from "lucide-react";
+import {
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Download,
+  ExternalLink,
+  FileAudio,
+  Loader2Icon,
+  Phone,
+  Monitor,
+  Trash2,
+  Upload,
+  XIcon,
+} from "lucide-react";
 
 export type InterviewRecordingsDialogRow = {
   _id: string;
@@ -88,6 +112,76 @@ function whenLabel(interview?: InterviewDetails | null): string {
   return [dateLabel, timeLabel].filter(Boolean).join(" · ");
 }
 
+function platformLabel(platform?: string | null): string {
+  if (!platform?.trim()) return "";
+  const key = platform.trim().toLowerCase() as InterviewPlatform;
+  return INTERVIEW_PLATFORM_LABELS[key] ?? platform.trim();
+}
+
+function roundLabel(round: InterviewDetails["round"]): string {
+  if (round === undefined || round === null) return "";
+  return String(round).trim();
+}
+
+function PlatformIcon({ platform }: { platform?: string | null }) {
+  const label = platformLabel(platform);
+  const key = platform?.trim().toLowerCase();
+  const icon =
+    key === "video" ? (
+      <Monitor className="size-5" />
+    ) : key === "phone" ? (
+      <Phone className="size-5" />
+    ) : null;
+  if (!icon) return null;
+  return (
+    <span className="text-foreground" title={label || undefined} aria-label={label || "Platform"}>
+      {icon}
+    </span>
+  );
+}
+
+/** Corner brackets pointing outward — maximize / enter fullscreen. */
+function MaximizeCornersIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.25"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden
+    >
+      <path d="M4 9V4h5" />
+      <path d="M20 9V4h-5" />
+      <path d="M4 15v5h5" />
+      <path d="M20 15v5h-5" />
+    </svg>
+  );
+}
+
+/** Corner brackets pointing inward — restore / exit fullscreen. */
+function MinimizeCornersIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.25"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden
+    >
+      <path d="M9 4v5H4" />
+      <path d="M15 4v5h5" />
+      <path d="M9 20v-5H4" />
+      <path d="M15 20v-5h5" />
+    </svg>
+  );
+}
+
 function MediaPreview({ interviewId, filename }: { interviewId: string; filename: string }) {
   const url = interviewRecordingUrl(interviewId, filename);
   const kind = recordingKind(filename);
@@ -120,6 +214,9 @@ export function InterviewRecordingsDialog({
   profileColors,
   intervieweeName,
   avatarUrl,
+  history = [],
+  whoLabel,
+  onSelectHistoryInterview,
   onNoteSaved,
   onDescriptionSaved,
   onRecordingsChange,
@@ -133,6 +230,9 @@ export function InterviewRecordingsDialog({
   profileColors?: Record<string, string>;
   intervieweeName: string;
   avatarUrl: string;
+  history?: ApplicationInterviewListRow[];
+  whoLabel?: (interview: { intervieweeId?: string; who?: string } | null | undefined) => string;
+  onSelectHistoryInterview?: (interview: ApplicationInterviewListRow) => void;
   onNoteSaved: (note: string) => void;
   onDescriptionSaved: (description: string) => void;
   onRecordingsChange: (recordings: string[]) => void;
@@ -152,6 +252,7 @@ export function InterviewRecordingsDialog({
   const [deletingName, setDeletingName] = useState<string | null>(null);
   const [downloadProgress, setDownloadProgress] = useState<Record<string, number>>({});
   const [dragOver, setDragOver] = useState(false);
+  const [maximized, setMaximized] = useState(false);
   const stripRef = useRef<HTMLDivElement>(null);
   const uploadsRef = useRef<PendingUpload[]>([]);
   const downloadXhrRef = useRef<Map<string, XMLHttpRequest>>(new Map());
@@ -161,13 +262,33 @@ export function InterviewRecordingsDialog({
   useEffect(() => {
     const next = row.recordings ?? [];
     setRecordings(next);
+    setSelected(next[0] ?? null);
+    setNote(iv?.note ?? "");
+    setDescriptionDraft(iv?.description ?? "");
+    setSavingNote(false);
+    setSavingDescription(false);
+    setDeletingName(null);
+    setDragOver(false);
+    setDownloadProgress({});
+
+    const pending = uploadsRef.current;
+    uploadsRef.current = [];
+    for (const job of pending) job.xhr?.abort();
+    setUploads([]);
+    for (const xhr of downloadXhrRef.current.values()) xhr.abort();
+    downloadXhrRef.current.clear();
+  }, [row._id]);
+
+  useEffect(() => {
+    const next = row.recordings ?? [];
+    setRecordings(next);
     setSelected((current) => (current && next.includes(current) ? current : (next[0] ?? null)));
-  }, [row._id, row.recordings]);
+  }, [row.recordings]);
 
   useEffect(() => {
     setNote(storedNote);
     setDescriptionDraft(storedDescription);
-  }, [row._id, storedNote, storedDescription]);
+  }, [storedNote, storedDescription]);
 
   useEffect(() => {
     return () => {
@@ -177,12 +298,25 @@ export function InterviewRecordingsDialog({
       for (const xhr of downloadXhrRef.current.values()) xhr.abort();
       downloadXhrRef.current.clear();
     };
-  }, [row._id]);
+  }, []);
 
   const company = row.associatedJob?.company?.trim() || "Interview";
   const profileName = profileMap[row.associatedProfile] ?? row.associatedProfile;
   const when = whenLabel(iv);
+  const who =
+    intervieweeName.trim() && intervieweeName.trim() !== "—"
+      ? intervieweeName.trim()
+      : "—";
+  const duration = `${defaultInterviewDurationMinutes(iv?.durationMinutes)} min`;
+  const round = roundLabel(iv?.round);
   const noteDirty = note !== storedNote;
+  const resolveWho =
+    whoLabel ??
+    ((interview: { intervieweeId?: string; who?: string } | null | undefined) => {
+      const id = interview?.intervieweeId?.trim();
+      if (id && profileMap[id]) return profileMap[id]!;
+      return interview?.who?.trim() || "—";
+    });
 
   const saveField = async (field: "note" | "description", value: string) => {
     const slug = interviewDetailSlug(row.associatedApplication, row._id);
@@ -408,6 +542,15 @@ export function InterviewRecordingsDialog({
     stripRef.current?.scrollBy({ left: direction * 220, behavior: "smooth" });
   };
 
+  const openCuiz = () => {
+    const applicationId = row.associatedApplication?.trim() ?? "";
+    if (!/^[a-f0-9]{24}$/i.test(applicationId)) {
+      toast.error("Could not open Cuiz");
+      return;
+    }
+    window.location.href = `cuiz://mode?applicationId=${applicationId}`;
+  };
+
   return (
     <Dialog
       open={open}
@@ -417,57 +560,154 @@ export function InterviewRecordingsDialog({
           uploadsRef.current = [];
           for (const job of pending) job.xhr?.abort();
           setUploads([]);
+          setMaximized(false);
         }
         onOpenChange(next);
       }}
     >
       {children ? <DialogTrigger render={children} /> : null}
-      <DialogContent className="top-0 left-0 flex h-dvh max-h-none w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none p-0 ring-0 sm:max-w-none lg:top-1/2 lg:left-1/2 lg:h-[min(52rem,calc(100vh-2rem))] lg:w-[min(80rem,calc(100%-2rem))] lg:max-w-7xl lg:-translate-x-1/2 lg:-translate-y-1/2 lg:rounded-xl lg:ring-1">
-        <DialogHeader className="shrink-0 border-b px-4 py-3 pr-12 text-left">
-          <div className="flex items-center gap-3">
-            <Avatar size="lg" className="size-12 data-[size=lg]:size-12">
-              <AvatarImage src={avatarUrl} alt="" />
-              <AvatarFallback>{intervieweeInitials(intervieweeName)}</AvatarFallback>
-            </Avatar>
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
+      <DialogContent
+        showCloseButton={false}
+        className={cn(
+          "top-1/2 left-1/2 flex max-h-none max-w-none origin-center -translate-x-1/2 -translate-y-1/2 flex-col gap-0 overflow-hidden p-0 ring-0 sm:max-w-none",
+          "transition-[width,height,border-radius] duration-300 ease-in-out",
+          maximized
+            ? "h-[100dvh] w-[100vw] rounded-none"
+            : "h-[100dvh] w-[100vw] rounded-none lg:h-[min(52rem,calc(100dvh-2rem))] lg:w-[min(92rem,calc(100vw-2rem))] lg:rounded-xl lg:ring-1"
+        )}
+      >
+        <DialogHeader className="shrink-0 border-b px-4 py-3 text-left">
+          <div className="flex items-stretch gap-5">
+            <div className="flex w-16 shrink-0 flex-col items-center justify-center self-stretch">
+              <Avatar size="lg" className="size-16 data-[size=lg]:size-16">
+                <AvatarImage src={avatarUrl} alt="" />
+                <AvatarFallback className="text-sm">{intervieweeInitials(who)}</AvatarFallback>
+              </Avatar>
+            </div>
+            <div className="flex shrink-0 flex-col items-center justify-center gap-1.5 self-stretch">
+              <PlatformIcon platform={iv?.platform} />
+              {round ? (
+                <Badge className="h-5 px-1.5 text-xs font-semibold tabular-nums">
+                  R{round}
+                </Badge>
+              ) : null}
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col justify-center gap-1 self-stretch">
               <div className="flex min-w-0 items-center gap-2">
-                <DialogTitle className="min-w-0 truncate">{company}</DialogTitle>
+                <DialogTitle className="min-w-0 text-sm">
+                  <Link
+                    href={`/interviews/${interviewDetailSlug(row.associatedApplication, row._id)}`}
+                    className="inline-flex max-w-full items-center gap-1 text-foreground underline-offset-2 hover:underline"
+                    title="Open interview"
+                  >
+                    <span className="truncate">{company}</span>
+                    <ExternalLink className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                  </Link>
+                </DialogTitle>
                 {row.status ? (
                   <Badge
                     variant="outline"
-                    className={cn("h-5 px-1.5", statusBadgeClass(row.status))}
+                    className={cn("h-5 shrink-0 px-1.5", statusBadgeClass(row.status))}
                   >
                     {INTERVIEW_WORKFLOW_LABELS[row.status] ?? row.status}
                   </Badge>
                 ) : null}
               </div>
-              <DialogDescription className="truncate">
-                {[when, intervieweeName && intervieweeName !== "—" ? intervieweeName : ""]
-                  .filter(Boolean)
-                  .join(" · ") || "Past interview"}
+              <DialogDescription className="sr-only">
+                {[when, who !== "—" ? who : ""].filter(Boolean).join(" · ") || "Interview"}
               </DialogDescription>
-              <div className="flex min-w-0 items-center gap-2 text-xs">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                {row.associatedJob?.title ? (
+                  <span className="inline-flex min-w-0 max-w-full items-center gap-1">
+                    <JobTitleLink
+                      title={row.associatedJob.title}
+                      link={row.associatedJob.link}
+                      linkClassName="min-w-0 truncate text-xs text-primary hover:underline"
+                    />
+                    {row.associatedJob.link?.trim() ? (
+                      <ExternalLink className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+                    ) : null}
+                  </span>
+                ) : (
+                  <span className="text-xs text-muted-foreground">—</span>
+                )}
                 <ProfileNameLink
                   profileId={row.associatedProfile}
                   label={profileName}
                   detailLink={profileDetailLinks?.[row.associatedProfile]}
                   color={profileColors?.[row.associatedProfile]}
-                  className="truncate text-xs font-medium"
+                  className="shrink-0 truncate text-xs font-medium"
                 />
-                {row.associatedJob?.title ? (
-                  <JobTitleLink
-                    title={row.associatedJob.title}
-                    link={row.associatedJob.link}
-                    linkClassName="truncate text-xs text-primary hover:underline"
-                  />
+              </div>
+              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                <span className="inline-flex min-w-0 items-center gap-1.5">
+                  <Calendar className="size-3.5 shrink-0" aria-hidden />
+                  <span className="truncate">{when || "—"}</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Clock className="size-3.5 shrink-0" aria-hidden />
+                  <span>{duration}</span>
+                </span>
+                {who !== "—" ? (
+                  <Badge variant="secondary" className="h-5 max-w-40 truncate px-1.5 font-medium">
+                    {who}
+                  </Badge>
                 ) : null}
               </div>
+            </div>
+            <div className="flex shrink-0 flex-col justify-between self-stretch">
+              <div className="flex items-center justify-end gap-0.5">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={maximized ? "Restore modal" : "Maximize modal"}
+                  title={maximized ? "Restore" : "Maximize"}
+                  onClick={() => setMaximized((value) => !value)}
+                >
+                  {maximized ? (
+                    <MinimizeCornersIcon className="size-4" />
+                  ) : (
+                    <MaximizeCornersIcon className="size-4" />
+                  )}
+                </Button>
+                <DialogClose
+                  render={
+                    <Button type="button" variant="ghost" size="icon-sm" aria-label="Close" />
+                  }
+                >
+                  <XIcon className="size-4" />
+                  <span className="sr-only">Close</span>
+                </DialogClose>
+              </div>
+              <Button type="button" size="sm" className="self-end" onClick={openCuiz}>
+                Open Cuiz
+              </Button>
             </div>
           </div>
         </DialogHeader>
 
-        <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <div className="flex min-h-0 flex-col border-b md:border-r md:border-b-0">
+        <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(16rem,0.9fr)_minmax(0,2fr)_minmax(0,1fr)]">
+          <div className="flex min-h-0 flex-col border-b lg:border-r lg:border-b-0">
+            <div className="shrink-0 border-b px-3 py-2">
+              <p className="text-xs font-medium text-foreground">Interview history</p>
+            </div>
+            <ScrollArea className="min-h-0 flex-1">
+              <div className="px-3 py-3">
+                <InterviewHistoryTimeline
+                  applicationId={row.associatedApplication}
+                  interviews={history}
+                  highlightInterviewId={row._id}
+                  whoLabel={resolveWho}
+                  requireScheduled={false}
+                  showRecordingPreviews
+                  onSelectInterview={onSelectHistoryInterview}
+                />
+              </div>
+            </ScrollArea>
+          </div>
+
+          <div className="flex min-h-0 flex-col border-b lg:border-r lg:border-b-0">
             <div className="flex min-h-48 min-w-0 flex-1 items-center justify-center overflow-hidden bg-muted/40 p-3">
               {selected ? (
                 <MediaPreview interviewId={row._id} filename={selected} />

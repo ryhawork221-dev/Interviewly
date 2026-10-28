@@ -7,7 +7,6 @@ import { getServerSession } from "next-auth";
 import { ObjectId, type Document, type WithId } from "mongodb";
 import { authOptions } from "@/lib/auth";
 import { collections, getDb } from "@/lib/db";
-import { isInterviewPast, type InterviewScheduleFields } from "@/lib/interviewScheduledAt";
 import {
   INTERVIEW_RECORDING_MAX_BYTES,
   INTERVIEW_RECORDING_TOO_LARGE_MESSAGE,
@@ -113,10 +112,6 @@ export async function loadInterviewRecordingContext(
   }
   if (!interviewHasIntervieweeAccess(intervieweeAccess, details)) {
     throw new InterviewRecordingError("Forbidden", 403);
-  }
-
-  if (!isInterviewPast(details as InterviewScheduleFields | null | undefined)) {
-    throw new InterviewRecordingError("Recordings are only available for past interviews", 400);
   }
 
   return {

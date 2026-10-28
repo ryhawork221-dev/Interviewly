@@ -380,7 +380,6 @@ function InterviewTimelineSlot({
   intervieweeOptions,
   onOpenInterview,
   onOpenRecording,
-  onOpenDescription,
   onStatusChanged,
   onInterviewDetailsChanged,
   onDeleted,
@@ -413,7 +412,6 @@ function InterviewTimelineSlot({
   intervieweeOptions: { id: string; name: string; avatar?: string | null }[];
   onOpenInterview: (row: TimelineInterviewRow) => void;
   onOpenRecording: (interviewId: string) => void;
-  onOpenDescription: (interviewId: string) => void;
   onStatusChanged: (interviewId: string, status: InterviewWorkflowStatus) => void;
   onInterviewDetailsChanged: (
     interviewId: string,
@@ -812,170 +810,139 @@ function InterviewTimelineSlot({
     };
   }, []);
 
+  const slotBody = placementEditable ? (
+    <button
+      type="button"
+      aria-label={ariaLabel}
+      title={title}
+      className={slotClass}
+      style={colorStyle}
+      onPointerDown={onMovePointerDown}
+    >
+      <span className="flex h-full w-full min-h-0 items-start gap-1 overflow-hidden">
+        <Avatar
+          size="sm"
+          className="mt-px size-4 shrink-0 after:border-white/40 data-[size=sm]:size-4"
+        >
+          <AvatarImage src={avatarUrl} alt="" />
+          <AvatarFallback className="text-[7px] leading-none">
+            {slotInitials(whoLabel(row.interview))}
+          </AvatarFallback>
+        </Avatar>
+        <span className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <span className="flex w-full items-start justify-between gap-0.5">
+            <span className={headlineClass}>{headline}</span>
+            {round ? <SlotRoundBadge round={round} variant={badgeVariant} /> : null}
+          </span>
+          {subtitle ? <span className={subtitleClass}>{subtitle}</span> : null}
+        </span>
+      </span>
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize duration"
+        className="absolute inset-x-0 bottom-0 z-10 h-2.5 cursor-ns-resize"
+        onPointerDown={onResizePointerDown}
+      />
+    </button>
+  ) : (
+    <button
+      type="button"
+      aria-haspopup="dialog"
+      aria-label={ariaLabel}
+      title={title}
+      className={slotClass}
+      style={colorStyle}
+      onClick={() => onOpenRecording(row._id)}
+    >
+      <span className="flex h-full w-full min-h-0 items-start gap-1 overflow-hidden">
+        <Avatar
+          size="sm"
+          className="mt-px size-4 shrink-0 after:border-white/40 data-[size=sm]:size-4"
+        >
+          <AvatarImage src={avatarUrl} alt="" />
+          <AvatarFallback className="text-[7px] leading-none">
+            {slotInitials(whoLabel(row.interview))}
+          </AvatarFallback>
+        </Avatar>
+        <span className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <span
+            className={
+              isCanceled
+                ? "relative z-1 flex w-full items-start justify-between gap-0.5"
+                : "flex w-full items-start justify-between gap-0.5"
+            }
+          >
+            <span className={headlineClass}>{headline}</span>
+            {round ? <SlotRoundBadge round={round} variant={badgeVariant} /> : null}
+          </span>
+          {subtitle ? <span className={subtitleClass}>{subtitle}</span> : null}
+        </span>
+      </span>
+    </button>
+  );
+
+  const slotTrigger = (
+    <ContextMenuTrigger
+      data-interview-slot={row._id}
+      className={wrapperClass}
+      style={style}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {slotBody}
+      {showRecordingBubble || (showStatusBubble && st) ? (
+        <div className="pointer-events-none absolute right-2.5 bottom-0 z-10 flex translate-y-1/2 items-center gap-1.5">
+          {showRecordingBubble ? (
+            <span
+              className="flex size-4 items-center justify-center rounded-full bg-foreground text-background ring-1 ring-background"
+              title="Recording"
+              aria-label="Has recording"
+            >
+              <Video className="size-2.5" />
+            </span>
+          ) : null}
+          {showStatusBubble && st ? (
+            <span
+              className={cn(
+                "flex h-4 items-center rounded-full px-1.5 text-[9px] font-semibold leading-none ring-1 ring-background",
+                pastStatusBubbleClass(st)
+              )}
+            >
+              {pastStatusBubbleLabel(st)}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+    </ContextMenuTrigger>
+  );
+
   return (
     <>
     <ContextMenu>
-      <InterviewCalendarSlotHoverCard
-        row={row}
-        whoLabel={whoLabel}
-        avatarUrl={avatarUrl}
-        history={history}
-        profileName={
-          profileMap[row.associatedProfile] || row.associatedProfile || undefined
-        }
-        mode={placementEditable ? "place" : "view"}
-        open={placementEditable ? placementHoverOpen : undefined}
-        onOpenChange={
-          placementEditable ? onPlacementHoverOpenChange : undefined
-        }
-        intervieweeOptions={intervieweeOptions}
-        confirming={placementConfirming}
-        onConfirmPlacement={onConfirmPlacement}
-        onCancelPlacement={onCancelPlacement}
-        onDraftChange={
-          placementEditable
-            ? (patch) => onInterviewDetailsChanged(row._id, patch)
-            : undefined
-        }
-        onSelectHistoryInterview={onSelectHistoryInterview}
-      >
-        <ContextMenuTrigger
-          data-interview-slot={row._id}
-          className={wrapperClass}
-          style={style}
-          onClick={(e) => e.stopPropagation()}
+      {placementEditable ? (
+        <InterviewCalendarSlotHoverCard
+          row={row}
+          whoLabel={whoLabel}
+          avatarUrl={avatarUrl}
+          history={history}
+          profileName={
+            profileMap[row.associatedProfile] || row.associatedProfile || undefined
+          }
+          mode="place"
+          open={placementHoverOpen}
+          onOpenChange={onPlacementHoverOpenChange}
+          intervieweeOptions={intervieweeOptions}
+          confirming={placementConfirming}
+          onConfirmPlacement={onConfirmPlacement}
+          onCancelPlacement={onCancelPlacement}
+          onDraftChange={(patch) => onInterviewDetailsChanged(row._id, patch)}
+          onSelectHistoryInterview={onSelectHistoryInterview}
         >
-          {placementEditable ? (
-            <button
-              type="button"
-              aria-label={ariaLabel}
-              title={title}
-              className={slotClass}
-              style={colorStyle}
-              onPointerDown={onMovePointerDown}
-            >
-              <span className="flex h-full w-full min-h-0 items-start gap-1 overflow-hidden">
-                <Avatar
-                  size="sm"
-                  className="mt-px size-4 shrink-0 after:border-white/40 data-[size=sm]:size-4"
-                >
-                  <AvatarImage src={avatarUrl} alt="" />
-                  <AvatarFallback className="text-[7px] leading-none">
-                    {slotInitials(whoLabel(row.interview))}
-                  </AvatarFallback>
-                </Avatar>
-                <span className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                  <span className="flex w-full items-start justify-between gap-0.5">
-                    <span className={headlineClass}>{headline}</span>
-                    {round ? <SlotRoundBadge round={round} variant={badgeVariant} /> : null}
-                  </span>
-                  {subtitle ? <span className={subtitleClass}>{subtitle}</span> : null}
-                </span>
-              </span>
-              <div
-                role="separator"
-                aria-orientation="horizontal"
-                aria-label="Resize duration"
-                className="absolute inset-x-0 bottom-0 z-10 h-2.5 cursor-ns-resize"
-                onPointerDown={onResizePointerDown}
-              />
-            </button>
-          ) : isPast ? (
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              aria-label={ariaLabel}
-              title={title}
-              className={slotClass}
-              style={colorStyle}
-              onClick={() => onOpenRecording(row._id)}
-            >
-              <span className="flex h-full w-full min-h-0 items-start gap-1 overflow-hidden">
-                <Avatar
-                  size="sm"
-                  className="mt-px size-4 shrink-0 after:border-white/40 data-[size=sm]:size-4"
-                >
-                  <AvatarImage src={avatarUrl} alt="" />
-                  <AvatarFallback className="text-[7px] leading-none">
-                    {slotInitials(whoLabel(row.interview))}
-                  </AvatarFallback>
-                </Avatar>
-                <span className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                  <span
-                    className={
-                      isCanceled
-                        ? "relative z-1 flex w-full items-start justify-between gap-0.5"
-                        : "flex w-full items-start justify-between gap-0.5"
-                    }
-                  >
-                    <span className={headlineClass}>{headline}</span>
-                    {round ? <SlotRoundBadge round={round} variant={badgeVariant} /> : null}
-                  </span>
-                  {subtitle ? <span className={subtitleClass}>{subtitle}</span> : null}
-                </span>
-              </span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              aria-label={ariaLabel}
-              title={title}
-              className={slotClass}
-              style={colorStyle}
-              onClick={() => onOpenDescription(row._id)}
-            >
-              <span className="flex h-full w-full min-h-0 items-start gap-1 overflow-hidden">
-                <Avatar
-                  size="sm"
-                  className="mt-px size-4 shrink-0 after:border-white/40 data-[size=sm]:size-4"
-                >
-                  <AvatarImage src={avatarUrl} alt="" />
-                  <AvatarFallback className="text-[7px] leading-none">
-                    {slotInitials(whoLabel(row.interview))}
-                  </AvatarFallback>
-                </Avatar>
-                <span className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                  <span
-                    className={
-                      isCanceled
-                        ? "relative z-1 flex w-full items-start justify-between gap-0.5"
-                        : "flex w-full items-start justify-between gap-0.5"
-                    }
-                  >
-                    <span className={headlineClass}>{headline}</span>
-                    {round ? <SlotRoundBadge round={round} variant={badgeVariant} /> : null}
-                  </span>
-                  {subtitle ? <span className={subtitleClass}>{subtitle}</span> : null}
-                </span>
-              </span>
-            </button>
-          )}
-          {showRecordingBubble || (showStatusBubble && st) ? (
-            <div className="pointer-events-none absolute right-2.5 bottom-0 z-10 flex translate-y-1/2 items-center gap-1.5">
-              {showRecordingBubble ? (
-                <span
-                  className="flex size-4 items-center justify-center rounded-full bg-foreground text-background ring-1 ring-background"
-                  title="Recording"
-                  aria-label="Has recording"
-                >
-                  <Video className="size-2.5" />
-                </span>
-              ) : null}
-              {showStatusBubble && st ? (
-                <span
-                  className={cn(
-                    "flex h-4 items-center rounded-full px-1.5 text-[9px] font-semibold leading-none ring-1 ring-background",
-                    pastStatusBubbleClass(st)
-                  )}
-                >
-                  {pastStatusBubbleLabel(st)}
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-        </ContextMenuTrigger>
-      </InterviewCalendarSlotHoverCard>
+          {slotTrigger}
+        </InterviewCalendarSlotHoverCard>
+      ) : (
+        slotTrigger
+      )}
       <ContextMenuContent className="min-w-48">
         <ContextMenuItem onClick={() => onOpenInterview(row)}>
           <Eye />
@@ -1225,7 +1192,6 @@ export function InterviewCalendarTimeline({
   intervieweeOptions = [],
   onOpenInterview,
   onOpenRecording,
-  onOpenDescription,
   onStatusChanged,
   onInterviewDetailsChanged,
   onDeleted,
@@ -1265,7 +1231,6 @@ export function InterviewCalendarTimeline({
   intervieweeOptions?: { id: string; name: string; avatar?: string | null }[];
   onOpenInterview: (row: TimelineInterviewRow) => void;
   onOpenRecording: (interviewId: string) => void;
-  onOpenDescription: (interviewId: string) => void;
   onStatusChanged: (interviewId: string, status: InterviewWorkflowStatus) => void;
   onInterviewDetailsChanged: (
     interviewId: string,
@@ -1890,7 +1855,6 @@ export function InterviewCalendarTimeline({
                             intervieweeOptions={intervieweeOptions}
                             onOpenInterview={onOpenInterview}
                             onOpenRecording={onOpenRecording}
-                            onOpenDescription={onOpenDescription}
                             onStatusChanged={onStatusChanged}
                             onInterviewDetailsChanged={onInterviewDetailsChanged}
                             onDeleted={onDeleted}
