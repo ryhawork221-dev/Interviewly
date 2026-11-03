@@ -32,8 +32,78 @@ jobs:
 
       - run: npm ci
 
-      - name: Build and publish
+      - name: Build and publish to interviewly
+        shell: bash
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: false
         run: npm run build && npx electron-builder --publish always
+
+      - name: Publish to cuiz
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "RELEASES_TOKEN is not set. Published to interviewly only."
+            exit 0
+          fi
+
+          node <<'NODE'
+          const token = process.env.GH_TOKEN
+          fetch("https://api.github.com/repos/richaxe/cuiz", {
+            headers: {
+              Authorization: `Bearer ${token}`,
+              Accept: "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+            },
+          }).then(async (response) => {
+            if (!response.ok) {
+              console.error(`RELEASES_TOKEN was rejected by GitHub (HTTP ${response.status}).`)
+              process.exit(1)
+            }
+            const body = await response.json()
+            const permissions = body.permissions || {}
+            if (permissions.push !== true && permissions.admin !== true) {
+              console.error("RELEASES_TOKEN does not have write access to richaxe/cuiz.")
+              process.exit(1)
+            }
+          }).catch((error) => {
+            console.error(error instanceof Error ? error.message : String(error))
+            process.exit(1)
+          })
+          NODE
+
+          version=$(node -p "require('./package.json').version")
+          tag="v${version}"
+          ready=0
+          for attempt in 1 2 3 4 5; do
+            if gh release view "$tag" --repo richaxe/cuiz >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            if gh release create "$tag" --repo richaxe/cuiz --title "Cuiz ${version}" --notes "Cuiz ${version}"; then
+              ready=1
+              break
+            fi
+            sleep 5
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "Could not create or find release ${tag} on richaxe/cuiz."
+            exit 1
+          fi
+
+          gh release edit "$tag" --repo richaxe/cuiz --draft=false --latest
+
+          files=()
+          while IFS= read -r -d '' file; do
+            case "$(basename "$file")" in
+              builder-debug.yml|builder-effective-config.yaml) continue ;;
+            esac
+            files+=("$file")
+          done < <(find release -maxdepth 1 -type f -print0)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No release files found in release/."
+            exit 1
+          fi
+          gh release upload "$tag" --repo richaxe/cuiz --clobber "${files[@]}"

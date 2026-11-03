@@ -117,7 +117,8 @@
       {
         "provider": "github",
         "owner": "richaxe",
-        "repo": "cuiz"
+        "repo": "interviewly",
+        "releaseType": "release"
       }
     ]
   },
