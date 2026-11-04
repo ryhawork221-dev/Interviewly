@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BellOff, Copy, Plus, Trash2 } from "lucide-react";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -81,7 +80,6 @@ export default function AdminZadarmaPage() {
   const [savingChannelId, setSavingChannelId] = useState<string | null>(null);
   const [deletingChannelId, setDeletingChannelId] = useState<string | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
-  const [message, setMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   const webhookUrl = useMemo(() => {
     if (typeof window === "undefined") return "/api/webhooks/zadarma";
@@ -116,23 +114,22 @@ export default function AdminZadarmaPage() {
         if (settings.apiKey && settings.apiSecret) void loadNumbers();
         else setNumbersError("Save API credentials to load called numbers.");
       })
-      .catch(() => setMessage({ type: "err", text: "Could not load Zadarma settings." }))
+      .catch(() => toast.error("Could not load Zadarma settings."))
       .finally(() => setLoading(false));
   }, [loadNumbers]);
 
   const saveCredentials = async () => {
     setSavingCreds(true);
-    setMessage(null);
     try {
       const saved = await updateZadarmaCredentials(apiKey, apiSecret);
       setApiKey(saved.apiKey);
       setApiSecret(saved.apiSecret);
       setSavedApiKey(saved.apiKey);
       setSavedApiSecret(saved.apiSecret);
-      setMessage({ type: "ok", text: "API credentials saved." });
+      toast.success("API credentials saved.");
       await loadNumbers();
     } catch (error) {
-      setMessage({ type: "err", text: error instanceof Error ? error.message : "Save failed" });
+      toast.error(error instanceof Error ? error.message : "Save failed");
     } finally {
       setSavingCreds(false);
     }
@@ -140,16 +137,15 @@ export default function AdminZadarmaPage() {
 
   const persistChannel = async (channel: ZadarmaChannelRecord) => {
     setSavingChannelId(channel.id);
-    setMessage(null);
     try {
       const saved = await saveZadarmaChannel(channel);
       const next = saved.channels.find((item) => item.id === channel.id) ?? channel;
       setChannels((prev) => prev.map((item) => (item.id === channel.id ? next : item)));
       setSavedIds((prev) => new Set(prev).add(next.id));
       setSavedFingerprints((prev) => ({ ...prev, [next.id]: channelFingerprint(next) }));
-      setMessage({ type: "ok", text: `${next.name || "Channel"} saved.` });
+      toast.success(`${next.name || "Channel"} saved.`);
     } catch (error) {
-      setMessage({ type: "err", text: error instanceof Error ? error.message : "Save failed" });
+      toast.error(error instanceof Error ? error.message : "Save failed");
     } finally {
       setSavingChannelId(null);
     }
@@ -162,7 +158,6 @@ export default function AdminZadarmaPage() {
 
   const removeChannel = async (id: string) => {
     setDeletingChannelId(id);
-    setMessage(null);
     try {
       if (savedIds.has(id)) await deleteZadarmaChannel(id);
       setChannels((prev) => prev.filter((item) => item.id !== id));
@@ -178,7 +173,7 @@ export default function AdminZadarmaPage() {
       });
       setPendingDeleteId(null);
     } catch (error) {
-      setMessage({ type: "err", text: error instanceof Error ? error.message : "Delete failed" });
+      toast.error(error instanceof Error ? error.message : "Delete failed");
     } finally {
       setDeletingChannelId(null);
     }
@@ -242,12 +237,6 @@ export default function AdminZadarmaPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6">
-      {message ? (
-        <Alert variant={message.type === "err" ? "destructive" : "default"}>
-          <AlertDescription>{message.text}</AlertDescription>
-        </Alert>
-      ) : null}
-
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <div className="flex flex-col gap-4">
           <div>
