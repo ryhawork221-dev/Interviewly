@@ -54,4 +54,6 @@ export const collections = {
   desktopLoginCodes: "desktop_login_codes",
   /** Singleton Zadarma API credentials and Slack notification channels. */
   zadarmaSettings: "zadarma_settings",
+  /** Slack app installs, one document per workspace. Bot token stays server-side. */
+  slackInstallations: "slack_installations",
 } as const;

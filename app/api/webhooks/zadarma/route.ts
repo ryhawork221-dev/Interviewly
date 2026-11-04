@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { collections, getDb } from "@/lib/db";
+import { getSlackBotToken, postSlackChatMessage } from "@/lib/slack";
 import {
   channelMatches,
   loadZadarmaSettings,
   payloadFromFormData,
-  postSlackWebhook,
   zadarmaField,
   zadarmaSignatureValid,
+  zadarmaSlackText,
   ZADARMA_SETTINGS_DOC_ID,
   type ZadarmaSettingsDoc,
 } from "@/lib/zadarma";
@@ -103,7 +104,14 @@ export async function POST(request: Request): Promise<Response> {
   await Promise.all(
     channels.map(async (channel) => {
       try {
-        await postSlackWebhook(channel.slackWebhookUrl, body);
+        const teamId = String(channel.slackTeamId ?? "").trim();
+        const slackChannelId = String(channel.slackChannelId ?? "").trim();
+        if (!teamId || !slackChannelId) {
+          console.error("[zadarma] slack destination missing", channel.id);
+          return;
+        }
+        const token = await getSlackBotToken(db, teamId);
+        await postSlackChatMessage(token, slackChannelId, zadarmaSlackText(body));
       } catch (error) {
         console.error("[zadarma] slack post failed", channel.id, error);
       }

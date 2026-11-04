@@ -29,7 +29,10 @@ const MISSED_DISPOSITIONS = new Set([
 export type ZadarmaChannel = {
   id: string;
   name: string;
-  slackWebhookUrl: string;
+  slackTeamId: string;
+  slackTeamName: string;
+  slackChannelId: string;
+  slackChannelName: string;
   calledDids: string[];
   events: ZadarmaFilterEvent[];
   enabled: boolean;
@@ -39,6 +42,8 @@ export type ZadarmaSettingsDoc = {
   _id: string;
   apiKey?: string;
   apiSecret?: string;
+  slackClientId?: string;
+  slackClientSecret?: string;
   channels?: ZadarmaChannel[];
   updatedAt?: Date;
   lastWebhookAt?: Date;
@@ -339,18 +344,35 @@ function slackLines(body: ZadarmaPayload): string[] {
   return lines;
 }
 
-export async function postSlackWebhook(url: string, body: ZadarmaPayload): Promise<void> {
+export function zadarmaSlackText(body: ZadarmaPayload): string {
   const title = slackEventTitle(body);
-  const text = [`*${title}*`, ...slackLines(body)].join("\n");
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text }),
-  });
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    throw new Error(`Slack webhook failed (${res.status})${detail ? `: ${detail}` : ""}`);
-  }
+  return [`*${title}*`, ...slackLines(body)].join("\n");
+}
+
+function publicChannel(raw: unknown): ZadarmaChannel | null {
+  if (!raw || typeof raw !== "object") return null;
+  const row = raw as Record<string, unknown>;
+  const id = asString(row.id).trim();
+  if (!id) return null;
+  const events = Array.isArray(row.events)
+    ? row.events
+        .map((event) => String(event))
+        .filter((event): event is ZadarmaFilterEvent => FILTER_EVENT_SET.has(event))
+    : [];
+  const calledDids = Array.isArray(row.calledDids)
+    ? [...new Set(row.calledDids.map((did) => String(did).trim()).filter(Boolean))]
+    : [];
+  return {
+    id,
+    name: asString(row.name).trim() || "Channel",
+    slackTeamId: asString(row.slackTeamId).trim(),
+    slackTeamName: asString(row.slackTeamName).trim(),
+    slackChannelId: asString(row.slackChannelId).trim(),
+    slackChannelName: asString(row.slackChannelName).trim(),
+    calledDids,
+    events,
+    enabled: row.enabled !== false,
+  };
 }
 
 export async function loadZadarmaSettings(db: Db): Promise<ZadarmaSettingsDoc | null> {
@@ -364,7 +386,9 @@ export function toPublicSettings(doc: ZadarmaSettingsDoc | null): ZadarmaSetting
     apiKey: doc?.apiKey?.trim() ?? "",
     apiSecret: doc?.apiSecret?.trim() ?? "",
     apiSecretSet: Boolean(doc?.apiSecret?.trim()),
-    channels: Array.isArray(doc?.channels) ? doc.channels : [],
+    channels: Array.isArray(doc?.channels)
+      ? doc.channels.map(publicChannel).filter((channel): channel is ZadarmaChannel => channel != null)
+      : [],
   };
 }
 
@@ -453,13 +477,19 @@ export async function fetchZadarmaDirectNumbers(apiKey: string, apiSecret: strin
   return out;
 }
 
+function slackLabel(value: unknown): string {
+  return asString(value).trim().slice(0, 200);
+}
+
 export function sanitizeChannel(raw: unknown): ZadarmaChannel | { error: string } {
   if (!raw || typeof raw !== "object") return { error: "Invalid channel" };
   const row = raw as Record<string, unknown>;
-  const slackWebhookUrl = asString(row.slackWebhookUrl).trim();
-  if (!slackWebhookUrl) return { error: "Each channel needs a Slack webhook URL" };
-  if (!/^https:\/\//i.test(slackWebhookUrl)) {
-    return { error: "Slack webhook URL must start with https://" };
+  const slackTeamId = asString(row.slackTeamId).trim();
+  const slackChannelId = asString(row.slackChannelId).trim();
+  if (!slackTeamId) return { error: "Choose a Slack workspace" };
+  if (!slackChannelId) return { error: "Choose a Slack channel" };
+  if (slackTeamId.length > 64 || slackChannelId.length > 64) {
+    return { error: "Choose a Slack channel" };
   }
   const events = Array.isArray(row.events)
     ? row.events
@@ -472,7 +502,10 @@ export function sanitizeChannel(raw: unknown): ZadarmaChannel | { error: string 
   return {
     id: asString(row.id).trim() || randomUUID(),
     name: asString(row.name).trim() || "Channel",
-    slackWebhookUrl,
+    slackTeamId,
+    slackTeamName: slackLabel(row.slackTeamName),
+    slackChannelId,
+    slackChannelName: slackLabel(row.slackChannelName),
     calledDids,
     events,
     enabled: row.enabled !== false,

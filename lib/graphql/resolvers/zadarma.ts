@@ -12,6 +12,7 @@ import {
 import type { GraphQLContext } from "../context";
 import { badRequest } from "../errors";
 import { requireAdmin } from "../middleware";
+import { ensureSlackDestinations } from "./slack";
 
 async function publicSettings(ctx: GraphQLContext) {
   const doc = await loadZadarmaSettings(ctx.db);
@@ -76,6 +77,7 @@ export const zadarmaMutationResolvers = {
     async (_p: unknown, args: { channels: unknown[] }, ctx: GraphQLContext) => {
       const parsed = sanitizeChannels(args.channels);
       if ("error" in parsed) throw badRequest(parsed.error);
+      await ensureSlackDestinations(ctx, parsed);
       return writeChannels(ctx, parsed);
     }
   ),
@@ -84,6 +86,7 @@ export const zadarmaMutationResolvers = {
     async (_p: unknown, args: { channel: unknown }, ctx: GraphQLContext) => {
       const parsed = sanitizeChannel(args.channel);
       if ("error" in parsed) throw badRequest(parsed.error);
+      await ensureSlackDestinations(ctx, [parsed]);
       const existing = await loadZadarmaSettings(ctx.db);
       const channels = Array.isArray(existing?.channels) ? [...existing.channels] : [];
       const index = channels.findIndex((channel) => channel.id === parsed.id);

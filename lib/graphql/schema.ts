@@ -23,6 +23,7 @@ import {
   availabilityQueryResolvers,
 } from "./resolvers/availability";
 import { zadarmaMutationResolvers, zadarmaQueryResolvers } from "./resolvers/zadarma";
+import { slackMutationResolvers, slackQueryResolvers } from "./resolvers/slack";
 
 const profiles = buildReadResolvers(COLLECTION_CONFIGS.profiles);
 const templates = buildReadResolvers(COLLECTION_CONFIGS.templates);
@@ -57,6 +58,7 @@ export const schema = createSchema<GraphQLContext>({
       ...relayQueryResolvers,
       ...availabilityQueryResolvers,
       ...zadarmaQueryResolvers,
+      ...slackQueryResolvers,
     },
     Mutation: {
       ...entityMutationResolvers,
@@ -68,6 +70,7 @@ export const schema = createSchema<GraphQLContext>({
       ...relayMutationResolvers,
       ...availabilityMutationResolvers,
       ...zadarmaMutationResolvers,
+      ...slackMutationResolvers,
     },
     Subscription: {
       ...relaySubscriptionResolvers,

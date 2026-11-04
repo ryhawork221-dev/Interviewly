@@ -1641,7 +1641,10 @@ const ZADARMA_SETTINGS_FIELDS = `
   channels {
     id
     name
-    slackWebhookUrl
+    slackTeamId
+    slackTeamName
+    slackChannelId
+    slackChannelName
     calledDids
     events
     enabled
@@ -1651,7 +1654,10 @@ const ZADARMA_SETTINGS_FIELDS = `
 export interface ZadarmaChannelRecord {
   id: string;
   name: string;
-  slackWebhookUrl: string;
+  slackTeamId: string;
+  slackTeamName: string;
+  slackChannelId: string;
+  slackChannelName: string;
   calledDids: string[];
   events: string[];
   enabled: boolean;
@@ -1670,6 +1676,110 @@ export interface ZadarmaDirectNumberRecord {
   status: string;
   pbxNumber: string;
   displayName: string;
+}
+
+function zadarmaChannelInput(channel: ZadarmaChannelRecord) {
+  return {
+    id: channel.id,
+    name: channel.name,
+    slackTeamId: channel.slackTeamId,
+    slackTeamName: channel.slackTeamName,
+    slackChannelId: channel.slackChannelId,
+    slackChannelName: channel.slackChannelName,
+    calledDids: channel.calledDids,
+    events: channel.events,
+    enabled: channel.enabled,
+  };
+}
+
+export interface SlackWorkspaceRecord {
+  teamId: string;
+  teamName: string;
+}
+
+export interface SlackIntegrationRecord {
+  configured: boolean;
+  clientId: string;
+  clientSecret: string;
+  redirectUri: string;
+  workspaces: SlackWorkspaceRecord[];
+}
+
+export interface SlackChannelOptionRecord {
+  id: string;
+  name: string;
+  isPrivate: boolean;
+}
+
+const SLACK_INTEGRATION_FIELDS = `
+  configured
+  clientId
+  clientSecret
+  redirectUri
+  workspaces {
+    teamId
+    teamName
+  }
+`;
+
+export async function updateSlackAppCredentials(
+  clientId: string,
+  clientSecret?: string
+): Promise<SlackIntegrationRecord> {
+  const data = await runMutation<{ updateSlackAppCredentials: SlackIntegrationRecord }>(
+    gql`
+      mutation UpdateSlackAppCredentials($clientId: String!, $clientSecret: String) {
+        updateSlackAppCredentials(clientId: $clientId, clientSecret: $clientSecret) {
+          ${SLACK_INTEGRATION_FIELDS}
+        }
+      }
+    `,
+    { clientId, clientSecret: clientSecret || null }
+  );
+  return data.updateSlackAppCredentials;
+}
+
+export async function loadSlackIntegration(): Promise<SlackIntegrationRecord> {
+  const data = await runQuery<{ slackIntegration: SlackIntegrationRecord }>(
+    gql`
+      query SlackIntegration {
+        slackIntegration {
+          ${SLACK_INTEGRATION_FIELDS}
+        }
+      }
+    `
+  );
+  return data.slackIntegration;
+}
+
+export async function loadSlackChannels(teamId: string): Promise<SlackChannelOptionRecord[]> {
+  const data = await runQuery<{ slackChannels: SlackChannelOptionRecord[] }>(
+    gql`
+      query SlackChannels($teamId: ID!) {
+        slackChannels(teamId: $teamId) {
+          id
+          name
+          isPrivate
+        }
+      }
+    `,
+    { teamId }
+  );
+  return data.slackChannels;
+}
+
+export async function disconnectSlackWorkspace(teamId: string): Promise<SlackIntegrationRecord> {
+  const data = await runMutation<{ disconnectSlackWorkspace: SlackIntegrationRecord }>(
+    gql`
+      mutation DisconnectSlackWorkspace($teamId: ID!) {
+        disconnectSlackWorkspace(teamId: $teamId) {
+          ${SLACK_INTEGRATION_FIELDS}
+        }
+      }
+    `,
+    { teamId }
+  );
+  return data.disconnectSlackWorkspace;
 }
 
 export async function loadZadarmaSettings(): Promise<ZadarmaSettingsRecord> {
@@ -1730,7 +1840,7 @@ export async function saveZadarmaChannels(
         }
       }
     `,
-    { channels }
+    { channels: channels.map(zadarmaChannelInput) }
   );
   return data.saveZadarmaChannels;
 }
@@ -1746,7 +1856,7 @@ export async function saveZadarmaChannel(
         }
       }
     `,
-    { channel }
+    { channel: zadarmaChannelInput(channel) }
   );
   return data.saveZadarmaChannel;
 }

@@ -220,10 +220,32 @@ export const typeDefs = /* GraphQL */ `
     dayKey: String!
   }
 
+  type SlackWorkspace {
+    teamId: ID!
+    teamName: String!
+  }
+
+  type SlackIntegration {
+    configured: Boolean!
+    clientId: String!
+    clientSecret: String!
+    redirectUri: String!
+    workspaces: [SlackWorkspace!]!
+  }
+
+  type SlackChannelOption {
+    id: ID!
+    name: String!
+    isPrivate: Boolean!
+  }
+
   type ZadarmaChannel {
     id: ID!
     name: String!
-    slackWebhookUrl: String!
+    slackTeamId: String!
+    slackTeamName: String!
+    slackChannelId: String!
+    slackChannelName: String!
     calledDids: [String!]!
     events: [String!]!
     enabled: Boolean!
@@ -232,7 +254,10 @@ export const typeDefs = /* GraphQL */ `
   input ZadarmaChannelInput {
     id: ID
     name: String
-    slackWebhookUrl: String!
+    slackTeamId: String!
+    slackTeamName: String
+    slackChannelId: String!
+    slackChannelName: String
     calledDids: [String!]
     events: [String!]
     enabled: Boolean
@@ -504,6 +529,8 @@ export const typeDefs = /* GraphQL */ `
     bannedCompanies: [String!]!
     zadarmaSettings: ZadarmaSettings!
     zadarmaDirectNumbers: [ZadarmaDirectNumber!]!
+    slackIntegration: SlackIntegration!
+    slackChannels(teamId: ID!): [SlackChannelOption!]!
 
     extensionCheckApplication(company: String, profileId: ID): ExtensionCheckApplication!
     profileApplicationCounts(
@@ -615,6 +642,8 @@ export const typeDefs = /* GraphQL */ `
     saveZadarmaChannels(channels: [ZadarmaChannelInput!]!): ZadarmaSettings!
     saveZadarmaChannel(channel: ZadarmaChannelInput!): ZadarmaSettings!
     deleteZadarmaChannel(id: ID!): ZadarmaSettings!
+    updateSlackAppCredentials(clientId: String!, clientSecret: String): SlackIntegration!
+    disconnectSlackWorkspace(teamId: ID!): SlackIntegration!
 
     claimNextPendingJobJson: ExtensionPendingJobJson!
     releasePendingJobJson(id: ID!): MutationResult!

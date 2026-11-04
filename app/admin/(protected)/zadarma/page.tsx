@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BellOff, Copy, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,14 +16,28 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import {
   deleteZadarmaChannel,
+  disconnectSlackWorkspace,
+  loadSlackChannels,
+  loadSlackIntegration,
   loadZadarmaDirectNumbers,
   loadZadarmaSettings,
   saveZadarmaChannel,
+  updateSlackAppCredentials,
   updateZadarmaCredentials,
+  type SlackChannelOptionRecord,
+  type SlackIntegrationRecord,
+  type SlackWorkspaceRecord,
   type ZadarmaChannelRecord,
   type ZadarmaDirectNumberRecord,
 } from "@/lib/graphql/api";
@@ -37,15 +51,35 @@ function normalizePhone(raw: string): string {
   return raw.replace(/[^\d+]/g, "");
 }
 
+function errorMessage(error: unknown, fallback: string): string {
+  if (error && typeof error === "object") {
+    const withGraphQL = error as {
+      message?: string;
+      graphQLErrors?: Array<{ message?: string }>;
+    };
+    const fromGraphQL = withGraphQL.graphQLErrors?.[0]?.message;
+    if (fromGraphQL) return fromGraphQL;
+    if (typeof withGraphQL.message === "string" && withGraphQL.message) return withGraphQL.message;
+  }
+  return fallback;
+}
+
 function emptyChannel(): ZadarmaChannelRecord {
   return {
     id: crypto.randomUUID(),
     name: "",
-    slackWebhookUrl: "",
+    slackTeamId: "",
+    slackTeamName: "",
+    slackChannelId: "",
+    slackChannelName: "",
     calledDids: [],
     events: ["missed", "sms"],
     enabled: true,
   };
+}
+
+function slackChannelLabel(option: SlackChannelOptionRecord): string {
+  return option.isPrivate ? `${option.name} (private)` : `#${option.name}`;
 }
 
 function didSelected(dids: string[], number: string): boolean {
@@ -57,7 +91,10 @@ function channelFingerprint(channel: ZadarmaChannelRecord): string {
   return JSON.stringify({
     id: channel.id,
     name: channel.name,
-    slackWebhookUrl: channel.slackWebhookUrl,
+    slackTeamId: channel.slackTeamId,
+    slackTeamName: channel.slackTeamName,
+    slackChannelId: channel.slackChannelId,
+    slackChannelName: channel.slackChannelName,
     calledDids: [...channel.calledDids].map(normalizePhone).sort(),
     events: [...channel.events].sort(),
     enabled: channel.enabled,
@@ -80,6 +117,30 @@ export default function AdminZadarmaPage() {
   const [savingChannelId, setSavingChannelId] = useState<string | null>(null);
   const [deletingChannelId, setDeletingChannelId] = useState<string | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [workspaces, setWorkspaces] = useState<SlackWorkspaceRecord[]>([]);
+  const [slackClientId, setSlackClientId] = useState("");
+  const [slackClientSecret, setSlackClientSecret] = useState("");
+  const [savedSlackClientId, setSavedSlackClientId] = useState("");
+  const [savedSlackClientSecret, setSavedSlackClientSecret] = useState("");
+  const [slackConfigured, setSlackConfigured] = useState(false);
+  const [slackRedirectUri, setSlackRedirectUri] = useState("");
+  const [savingSlackCreds, setSavingSlackCreds] = useState(false);
+  const [slackChannelsByTeam, setSlackChannelsByTeam] = useState<Record<string, SlackChannelOptionRecord[]>>({});
+  const [slackChannelsError, setSlackChannelsError] = useState<Record<string, string>>({});
+  const [loadingTeams, setLoadingTeams] = useState<Set<string>>(new Set());
+  const [connectingSlack, setConnectingSlack] = useState(false);
+  const [disconnectingTeamId, setDisconnectingTeamId] = useState<string | null>(null);
+  const slackLoadStarted = useRef(new Set<string>());
+
+  const applyIntegration = useCallback((integration: SlackIntegrationRecord) => {
+    setWorkspaces(integration.workspaces);
+    setSlackConfigured(integration.configured);
+    setSlackRedirectUri(integration.redirectUri);
+    setSlackClientId(integration.clientId);
+    setSlackClientSecret(integration.clientSecret);
+    setSavedSlackClientId(integration.clientId);
+    setSavedSlackClientSecret(integration.clientSecret);
+  }, []);
 
   const webhookUrl = useMemo(() => {
     if (typeof window === "undefined") return "/api/webhooks/zadarma";
@@ -116,7 +177,22 @@ export default function AdminZadarmaPage() {
       })
       .catch(() => toast.error("Could not load Zadarma settings."))
       .finally(() => setLoading(false));
-  }, [loadNumbers]);
+    loadSlackIntegration()
+      .then(applyIntegration)
+      .catch(() => toast.error("Could not load Slack workspaces."));
+  }, [loadNumbers, applyIntegration]);
+
+  const saveSlackCredentials = async () => {
+    setSavingSlackCreds(true);
+    try {
+      applyIntegration(await updateSlackAppCredentials(slackClientId, slackClientSecret));
+      toast.success("Slack app credentials saved.");
+    } catch (error) {
+      toast.error(errorMessage(error, "Save failed"));
+    } finally {
+      setSavingSlackCreds(false);
+    }
+  };
 
   const saveCredentials = async () => {
     setSavingCreds(true);
@@ -129,7 +205,7 @@ export default function AdminZadarmaPage() {
       toast.success("API credentials saved.");
       await loadNumbers();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Save failed");
+      toast.error(errorMessage(error, "Save failed"));
     } finally {
       setSavingCreds(false);
     }
@@ -145,7 +221,7 @@ export default function AdminZadarmaPage() {
       setSavedFingerprints((prev) => ({ ...prev, [next.id]: channelFingerprint(next) }));
       toast.success(`${next.name || "Channel"} saved.`);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Save failed");
+      toast.error(errorMessage(error, "Save failed"));
     } finally {
       setSavingChannelId(null);
     }
@@ -173,7 +249,7 @@ export default function AdminZadarmaPage() {
       });
       setPendingDeleteId(null);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Delete failed");
+      toast.error(errorMessage(error, "Delete failed"));
     } finally {
       setDeletingChannelId(null);
     }
@@ -207,13 +283,174 @@ export default function AdminZadarmaPage() {
     );
   };
 
-  const copyWebhook = async () => {
+  const teamIds = useMemo(
+    () => [...new Set(channels.map((channel) => channel.slackTeamId.trim()).filter(Boolean))],
+    [channels]
+  );
+
+  const loadTeamChannels = useCallback(async (teamId: string) => {
+    setLoadingTeams((prev) => new Set(prev).add(teamId));
+    setSlackChannelsError((prev) => {
+      const next = { ...prev };
+      delete next[teamId];
+      return next;
+    });
     try {
-      await navigator.clipboard.writeText(webhookUrl);
-      toast.success("Webhook URL copied.");
-    } catch {
-      toast.error("Could not copy URL.");
+      const list = await loadSlackChannels(teamId);
+      setSlackChannelsByTeam((prev) => ({ ...prev, [teamId]: list }));
+    } catch (error) {
+      setSlackChannelsError((prev) => ({
+        ...prev,
+        [teamId]: errorMessage(error, "Could not load Slack channels"),
+      }));
+    } finally {
+      setLoadingTeams((prev) => {
+        const next = new Set(prev);
+        next.delete(teamId);
+        return next;
+      });
     }
+  }, []);
+
+  useEffect(() => {
+    for (const teamId of teamIds) {
+      if (slackLoadStarted.current.has(teamId)) continue;
+      slackLoadStarted.current.add(teamId);
+      void loadTeamChannels(teamId);
+    }
+  }, [teamIds, loadTeamChannels]);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const team = url.searchParams.get("slackTeam");
+    const slackError = url.searchParams.get("slackError");
+    if (!team && !slackError) return;
+    if (slackError) toast.error(slackError);
+    if (team) toast.success(`Connected ${team}.`);
+    url.searchParams.delete("slackTeam");
+    url.searchParams.delete("slackError");
+    const search = url.searchParams.toString();
+    window.history.replaceState(null, "", search ? `${url.pathname}?${search}` : url.pathname);
+    if (team) void loadSlackIntegration().then(applyIntegration).catch(() => undefined);
+  }, [applyIntegration]);
+
+  const refreshTeamChannels = useCallback(
+    (ids: string[]) => {
+      for (const id of ids) slackLoadStarted.current.delete(id);
+      setSlackChannelsByTeam((prev) => {
+        const next = { ...prev };
+        for (const id of ids) delete next[id];
+        return next;
+      });
+      setSlackChannelsError((prev) => {
+        const next = { ...prev };
+        for (const id of ids) delete next[id];
+        return next;
+      });
+      for (const id of ids) {
+        slackLoadStarted.current.add(id);
+        void loadTeamChannels(id);
+      }
+    },
+    [loadTeamChannels]
+  );
+
+  const connectSlack = useCallback(() => {
+    if (connectingSlack) return;
+    const width = 520;
+    const height = 720;
+    const left = Math.round(window.screenX + Math.max(0, (window.outerWidth - width) / 2));
+    const top = Math.round(window.screenY + Math.max(0, (window.outerHeight - height) / 2));
+    const popup = window.open(
+      "/api/admin/slack/auth?popup=1",
+      "slack-oauth",
+      `popup=yes,width=${width},height=${height},left=${left},top=${top}`
+    );
+    if (!popup) {
+      window.location.href = "/api/admin/slack/auth";
+      return;
+    }
+
+    setConnectingSlack(true);
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.clearInterval(closedTimer);
+      window.removeEventListener("message", onMessage);
+      setConnectingSlack(false);
+      try {
+        popup.close();
+      } catch {
+        // The window may already be closed.
+      }
+    };
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data as { type?: string; teamName?: string; error?: string } | null;
+      if (!data || data.type !== "slack-oauth") return;
+      finish();
+      if (data.error) {
+        toast.error(data.error);
+        return;
+      }
+      if (data.teamName) {
+        toast.success(`Connected ${data.teamName}.`);
+        void loadSlackIntegration().then(applyIntegration).catch(() => undefined);
+        refreshTeamChannels(teamIds);
+      }
+    };
+    window.addEventListener("message", onMessage);
+    const closedTimer = window.setInterval(() => {
+      if (popup.closed) finish();
+    }, 400);
+  }, [connectingSlack, applyIntegration, teamIds, refreshTeamChannels]);
+
+  const disconnectWorkspace = async (teamId: string, teamName: string) => {
+    if (!window.confirm(`Disconnect ${teamName}? Channels using it will stop posting until you connect it again.`)) {
+      return;
+    }
+    setDisconnectingTeamId(teamId);
+    try {
+      applyIntegration(await disconnectSlackWorkspace(teamId));
+      toast.success(`Disconnected ${teamName}.`);
+    } catch (error) {
+      toast.error(errorMessage(error, "Could not disconnect Slack workspace"));
+    } finally {
+      setDisconnectingTeamId(null);
+    }
+  };
+
+  const copyText = async (value: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast.success(`${label} copied.`);
+    } catch {
+      toast.error("Could not copy.");
+    }
+  };
+
+  const workspaceChoices = (channel: ZadarmaChannelRecord): SlackWorkspaceRecord[] => {
+    if (!channel.slackTeamId || workspaces.some((item) => item.teamId === channel.slackTeamId)) {
+      return workspaces;
+    }
+    return [
+      ...workspaces,
+      { teamId: channel.slackTeamId, teamName: channel.slackTeamName || channel.slackTeamId },
+    ];
+  };
+
+  const channelChoices = (channel: ZadarmaChannelRecord): SlackChannelOptionRecord[] => {
+    const list = slackChannelsByTeam[channel.slackTeamId] ?? [];
+    if (!channel.slackChannelId || list.some((item) => item.id === channel.slackChannelId)) return list;
+    return [
+      ...list,
+      {
+        id: channel.slackChannelId,
+        name: channel.slackChannelName || channel.slackChannelId,
+        isPrivate: false,
+      },
+    ];
   };
 
   const numberOptions = (channel: ZadarmaChannelRecord): ZadarmaDirectNumberRecord[] => {
@@ -234,20 +471,23 @@ export default function AdminZadarmaPage() {
 
   const credsDirty =
     apiKey.trim() !== savedApiKey.trim() || apiSecret.trim() !== savedApiSecret.trim();
+  const slackCredsDirty =
+    slackClientId.trim() !== savedSlackClientId.trim() ||
+    slackClientSecret.trim() !== savedSlackClientSecret.trim();
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6">
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <div className="flex flex-col gap-4">
           <div>
-            <h2 className="text-base font-medium">Notification webhook</h2>
+            <h2 className="text-base font-medium">Zadarma notification webhook</h2>
             <p className="mt-1 text-sm text-muted-foreground">
               Paste this URL into Zadarma → Settings → Integrations and API → Notifications. Zadarma
               sends a GET with <code>zd_echo</code> to verify, then POST events.
             </p>
             <div className="mt-2 flex items-center gap-2">
               <p className="min-w-0 flex-1 break-all font-mono text-sm leading-6">{webhookUrl}</p>
-              <Button type="button" variant="outline" size="sm" onClick={() => void copyWebhook()}>
+              <Button type="button" variant="outline" size="sm" onClick={() => void copyText(webhookUrl, "Webhook URL")}>
                 <Copy className="size-4" />
                 Copy
               </Button>
@@ -292,19 +532,114 @@ export default function AdminZadarmaPage() {
               </div>
             </CardContent>
           </Card>
+
+          <div>
+            <h2 className="text-base font-medium">Slack app integration</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Paste this redirect URL into the Slack app under OAuth & Permissions.
+            </p>
+            <div className="mt-2 flex items-center gap-2">
+              <p className="min-w-0 flex-1 break-all font-mono text-sm leading-6">
+                {slackRedirectUri || "/api/admin/slack/callback"}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!slackRedirectUri}
+                onClick={() => void copyText(slackRedirectUri, "Redirect URL")}
+              >
+                <Copy className="size-4" />
+                Copy
+              </Button>
+            </div>
+          </div>
+
+          <Card>
+            <CardContent className="flex flex-col gap-3">
+              <div className="grid gap-2">
+                <Label htmlFor="slack-client-id">Client ID</Label>
+                <Input
+                  id="slack-client-id"
+                  value={slackClientId}
+                  onChange={(e) => setSlackClientId(e.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="slack-client-secret">Client secret</Label>
+                <Input
+                  id="slack-client-secret"
+                  type="text"
+                  value={slackClientSecret}
+                  onChange={(e) => setSlackClientSecret(e.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <Button
+                  type="button"
+                  onClick={() => void saveSlackCredentials()}
+                  disabled={
+                    savingSlackCreds ||
+                    !slackClientId.trim() ||
+                    !slackClientSecret.trim() ||
+                    (slackClientId.trim() === savedSlackClientId.trim() &&
+                      slackClientSecret.trim() === savedSlackClientSecret.trim())
+                  }
+                >
+                  {savingSlackCreds ? "Saving…" : "Save credentials"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={connectSlack}
+                  disabled={connectingSlack || !slackConfigured || slackCredsDirty}
+                >
+                  <Plus className="size-4" />
+                  {connectingSlack ? "Connecting…" : "Add workspace"}
+                </Button>
+              </div>
+              {workspaces.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No Slack workspaces connected.</p>
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {workspaces.map((workspace) => (
+                    <li
+                      key={workspace.teamId}
+                      className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2"
+                    >
+                      <span className="min-w-0 truncate text-sm">{workspace.teamName}</span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={disconnectingTeamId === workspace.teamId}
+                        onClick={() => void disconnectWorkspace(workspace.teamId, workspace.teamName)}
+                      >
+                        {disconnectingTeamId === workspace.teamId ? "Disconnecting…" : "Disconnect"}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
         </div>
 
         <div className="flex flex-col gap-4">
           <div>
             <div className="flex items-center justify-between gap-3">
-              <h2 className="text-base font-medium">Notification channels</h2>
+              <h2 className="text-base font-medium">Zadarma-Slack notification channels</h2>
               <Button type="button" variant="outline" onClick={() => setChannels((prev) => [...prev, emptyChannel()])}>
                 <Plus className="size-4" />
                 Add channel
               </Button>
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
-              Each channel posts matching events to Slack. Unchecked numbers match all.
+              Pick a workspace and a channel the Slack app is in. Unchecked numbers match all.
             </p>
           </div>
 
@@ -354,15 +689,98 @@ export default function AdminZadarmaPage() {
                       placeholder="Support missed calls"
                     />
                   </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor={`channel-slack-${channel.id}`}>Slack webhook URL</Label>
-                    <Input
-                      id={`channel-slack-${channel.id}`}
-                      value={channel.slackWebhookUrl}
-                      onChange={(e) => updateChannel(channel.id, { slackWebhookUrl: e.target.value })}
-                      placeholder="https://hooks.slack.com/services/…"
-                      spellCheck={false}
-                    />
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="grid gap-2">
+                      <div className="flex h-7 items-center">
+                        <Label>Slack workspace</Label>
+                      </div>
+                      <Select
+                        value={channel.slackTeamId || null}
+                        onValueChange={(value) => {
+                          const slackTeamId = String(value ?? "");
+                          if (slackTeamId === channel.slackTeamId) return;
+                          const workspace = workspaceChoices(channel).find((item) => item.teamId === slackTeamId);
+                          updateChannel(channel.id, {
+                            slackTeamId,
+                            slackTeamName: workspace?.teamName ?? "",
+                            slackChannelId: "",
+                            slackChannelName: "",
+                          });
+                        }}
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue placeholder="Select workspace">
+                            {workspaceChoices(channel).find((item) => item.teamId === channel.slackTeamId)
+                              ?.teamName || "Select workspace"}
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectContent align="start" className="min-w-48">
+                          {workspaceChoices(channel).map((workspace) => (
+                            <SelectItem key={workspace.teamId} value={workspace.teamId}>
+                              {workspace.teamName}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="grid gap-2">
+                      <div className="flex h-7 items-center justify-between gap-2">
+                        <Label>Slack channel</Label>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={!channel.slackTeamId || loadingTeams.has(channel.slackTeamId)}
+                          onClick={() => {
+                            if (channel.slackTeamId) void loadTeamChannels(channel.slackTeamId);
+                          }}
+                        >
+                          {channel.slackTeamId && loadingTeams.has(channel.slackTeamId) ? "Loading…" : "Refresh"}
+                        </Button>
+                      </div>
+                      <Select
+                        value={channel.slackChannelId || null}
+                        disabled={!channel.slackTeamId}
+                        onValueChange={(value) => {
+                          const slackChannelId = String(value ?? "");
+                          const option = channelChoices(channel).find((item) => item.id === slackChannelId);
+                          updateChannel(channel.id, {
+                            slackChannelId,
+                            slackChannelName: option?.name ?? "",
+                          });
+                        }}
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue placeholder={channel.slackTeamId ? "Select channel" : "Select a workspace first"}>
+                            {(() => {
+                              const selected = channelChoices(channel).find(
+                                (item) => item.id === channel.slackChannelId
+                              );
+                              if (selected) return slackChannelLabel(selected);
+                              return channel.slackTeamId ? "Select channel" : "Select a workspace first";
+                            })()}
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectContent align="start" className="min-w-48">
+                          {channelChoices(channel).map((option) => (
+                            <SelectItem key={option.id} value={option.id}>
+                              {slackChannelLabel(option)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {channel.slackTeamId && slackChannelsError[channel.slackTeamId] ? (
+                        <p className="text-sm text-destructive">{slackChannelsError[channel.slackTeamId]}</p>
+                      ) : null}
+                      {channel.slackTeamId &&
+                      !slackChannelsError[channel.slackTeamId] &&
+                      !loadingTeams.has(channel.slackTeamId) &&
+                      slackChannelsByTeam[channel.slackTeamId]?.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">
+                          The app is not in any channels here. Invite it, then refresh.
+                        </p>
+                      ) : null}
+                    </div>
                   </div>
                   <div className="grid gap-2">
                     <div className="flex items-center justify-between gap-2">
