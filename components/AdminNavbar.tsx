@@ -24,12 +24,13 @@ const adminNavItems = [
   { href: "/admin/prompts", label: "Prompts" },
   { href: "/admin/templates", label: "Templates" },
   { href: "/admin/gmail", label: "Gmail" },
+  { href: "/admin/zadarma", label: "Zadarma" },
 ] as const;
 
 export function AdminNavbar() {
   const pathname = usePathname();
   return (
-    <nav className="fixed top-0 left-0 right-0 z-50 flex h-14 items-center border-b border-destructive/20 bg-destructive/5 px-4 shadow-sm dark:bg-background">
+    <nav className="z-50 flex h-14 shrink-0 items-center border-b border-destructive/20 bg-destructive/5 px-4 shadow-sm dark:bg-background">
       <div className="mx-auto flex w-full max-w-6xl items-center justify-between">
         <Link href="/" className="shrink-0 text-lg font-semibold text-destructive dark:text-destructive">
           Interviewly

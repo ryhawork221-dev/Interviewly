@@ -220,6 +220,39 @@ export const typeDefs = /* GraphQL */ `
     dayKey: String!
   }
 
+  type ZadarmaChannel {
+    id: ID!
+    name: String!
+    slackWebhookUrl: String!
+    calledDids: [String!]!
+    events: [String!]!
+    enabled: Boolean!
+  }
+
+  input ZadarmaChannelInput {
+    id: ID
+    name: String
+    slackWebhookUrl: String!
+    calledDids: [String!]
+    events: [String!]
+    enabled: Boolean
+  }
+
+  type ZadarmaSettings {
+    apiKey: String!
+    apiSecret: String!
+    apiSecretSet: Boolean!
+    channels: [ZadarmaChannel!]!
+  }
+
+  type ZadarmaDirectNumber {
+    number: String!
+    label: String!
+    status: String!
+    pbxNumber: String!
+    displayName: String!
+  }
+
   enum TaskType {
     assessment
     async_interview
@@ -469,6 +502,8 @@ export const typeDefs = /* GraphQL */ `
     bidderOptions: [BidderOption!]!
 
     bannedCompanies: [String!]!
+    zadarmaSettings: ZadarmaSettings!
+    zadarmaDirectNumbers: [ZadarmaDirectNumber!]!
 
     extensionCheckApplication(company: String, profileId: ID): ExtensionCheckApplication!
     profileApplicationCounts(
@@ -576,6 +611,10 @@ export const typeDefs = /* GraphQL */ `
 
     setBannedCompanies(companies: [String!]!): [String!]!
     addBannedCompanies(companies: [String!]!): [String!]!
+    updateZadarmaCredentials(apiKey: String!, apiSecret: String): ZadarmaSettings!
+    saveZadarmaChannels(channels: [ZadarmaChannelInput!]!): ZadarmaSettings!
+    saveZadarmaChannel(channel: ZadarmaChannelInput!): ZadarmaSettings!
+    deleteZadarmaChannel(id: ID!): ZadarmaSettings!
 
     claimNextPendingJobJson: ExtensionPendingJobJson!
     releasePendingJobJson(id: ID!): MutationResult!

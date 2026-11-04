@@ -52,4 +52,6 @@ export const collections = {
   pendingJobs: "pending_jobs",
   /** One-time codes that hand a signed-in browser session to the desktop app. */
   desktopLoginCodes: "desktop_login_codes",
+  /** Singleton Zadarma API credentials and Slack notification channels. */
+  zadarmaSettings: "zadarma_settings",
 } as const;

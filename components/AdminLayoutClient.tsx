@@ -6,18 +6,13 @@ import { AdminNavbar } from "./AdminNavbar";
 export function AdminLayoutClient({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isAuthPage = pathname === "/admin/auth";
+  if (isAuthPage) {
+    return <main className="min-h-screen bg-background text-foreground">{children}</main>;
+  }
   return (
-    <>
-      {!isAuthPage && <AdminNavbar />}
-      <main
-        className={
-          isAuthPage
-            ? "min-h-screen bg-background text-foreground"
-            : "flex h-svh flex-col overflow-y-auto bg-background pt-14 text-foreground"
-        }
-      >
-        {children}
-      </main>
-    </>
+    <div className="flex h-svh flex-col overflow-hidden bg-background text-foreground">
+      <AdminNavbar />
+      <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">{children}</main>
+    </div>
   );
 }

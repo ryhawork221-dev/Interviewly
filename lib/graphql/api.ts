@@ -1633,3 +1633,134 @@ export async function addBannedCompanies(companies: string[]): Promise<string[]>
   );
   return data.addBannedCompanies;
 }
+
+const ZADARMA_SETTINGS_FIELDS = `
+  apiKey
+  apiSecret
+  apiSecretSet
+  channels {
+    id
+    name
+    slackWebhookUrl
+    calledDids
+    events
+    enabled
+  }
+`;
+
+export interface ZadarmaChannelRecord {
+  id: string;
+  name: string;
+  slackWebhookUrl: string;
+  calledDids: string[];
+  events: string[];
+  enabled: boolean;
+}
+
+export interface ZadarmaSettingsRecord {
+  apiKey: string;
+  apiSecret: string;
+  apiSecretSet: boolean;
+  channels: ZadarmaChannelRecord[];
+}
+
+export interface ZadarmaDirectNumberRecord {
+  number: string;
+  label: string;
+  status: string;
+  pbxNumber: string;
+  displayName: string;
+}
+
+export async function loadZadarmaSettings(): Promise<ZadarmaSettingsRecord> {
+  const data = await runQuery<{ zadarmaSettings: ZadarmaSettingsRecord }>(
+    gql`
+      query ZadarmaSettings {
+        zadarmaSettings {
+          ${ZADARMA_SETTINGS_FIELDS}
+        }
+      }
+    `
+  );
+  return data.zadarmaSettings;
+}
+
+export async function updateZadarmaCredentials(
+  apiKey: string,
+  apiSecret?: string
+): Promise<ZadarmaSettingsRecord> {
+  const data = await runMutation<{ updateZadarmaCredentials: ZadarmaSettingsRecord }>(
+    gql`
+      mutation UpdateZadarmaCredentials($apiKey: String!, $apiSecret: String) {
+        updateZadarmaCredentials(apiKey: $apiKey, apiSecret: $apiSecret) {
+          ${ZADARMA_SETTINGS_FIELDS}
+        }
+      }
+    `,
+    { apiKey, apiSecret: apiSecret || null }
+  );
+  return data.updateZadarmaCredentials;
+}
+
+export async function loadZadarmaDirectNumbers(): Promise<ZadarmaDirectNumberRecord[]> {
+  const data = await runQuery<{ zadarmaDirectNumbers: ZadarmaDirectNumberRecord[] }>(
+    gql`
+      query ZadarmaDirectNumbers {
+        zadarmaDirectNumbers {
+          number
+          label
+          status
+          pbxNumber
+          displayName
+        }
+      }
+    `
+  );
+  return data.zadarmaDirectNumbers;
+}
+
+export async function saveZadarmaChannels(
+  channels: ZadarmaChannelRecord[]
+): Promise<ZadarmaSettingsRecord> {
+  const data = await runMutation<{ saveZadarmaChannels: ZadarmaSettingsRecord }>(
+    gql`
+      mutation SaveZadarmaChannels($channels: [ZadarmaChannelInput!]!) {
+        saveZadarmaChannels(channels: $channels) {
+          ${ZADARMA_SETTINGS_FIELDS}
+        }
+      }
+    `,
+    { channels }
+  );
+  return data.saveZadarmaChannels;
+}
+
+export async function saveZadarmaChannel(
+  channel: ZadarmaChannelRecord
+): Promise<ZadarmaSettingsRecord> {
+  const data = await runMutation<{ saveZadarmaChannel: ZadarmaSettingsRecord }>(
+    gql`
+      mutation SaveZadarmaChannel($channel: ZadarmaChannelInput!) {
+        saveZadarmaChannel(channel: $channel) {
+          ${ZADARMA_SETTINGS_FIELDS}
+        }
+      }
+    `,
+    { channel }
+  );
+  return data.saveZadarmaChannel;
+}
+
+export async function deleteZadarmaChannel(id: string): Promise<ZadarmaSettingsRecord> {
+  const data = await runMutation<{ deleteZadarmaChannel: ZadarmaSettingsRecord }>(
+    gql`
+      mutation DeleteZadarmaChannel($id: ID!) {
+        deleteZadarmaChannel(id: $id) {
+          ${ZADARMA_SETTINGS_FIELDS}
+        }
+      }
+    `,
+    { id }
+  );
+  return data.deleteZadarmaChannel;
+}
