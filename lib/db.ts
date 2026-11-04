@@ -52,8 +52,8 @@ export const collections = {
   pendingJobs: "pending_jobs",
   /** One-time codes that hand a signed-in browser session to the desktop app. */
   desktopLoginCodes: "desktop_login_codes",
-  /** Singleton Zadarma API credentials and Slack notification channels. */
+  /** Singleton Zadarma API credentials and notification channels. */
   zadarmaSettings: "zadarma_settings",
-  /** Slack app installs, one document per workspace. Bot token stays server-side. */
-  slackInstallations: "slack_installations",
+  /** One Slack app: client credentials and the workspaces it is installed in. */
+  slackSettings: "slack_settings",
 } as const;

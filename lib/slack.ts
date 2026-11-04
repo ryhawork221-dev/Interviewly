@@ -1,13 +1,13 @@
 import type { Db } from "mongodb";
 import { collections } from "@/lib/db";
 import { SITE_URL } from "@/lib/siteUrl";
-import { ZADARMA_SETTINGS_DOC_ID, type ZadarmaSettingsDoc } from "@/lib/zadarma";
 
 /** Bot scopes: post as the app, and list public/private channels it has been invited to. */
 export const SLACK_BOT_SCOPES = ["chat:write", "channels:read", "groups:read"] as const;
+export const SLACK_SETTINGS_DOC_ID = "global" as const;
 
-export type SlackInstallation = {
-  _id: string;
+/** One workspace install stored on the Slack app document. Bot token stays server-side. */
+export type SlackWorkspaceInstall = {
   teamId: string;
   teamName: string;
   botUserId: string;
@@ -18,6 +18,15 @@ export type SlackInstallation = {
   installedBy?: string;
   installedAt: Date;
   updatedAt: Date;
+};
+
+/** One Slack app. Client credentials and every workspace install live on this document. */
+export type SlackSettingsDoc = {
+  _id: string;
+  clientId?: string;
+  clientSecret?: string;
+  workspaces?: SlackWorkspaceInstall[];
+  updatedAt?: Date;
 };
 
 export type SlackWorkspacePublic = {
@@ -86,13 +95,26 @@ export function slackRedirectUri(): string {
   return `${publicAppOrigin()}/api/admin/slack/callback`;
 }
 
+function slackSettingsCollection(db: Db) {
+  return db.collection<SlackSettingsDoc>(collections.slackSettings);
+}
+
+function workspaceList(doc: SlackSettingsDoc | null): SlackWorkspaceInstall[] {
+  return Array.isArray(doc?.workspaces) ? doc.workspaces.filter((workspace) => workspace.teamId) : [];
+}
+
+async function loadSlackSettings(db: Db): Promise<SlackSettingsDoc | null> {
+  return slackSettingsCollection(db).findOne({ _id: SLACK_SETTINGS_DOC_ID });
+}
+
+async function writeSlackSettings(db: Db, doc: SlackSettingsDoc): Promise<void> {
+  await slackSettingsCollection(db).replaceOne({ _id: SLACK_SETTINGS_DOC_ID }, { ...doc, updatedAt: new Date() }, { upsert: true });
+}
+
 export async function loadSlackAppCredentials(db: Db): Promise<SlackAppCredentials | null> {
-  const doc = await db.collection<ZadarmaSettingsDoc>(collections.zadarmaSettings).findOne(
-    { _id: ZADARMA_SETTINGS_DOC_ID },
-    { projection: { slackClientId: 1, slackClientSecret: 1 } }
-  );
-  const clientId = doc?.slackClientId?.trim() ?? "";
-  const clientSecret = doc?.slackClientSecret?.trim() ?? "";
+  const doc = await loadSlackSettings(db);
+  const clientId = doc?.clientId?.trim() ?? "";
+  const clientSecret = doc?.clientSecret?.trim() ?? "";
   if (!clientId || !clientSecret) return null;
   return { clientId, clientSecret };
 }
@@ -167,42 +189,37 @@ export async function exchangeSlackCode(
 
   const now = new Date();
   const tokenExpiresAt = expiryFromSeconds(json.expires_in);
-  const $set: Record<string, unknown> = {
+  const current = (await loadSlackSettings(db)) ?? {
+    _id: SLACK_SETTINGS_DOC_ID,
+    clientId: credentials.clientId,
+    clientSecret: credentials.clientSecret,
+    workspaces: [],
+  };
+  const workspaces = workspaceList(current);
+  const previous = workspaces.find((workspace) => workspace.teamId === teamId);
+  const next: SlackWorkspaceInstall = {
     teamId,
     teamName,
     botUserId: json.bot_user_id?.trim() ?? "",
     botToken,
     scope: json.scope?.trim() || SLACK_BOT_SCOPES.join(","),
     installedBy,
+    installedAt: previous?.installedAt ?? now,
     updatedAt: now,
   };
-  const $unset: Record<string, ""> = {};
-  if (json.refresh_token) $set.refreshToken = json.refresh_token;
-  else $unset.refreshToken = "";
-  if (tokenExpiresAt) $set.tokenExpiresAt = tokenExpiresAt;
-  else $unset.tokenExpiresAt = "";
-
-  await db.collection<SlackInstallation>(collections.slackInstallations).updateOne(
-    { _id: teamId },
-    {
-      $set,
-      $setOnInsert: { installedAt: now },
-      ...(Object.keys($unset).length > 0 ? { $unset } : {}),
-    },
-    { upsert: true }
-  );
+  if (json.refresh_token) next.refreshToken = json.refresh_token;
+  if (tokenExpiresAt) next.tokenExpiresAt = tokenExpiresAt;
+  const rest = workspaces.filter((workspace) => workspace.teamId !== teamId);
+  await writeSlackSettings(db, { ...current, workspaces: [...rest, next] });
   return { teamId, teamName };
 }
 
 export async function listSlackWorkspaces(db: Db): Promise<SlackWorkspacePublic[]> {
-  const docs = await db
-    .collection<SlackInstallation>(collections.slackInstallations)
-    .find({}, { projection: { teamId: 1, teamName: 1 } })
-    .toArray();
-  return docs
-    .map((doc) => ({
-      teamId: doc.teamId || String(doc._id),
-      teamName: doc.teamName || doc.teamId || String(doc._id),
+  const workspaces = workspaceList(await loadSlackSettings(db));
+  return workspaces
+    .map((workspace) => ({
+      teamId: workspace.teamId,
+      teamName: workspace.teamName || workspace.teamId,
     }))
     .sort((a, b) => a.teamName.localeCompare(b.teamName, undefined, { sensitivity: "base" }));
 }
@@ -226,60 +243,72 @@ export async function saveSlackAppCredentials(
   const nextId = clientId.trim();
   if (!nextId) throw new Error("Client ID is required");
   const nextSecret = clientSecret.trim();
-  const existing = await loadSlackAppCredentials(db);
-  if (!nextSecret && !existing?.clientSecret) throw new Error("Client secret is required");
-  const $set: Record<string, unknown> = {
-    slackClientId: nextId,
-    updatedAt: new Date(),
+  const current = (await loadSlackSettings(db)) ?? {
+    _id: SLACK_SETTINGS_DOC_ID,
+    workspaces: [],
   };
-  if (nextSecret) $set.slackClientSecret = nextSecret;
-  await db.collection<ZadarmaSettingsDoc>(collections.zadarmaSettings).updateOne(
-    { _id: ZADARMA_SETTINGS_DOC_ID },
-    { $set, $setOnInsert: { channels: [] } },
-    { upsert: true }
-  );
+  const keptSecret = nextSecret || current.clientSecret?.trim() || "";
+  if (!keptSecret) throw new Error("Client secret is required");
+  await writeSlackSettings(db, {
+    ...current,
+    _id: SLACK_SETTINGS_DOC_ID,
+    clientId: nextId,
+    clientSecret: keptSecret,
+    workspaces: workspaceList(current),
+  });
   return slackIntegration(db);
 }
 
 export async function disconnectSlackWorkspace(db: Db, teamId: string): Promise<SlackIntegrationPublic> {
   const id = teamId.trim();
   if (!id) throw new Error("Workspace is required");
-  await db.collection<SlackInstallation>(collections.slackInstallations).deleteOne({ _id: id });
+  const current = await loadSlackSettings(db);
+  if (!current) return slackIntegration(db);
+  await writeSlackSettings(db, {
+    ...current,
+    workspaces: workspaceList(current).filter((workspace) => workspace.teamId !== id),
+  });
   return slackIntegration(db);
 }
 
-async function refreshInstallation(db: Db, doc: SlackInstallation): Promise<string> {
-  if (!doc.refreshToken) throw new Error("Reconnect this Slack workspace");
+async function refreshInstallation(db: Db, workspace: SlackWorkspaceInstall): Promise<string> {
+  if (!workspace.refreshToken) throw new Error("Reconnect this Slack workspace");
   const credentials = await loadSlackAppCredentials(db);
   if (!credentials) throw new Error("Save the Slack client ID and secret first");
   const json = await slackOauthAccess(credentials, {
     grant_type: "refresh_token",
-    refresh_token: doc.refreshToken,
+    refresh_token: workspace.refreshToken,
   });
   const botToken = json.access_token?.trim() ?? "";
   if (!botToken) throw new Error("Reconnect this Slack workspace");
   const tokenExpiresAt = expiryFromSeconds(json.expires_in);
-  const $set: Record<string, unknown> = { botToken, updatedAt: new Date() };
-  const $unset: Record<string, ""> = {};
-  if (json.refresh_token) $set.refreshToken = json.refresh_token;
-  if (tokenExpiresAt) $set.tokenExpiresAt = tokenExpiresAt;
-  else $unset.tokenExpiresAt = "";
-  await db.collection<SlackInstallation>(collections.slackInstallations).updateOne(
-    { _id: doc._id },
-    Object.keys($unset).length > 0 ? { $set, $unset } : { $set }
-  );
+  const current = await loadSlackSettings(db);
+  if (!current) throw new Error("Connect this Slack workspace first");
+  const next: SlackWorkspaceInstall = {
+    ...workspace,
+    botToken,
+    updatedAt: new Date(),
+  };
+  if (json.refresh_token) next.refreshToken = json.refresh_token;
+  else delete next.refreshToken;
+  if (tokenExpiresAt) next.tokenExpiresAt = tokenExpiresAt;
+  else delete next.tokenExpiresAt;
+  await writeSlackSettings(db, {
+    ...current,
+    workspaces: workspaceList(current).map((item) => (item.teamId === workspace.teamId ? next : item)),
+  });
   return botToken;
 }
 
 export async function getSlackBotToken(db: Db, teamId: string): Promise<string> {
   const id = teamId.trim();
-  const doc = await db.collection<SlackInstallation>(collections.slackInstallations).findOne({ _id: id });
-  if (!doc?.botToken) throw new Error("Connect this Slack workspace first");
-  const expires = doc.tokenExpiresAt ? new Date(doc.tokenExpiresAt).getTime() : 0;
-  if (doc.refreshToken && expires && expires < Date.now() + 60_000) {
-    return refreshInstallation(db, doc);
+  const workspace = workspaceList(await loadSlackSettings(db)).find((item) => item.teamId === id);
+  if (!workspace?.botToken) throw new Error("Connect this Slack workspace first");
+  const expires = workspace.tokenExpiresAt ? new Date(workspace.tokenExpiresAt).getTime() : 0;
+  if (workspace.refreshToken && expires && expires < Date.now() + 60_000) {
+    return refreshInstallation(db, workspace);
   }
-  return doc.botToken;
+  return workspace.botToken;
 }
 
 async function slackRequest(

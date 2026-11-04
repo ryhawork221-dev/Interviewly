@@ -42,8 +42,6 @@ export type ZadarmaSettingsDoc = {
   _id: string;
   apiKey?: string;
   apiSecret?: string;
-  slackClientId?: string;
-  slackClientSecret?: string;
   channels?: ZadarmaChannel[];
   updatedAt?: Date;
   lastWebhookAt?: Date;
