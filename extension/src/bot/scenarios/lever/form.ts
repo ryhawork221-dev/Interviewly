@@ -4,7 +4,7 @@ import {
   type BotFormField,
   type BotProfileDetail,
 } from "../../types";
-import { loadPageCoverLetter, loadPageResume } from "../../pageSession";
+import { loadPageApplicationResume, loadPageCoverLetter, loadPageResume } from "../../pageSession";
 import {
   type CustomQuestion,
   attachFileToQuestion,
@@ -192,7 +192,7 @@ export async function fillForm(
 ): Promise<BotFillResult> {
   const filled: string[] = [];
   const missingRequired: string[] = [];
-  const profileValues = buildProfileValuesByName(profileDetail);
+  const profileValues = buildProfileValuesByName(profileDetail, loadPageApplicationResume());
 
   for (const field of fields) {
     try {

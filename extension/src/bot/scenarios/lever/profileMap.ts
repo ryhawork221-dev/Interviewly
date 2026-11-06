@@ -1,4 +1,4 @@
-import type { BotProfileDetail } from "../../types";
+import type { BotApplicationResume, BotProfileDetail } from "../../types";
 
 /** Lever `name` attribute keys for standard application fields. */
 export const LEVER_PROFILE_FIELDS = {
@@ -130,14 +130,31 @@ export function profileUrlValueFor(name: string, profile: BotProfileDetail): str
   return resolveProfileUrl(profile.github, links, "github");
 }
 
+/**
+ * Current employer for Lever's `org` input.
+ * Application experience is newest-first; use that role's company.
+ */
+export function currentCompanyFromResume(resume?: BotApplicationResume | null): string {
+  const items = resume?.experience ?? [];
+  const primary = items.find((item) => item.title?.trim() || item.company?.trim());
+  if (primary?.company?.trim()) return primary.company.trim();
+  return items.find((item) => item.company?.trim())?.company?.trim() ?? "";
+}
+
 /** Fill values keyed by Lever input `name` attribute. */
-export function buildProfileValuesByName(profile: BotProfileDetail): Record<string, string> {
+export function buildProfileValuesByName(
+  profile: BotProfileDetail,
+  resume?: BotApplicationResume | null
+): Record<string, string> {
   const values: Record<string, string> = {};
 
   const name = formatFullName(profile);
   if (name) values[LEVER_PROFILE_FIELDS.name] = name;
   if (profile.email?.trim()) values[LEVER_PROFILE_FIELDS.email] = profile.email.trim();
   if (profile.phone?.trim()) values[LEVER_PROFILE_FIELDS.phone] = profile.phone.trim();
+
+  const org = currentCompanyFromResume(resume);
+  if (org) values[LEVER_PROFILE_FIELDS.org] = org;
 
   // Preferred URLs only — fallbacks applied when filling required URL fields.
   const linkedin = profile.linkedinT?.trim();

@@ -1,5 +1,6 @@
 // Lever ATS (jobs.lever.co) DOM helpers.
 
+import { loadPageApplicationResume } from "../../pageSession";
 import type { BotProfileDetail } from "../../types";
 import { isLeverExternalSuccessUrl } from "./leverUrls";
 import {
@@ -762,7 +763,7 @@ export function fillOpportunityLocation(profile: BotProfileDetail): boolean {
 
 export function fillProfileFields(profile: BotProfileDetail): void {
   const form = getForm();
-  const values = buildProfileValuesByName(profile);
+  const values = buildProfileValuesByName(profile, loadPageApplicationResume());
 
   fillOpportunityLocation(profile);
 
