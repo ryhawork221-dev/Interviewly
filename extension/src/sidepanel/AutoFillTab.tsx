@@ -4,8 +4,19 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import {
+  Combobox,
+  ComboboxChip,
+  ComboboxChips,
+  ComboboxChipsInput,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxValue,
+  useComboboxAnchor,
+} from "@/components/ui/combobox";
 import { HelpTip, WithHelp } from "./HelpTip";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
@@ -23,6 +34,102 @@ import { sendToPageScript } from "../tabsMessage";
 interface Profile {
   _id: string;
   profile?: { info?: { name?: string } };
+}
+
+type ProfileOption = {
+  value: string;
+  label: string;
+};
+
+type FetchStatusCounts = {
+  stored: number;
+  invalid: number;
+  salary: number;
+  banned: number;
+  duplicated: number;
+};
+
+type ProfileFetchStatus = FetchStatusCounts & {
+  profileId: string;
+  name: string;
+};
+
+function emptyFetchCounts(): FetchStatusCounts {
+  return { stored: 0, invalid: 0, salary: 0, banned: 0, duplicated: 0 };
+}
+
+function profileLabel(profile: Profile): string {
+  return profile.profile?.info?.name?.trim() || profile._id;
+}
+
+function ProfileMultiSelect({
+  profiles,
+  profileIds,
+  duplicatedProfileIds,
+  anchor,
+  onChange,
+}: {
+  profiles: Profile[];
+  profileIds: string[];
+  duplicatedProfileIds: Set<string>;
+  anchor: ReturnType<typeof useComboboxAnchor>;
+  onChange: (ids: string[]) => void;
+}) {
+  const items: ProfileOption[] = profiles.map((profile) => ({
+    value: profile._id,
+    label: profileLabel(profile),
+  }));
+  const selected = items.filter((item) => profileIds.includes(item.value));
+
+  return (
+    <Combobox
+      multiple
+      autoHighlight
+      items={items}
+      value={selected}
+      onValueChange={(next) => onChange(next.map((item) => item.value))}
+      isItemEqualToValue={(item, value) => item.value === value.value}
+    >
+      <ComboboxChips ref={anchor} className="w-full">
+        <ComboboxValue>
+          {(values: ProfileOption[]) => (
+            <>
+              {values.map((item) => {
+                const duplicated = duplicatedProfileIds.has(item.value);
+                return (
+                  <ComboboxChip
+                    key={item.value}
+                    className={cn(duplicated && "border border-destructive")}
+                    title={duplicated ? "Already used for this company" : undefined}
+                  >
+                    {item.label}
+                  </ComboboxChip>
+                );
+              })}
+              <ComboboxChipsInput placeholder={values.length === 0 ? "Select profiles" : ""} />
+            </>
+          )}
+        </ComboboxValue>
+      </ComboboxChips>
+      <ComboboxContent anchor={anchor}>
+        <ComboboxEmpty>No profiles found.</ComboboxEmpty>
+        <ComboboxList>
+          {(item: ProfileOption) => {
+            const duplicated = duplicatedProfileIds.has(item.value);
+            return (
+              <ComboboxItem
+                key={item.value}
+                value={item}
+                className={cn(duplicated && "border border-destructive")}
+              >
+                {item.label}
+              </ComboboxItem>
+            );
+          }}
+        </ComboboxList>
+      </ComboboxContent>
+    </Combobox>
+  );
 }
 
 type ExtractJobRes = {
@@ -113,15 +220,14 @@ async function extractAutoFillFromTab(tabId: number): Promise<ExtractJobRes> {
 
 export default function AutoFillTab() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
-  const [profileId, setProfileId] = useState("");
+  const [profileIds, setProfileIds] = useState<string[]>([]);
   const [company, setCompany] = useState("");
   const [about, setAbout] = useState("");
   const [title, setTitle] = useState("");
   const [jd, setJd] = useState("");
   const [link, setLink] = useState("");
   const [originalLink, setOriginalLink] = useState("");
-  const [profileUsedForCompany, setProfileUsedForCompany] = useState(false);
-  const [profileUsedForCompanyInStore, setProfileUsedForCompanyInStore] = useState(false);
+  const [duplicatedProfileIds, setDuplicatedProfileIds] = useState<Set<string>>(() => new Set());
   const [companyBanned, setCompanyBanned] = useState(false);
   const [storeLoading, setStoreLoading] = useState(false);
   const [jdNegativeCount, setJdNegativeCount] = useState(0);
@@ -141,29 +247,34 @@ export default function AutoFillTab() {
   const [jrRunning, setJrRunning] = useState(false);
   const [jrPercent, setJrPercent] = useState(0);
   const [jrError, setJrError] = useState("");
-  const [jrCounts, setJrCounts] = useState<{
-    stored: number;
-    invalid: number;
-    salary: number;
-    banned: number;
-    duplicated: number;
-  } | null>(null);
+  const [jrStatuses, setJrStatuses] = useState<ProfileFetchStatus[] | null>(null);
 
-  const profileIdRef = useRef(profileId);
+  const profileAnchor = useComboboxAnchor();
+  const profileIdsRef = useRef(profileIds);
+  const profilesRef = useRef(profiles);
+  const checkGenRef = useRef(0);
   const handleStoreRef = useRef<(() => Promise<void>) | undefined>(undefined);
   const linkQueueRunningRef = useRef(false);
   const jobLinksFileInputRef = useRef<HTMLInputElement>(null);
   const jrRunningRef = useRef(false);
 
   useEffect(() => {
-    profileIdRef.current = profileId;
-  }, [profileId]);
+    profileIdsRef.current = profileIds;
+  }, [profileIds]);
+
+  useEffect(() => {
+    profilesRef.current = profiles;
+  }, [profiles]);
 
   useEffect(() => {
     void gqlProfiles()
       .then((profileData) => {
         setProfiles(profileData);
-        setProfileId((current) => current || profileData[0]?._id || "");
+        setProfileIds((current) => {
+          const valid = current.filter((id) => profileData.some((p) => p._id === id));
+          if (valid.length > 0) return valid;
+          return profileData[0]?._id ? [profileData[0]._id] : [];
+        });
       })
       .catch(() => {});
   }, []);
@@ -283,28 +394,42 @@ export default function AutoFillTab() {
   }, [storedPositiveKeywords, storedNegativeKeywords]);
 
   const runCheck = useCallback(async () => {
+    const gen = ++checkGenRef.current;
     const companyTrim = company.trim();
-    if (!companyTrim) {
-      setProfileUsedForCompany(false);
-      setProfileUsedForCompanyInStore(false);
-      setCompanyBanned(false);
+    if (!companyTrim || profiles.length === 0 || jrRunningRef.current) {
+      if (!jrRunningRef.current) {
+        setDuplicatedProfileIds(new Set());
+        setCompanyBanned(false);
+      }
       return;
     }
 
     try {
-      const data = await gqlExtensionCheckApplication({
-        company: companyTrim,
-        profileId: profileId || undefined,
-      });
-      setProfileUsedForCompany(data.profileUsedForCompany ?? false);
-      setProfileUsedForCompanyInStore(data.profileUsedForCompanyInStore ?? false);
-      setCompanyBanned(data.companyBanned ?? false);
+      const results = await Promise.all(
+        profiles.map(async (profile) => {
+          const data = await gqlExtensionCheckApplication({
+            company: companyTrim,
+            profileId: profile._id,
+          });
+          return { id: profile._id, data };
+        })
+      );
+      if (gen !== checkGenRef.current) return;
+
+      const duplicated = new Set<string>();
+      let banned = false;
+      for (const { id, data } of results) {
+        if (data.companyBanned) banned = true;
+        if (data.profileUsedForCompany || data.profileUsedForCompanyInStore) duplicated.add(id);
+      }
+      setDuplicatedProfileIds(duplicated);
+      setCompanyBanned(banned);
     } catch {
-      setProfileUsedForCompany(false);
-      setProfileUsedForCompanyInStore(false);
+      if (gen !== checkGenRef.current) return;
+      setDuplicatedProfileIds(new Set());
       setCompanyBanned(false);
     }
-  }, [company, profileId]);
+  }, [company, profiles]);
 
   useEffect(() => {
     const timer = window.setTimeout(runCheck, 400);
@@ -352,25 +477,40 @@ export default function AutoFillTab() {
   }, []);
 
   const handleStore = async () => {
-    if (!profileId || !company.trim() || !title.trim() || !jd.trim() || !link.trim()) {
+    const ids = profileIdsRef.current;
+    if (ids.length === 0 || !company.trim() || !title.trim() || !jd.trim() || !link.trim()) {
       toast.error("Profile, Com, Title, JD, and Link are required.");
       return;
     }
 
+    const payload = {
+      company: company.trim(),
+      title: title.trim(),
+      jd: jd.trim(),
+      link: link.trim(),
+      originalLink: originalLink.trim() || link.trim(),
+      about: about.trim(),
+    };
+
     setStoreLoading(true);
+    const failures: string[] = [];
+    let stored = 0;
     try {
-      await gqlExtensionStoreJob({
-        company: company.trim(),
-        title: title.trim(),
-        jd: jd.trim(),
-        link: link.trim(),
-        originalLink: originalLink.trim() || link.trim(),
-        about: about.trim(),
-        profileId: profileId || undefined,
-      });
-      clearForm();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Store failed");
+      for (const id of ids) {
+        const name = profileLabel(
+          profilesRef.current.find((profile) => profile._id === id) ?? { _id: id }
+        );
+        try {
+          await gqlExtensionStoreJob({ ...payload, profileId: id });
+          stored += 1;
+        } catch (err) {
+          failures.push(`${name}: ${err instanceof Error ? err.message : "Store failed"}`);
+        }
+      }
+      if (stored === ids.length) clearForm();
+      else void runCheck();
+      if (failures.length > 0) toast.error(failures.join("\n"));
+      else if (stored === 0) toast.error("Nothing stored");
     } finally {
       setStoreLoading(false);
     }
@@ -441,7 +581,8 @@ export default function AutoFillTab() {
 
   const runLinkQueue = useCallback(async () => {
     if (linkQueueRunningRef.current) return;
-    if (!profileIdRef.current) {
+    const selectedProfileIds = [...profileIdsRef.current];
+    if (selectedProfileIds.length === 0) {
       setLinkQueueError("Profile is required.");
       return;
     }
@@ -507,18 +648,38 @@ export default function AutoFillTab() {
         }
 
         setLinkQueueStatus(`[${i + 1}/${linkQueueUrls.length}] Storing...`);
-        await gqlExtensionStoreJob({
-          company,
-          title,
-          jd,
-          link: linkVal,
-          originalLink: originalLinkVal,
-          about: "",
-          profileId: profileIdRef.current || undefined,
-        });
+        let storedForLink = 0;
+        for (const id of selectedProfileIds) {
+          const check = await gqlExtensionCheckApplication({ company, profileId: id });
+          if (
+            check.companyBanned ||
+            check.profileUsedForCompany ||
+            check.profileUsedForCompanyInStore
+          ) {
+            continue;
+          }
+          await gqlExtensionStoreJob({
+            company,
+            title,
+            jd,
+            link: linkVal,
+            originalLink: originalLinkVal,
+            about: "",
+            profileId: id,
+          });
+          storedForLink += 1;
+        }
+
+        if (storedForLink === 0) {
+          skipped += 1;
+          setLinkQueueStatus(`[${i + 1}/${linkQueueUrls.length}] Skipped · no profile stored`);
+          continue;
+        }
 
         success += 1;
-        setLinkQueueStatus(`[${i + 1}/${linkQueueUrls.length}] Stored · ok ${success}, skipped ${skipped}`);
+        setLinkQueueStatus(
+          `[${i + 1}/${linkQueueUrls.length}] Stored · ${storedForLink} profile(s), ok ${success}, skipped ${skipped}`
+        );
       } catch (e) {
         skipped += 1;
         const msg = e instanceof Error ? e.message : "Error";
@@ -546,7 +707,8 @@ export default function AutoFillTab() {
 
   const runJobrightFullFetch = useCallback(async () => {
     if (jrRunningRef.current) return;
-    if (!profileIdRef.current) {
+    const selectedProfileIds = [...profileIdsRef.current];
+    if (selectedProfileIds.length === 0) {
       setJrError("Profile is required.");
       return;
     }
@@ -567,23 +729,30 @@ export default function AutoFillTab() {
     setJrRunning(true);
     setJrPercent(0);
     setJrError("");
-    const counts = {
-      stored: 0,
-      invalid: 0,
-      salary: 0,
-      banned: 0,
-      duplicated: 0,
-    };
-    setJrCounts({ ...counts });
+    const statuses: ProfileFetchStatus[] = selectedProfileIds.map((id) => {
+      const profile = profilesRef.current.find((row) => row._id === id);
+      return {
+        profileId: id,
+        name: profile ? profileLabel(profile) : id,
+        ...emptyFetchCounts(),
+      };
+    });
+    const publishCounts = () => setJrStatuses(statuses.map((row) => ({ ...row })));
+    publishCounts();
 
     let fetched = 0;
     let position = firstPosition;
     let requestIndex = 0;
 
-    const publishCounts = () => setJrCounts({ ...counts });
+    const bumpAll = (key: keyof FetchStatusCounts) => {
+      for (const row of statuses) row[key] += 1;
+      publishCounts();
+    };
 
-    const bumpInvalid = () => {
-      counts.invalid += 1;
+    const bump = (profileId: string, key: keyof FetchStatusCounts) => {
+      const row = statuses.find((status) => status.profileId === profileId);
+      if (!row) return;
+      row[key] += 1;
       publishCounts();
     };
 
@@ -611,13 +780,8 @@ export default function AutoFillTab() {
 
           const filtered = filterJobrightListItem(item);
           if ("skip" in filtered) {
-            if (filtered.skip === "salary") {
-              counts.salary += 1;
-              publishCounts();
-            } else {
-              // invalid URL / securityClearance / missing → invalid
-              bumpInvalid();
-            }
+            if (filtered.skip === "salary") bumpAll("salary");
+            else bumpAll("invalid");
             continue;
           }
 
@@ -630,35 +794,45 @@ export default function AutoFillTab() {
           setAbout("");
 
           try {
-            const check = await gqlExtensionCheckApplication({
-              company: job.company,
-              profileId: profileIdRef.current || undefined,
-            });
-            if (check.companyBanned) {
-              counts.banned += 1;
-              publishCounts();
-              continue;
-            }
-            if (check.profileUsedForCompany || check.profileUsedForCompanyInStore) {
-              counts.duplicated += 1;
-              publishCounts();
+            const checks = await Promise.all(
+              statuses.map(async (status) => ({
+                profileId: status.profileId,
+                check: await gqlExtensionCheckApplication({
+                  company: job.company,
+                  profileId: status.profileId,
+                }),
+              }))
+            );
+            if (checks.some((row) => row.check.companyBanned)) {
+              bumpAll("banned");
               continue;
             }
 
-            await gqlExtensionStoreJob({
-              company: job.company,
-              title: job.title,
-              jd: job.jd,
-              link: job.link,
-              originalLink: job.originalLink,
-              about: "",
-              profileId: profileIdRef.current || undefined,
-            });
-            counts.stored += 1;
-            publishCounts();
-            clearForm();
+            await Promise.all(
+              checks.map(async ({ profileId, check }) => {
+                if (check.profileUsedForCompany || check.profileUsedForCompanyInStore) {
+                  bump(profileId, "duplicated");
+                  return;
+                }
+                try {
+                  await gqlExtensionStoreJob({
+                    company: job.company,
+                    title: job.title,
+                    jd: job.jd,
+                    link: job.link,
+                    originalLink: job.originalLink,
+                    about: "",
+                    profileId,
+                  });
+                  bump(profileId, "stored");
+                } catch (e) {
+                  bump(profileId, "invalid");
+                  setJrError(e instanceof Error ? e.message : "Store failed");
+                }
+              })
+            );
           } catch (e) {
-            bumpInvalid();
+            bumpAll("invalid");
             setJrError(e instanceof Error ? e.message : "Store failed");
           }
         }
@@ -678,6 +852,7 @@ export default function AutoFillTab() {
       jrRunningRef.current = false;
       setJrRunning(false);
       publishCounts();
+      clearForm();
     }
   }, [clearForm]);
 
@@ -686,21 +861,13 @@ export default function AutoFillTab() {
       <form onSubmit={(e) => e.preventDefault()} className="flex flex-col gap-2">
         <Field className="gap-1">
           <FieldLabel>Profile *</FieldLabel>
-          <NativeSelect
-            size="sm"
-            className="w-full"
-            value={profileId}
-            onChange={(e) => setProfileId(e.target.value)}
-            required
-            aria-invalid={profileUsedForCompany || profileUsedForCompanyInStore || undefined}
-          >
-            <NativeSelectOption value="">Select profile</NativeSelectOption>
-            {profiles.map((p) => (
-              <NativeSelectOption key={p._id} value={p._id}>
-                {p.profile?.info?.name ?? p._id}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+          <ProfileMultiSelect
+            profiles={profiles}
+            profileIds={profileIds}
+            duplicatedProfileIds={duplicatedProfileIds}
+            anchor={profileAnchor}
+            onChange={setProfileIds}
+          />
         </Field>
 
         <div className="grid grid-cols-2 gap-2">
@@ -713,7 +880,6 @@ export default function AutoFillTab() {
               required
               placeholder="Company"
               className="h-7 text-xs"
-              aria-invalid={profileUsedForCompany || profileUsedForCompanyInStore || undefined}
             />
             {companyBanned && (
               <FieldDescription className="text-[10px]">Banned — duplicate check skipped.</FieldDescription>
@@ -800,7 +966,7 @@ export default function AutoFillTab() {
             placeholder="Job description"
             rows={3}
             className={cn(
-              "min-h-16 text-xs",
+              "min-h-16 max-h-48 overflow-y-auto text-xs",
               jdNegativeCount === 0 && jdPositiveCount > 0 && "border-success"
             )}
             aria-invalid={jdNegativeCount > 0 || undefined}
@@ -830,7 +996,7 @@ export default function AutoFillTab() {
             className="min-w-0 flex-1"
             disabled={
               storeLoading ||
-              !profileId ||
+              profileIds.length === 0 ||
               !company.trim() ||
               !title.trim() ||
               !jd.trim() ||
@@ -846,7 +1012,7 @@ export default function AutoFillTab() {
         <Separator />
 
         <div className="space-y-2">
-          <WithHelp help="Active tab must be jobright.ai (e.g. /jobs/recommend). Fetches the recommend list API in that tab, filters, fills the form, and stores each job.">
+          <WithHelp help="Active tab must be jobright.ai (e.g. /jobs/recommend). Fetches the recommend list API in that tab, filters, and stores each job for every selected profile.">
             <p className="text-xs font-semibold">JobRight full fetch</p>
           </WithHelp>
           <div className="flex flex-wrap gap-2">
@@ -854,7 +1020,7 @@ export default function AutoFillTab() {
               type="button"
               size="sm"
               onClick={() => void runJobrightFullFetch()}
-              disabled={jrRunning || linkQueueRunning || !profileId}
+              disabled={jrRunning || linkQueueRunning || profileIds.length === 0}
               title="Fetch JobRight list on the active tab, filter, fill, and store"
             >
               {jrRunning ? `Fetching… ${jrPercent}%` : "Full fetch"}
@@ -863,13 +1029,20 @@ export default function AutoFillTab() {
               Stop
             </Button>
           </div>
-          {jrCounts && (
-            <div className="grid grid-cols-2 gap-x-3 text-[11px] text-muted-foreground">
-              <div>stored · {jrCounts.stored}</div>
-              <div>invalid · {jrCounts.invalid}</div>
-              <div>salary · {jrCounts.salary}</div>
-              <div>banned · {jrCounts.banned}</div>
-              <div>duplicated · {jrCounts.duplicated}</div>
+          {jrStatuses && jrStatuses.length > 0 && (
+            <div className="space-y-2">
+              {jrStatuses.map((status) => (
+                <div key={status.profileId} className="space-y-0.5">
+                  <div className="text-[11px] font-medium text-foreground">{status.name}</div>
+                  <div className="grid grid-cols-2 gap-x-3 text-[11px] text-muted-foreground">
+                    <div>stored · {status.stored}</div>
+                    <div>invalid · {status.invalid}</div>
+                    <div>salary · {status.salary}</div>
+                    <div>banned · {status.banned}</div>
+                    <div>duplicated · {status.duplicated}</div>
+                  </div>
+                </div>
+              ))}
             </div>
           )}
           {jrError && <FieldError>{jrError}</FieldError>}
@@ -931,7 +1104,7 @@ export default function AutoFillTab() {
                   type="button"
                   size="sm"
                   onClick={runLinkQueue}
-                  disabled={linkQueueRunning || !profileId}
+                  disabled={linkQueueRunning || profileIds.length === 0}
                 >
                   {linkQueueRunning ? "Running..." : "Start queue"}
                 </Button>
