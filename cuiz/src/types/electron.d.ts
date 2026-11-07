@@ -5,6 +5,16 @@ export interface DesktopUser {
   avatarUrl: string
 }
 
+export interface UpdateState {
+  currentVersion: string
+  latestVersion: string | null
+  available: boolean
+  downloading: boolean
+  downloaded: boolean
+  progress: number | null
+  error: string | null
+}
+
 export interface ElectronAPI {
   updateContentDimensions: (dimensions: {
     width: number
@@ -73,6 +83,9 @@ export interface ElectronAPI {
   windowClose: () => Promise<void>
   windowIsMaximized: () => Promise<boolean>
   onWindowMaximized: (callback: (maximized: boolean) => void) => () => void
+  getUpdateState: () => Promise<UpdateState>
+  installUpdate: () => Promise<UpdateState>
+  onUpdateState: (callback: (state: UpdateState) => void) => () => void
   getAuthStatus: () => Promise<{ user: DesktopUser | null; error: string | null }>
   signIn: () => Promise<void>
   signOut: () => Promise<void>

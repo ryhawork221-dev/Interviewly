@@ -11,7 +11,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger
 } from "../components/ui/dropdown-menu"
-import type { DesktopUser } from "../types/electron"
+import { version as bundledVersion } from "../../package.json"
+import type { DesktopUser, UpdateState } from "../types/electron"
 
 export function BrandMark({ className = "h-7 w-7" }: { className?: string }) {
   return <img src={logoUrl} alt="" className={className} draggable={false} />
@@ -53,14 +54,32 @@ function AccountMenu({ user }: { user: DesktopUser }) {
   )
 }
 
+function versionLabel(version: string): string {
+  return version.startsWith("v") ? version : `v${version}`
+}
+
+function updateButtonLabel(update: UpdateState): string {
+  if (update.downloading && update.progress != null) return `Downloading ${Math.round(update.progress)}%`
+  if (update.downloaded) return "Restart to update"
+  return "Update available"
+}
+
 export function WindowTitleBar({ user }: { user?: DesktopUser | null }) {
   const [maximized, setMaximized] = useState(false)
+  const [update, setUpdate] = useState<UpdateState | null>(null)
 
   useEffect(() => {
     const api = window.electronAPI
     if (!api?.windowIsMaximized) return
     void api.windowIsMaximized().then(setMaximized)
     return api.onWindowMaximized?.(setMaximized)
+  }, [])
+
+  useEffect(() => {
+    const api = window.electronAPI
+    if (!api?.getUpdateState) return
+    void api.getUpdateState().then(setUpdate)
+    return api.onUpdateState?.(setUpdate)
   }, [])
 
   const run = (action?: () => Promise<void>) => {
@@ -78,9 +97,28 @@ export function WindowTitleBar({ user }: { user?: DesktopUser | null }) {
     >
       <div className="flex items-center gap-2.5">
         <BrandMark />
-        <span className="text-base font-semibold tracking-tight text-white">Cuiz</span>
+        <span className="flex items-baseline gap-2">
+          <span className="text-base font-semibold tracking-tight text-white">Cuiz</span>
+          <span className="text-[11px] font-medium text-white/40">
+            {versionLabel(update?.currentVersion || bundledVersion)}
+          </span>
+        </span>
       </div>
       <div className="no-drag absolute right-0 top-0 flex h-full items-center">
+        {update?.available ? (
+          <Button
+            size="sm"
+            aria-label={updateButtonLabel(update)}
+            title={update.error ?? (update.latestVersion ? `Install ${versionLabel(update.latestVersion)}` : "Install the latest version")}
+            disabled={update.downloading}
+            onClick={() => {
+              void window.electronAPI.installUpdate().then(setUpdate)
+            }}
+            className={`h-7 px-2.5 text-xs ${user ? "mr-1" : "mr-3"}`}
+          >
+            {updateButtonLabel(update)}
+          </Button>
+        ) : null}
         {user ? <AccountMenu user={user} /> : null}
         <div className="flex h-full">
           <Button

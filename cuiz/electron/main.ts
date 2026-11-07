@@ -11,6 +11,7 @@ import { excludeFromCapture } from "./captureExclusion"
 import { registerAppScheme, serveApp } from "./appProtocol"
 import { acceptAuthDeepLink, consumeLaunchDeepLink, focusAuthWindow, registerAuthProtocol } from "./auth"
 import { isDev } from "./runtime"
+import { initAutoUpdater } from "./updater"
 import type { StoredSession } from "./sessionStore"
 
 export class AppState {
@@ -353,6 +354,7 @@ async function initializeApp() {
     if (servesBuiltApp) serveApp(path.join(__dirname, "../dist"))
     appState.processingHelper.applySavedSettings()
     appState.createHomeWindow()
+    initAutoUpdater()
     consumeLaunchDeepLink()
     appState.createTray()
   })

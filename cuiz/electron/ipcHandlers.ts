@@ -23,6 +23,7 @@ import {
   toPublic,
   type Settings
 } from "./settingsStore"
+import { getUpdateState, requestInstall } from "./updater"
 
 function commitSettings(appState: AppState, settings: Settings) {
   saveSettings(settings)
@@ -368,6 +369,10 @@ export function initializeIpcHandlers(appState: AppState): void {
   ipcMain.handle("window-is-maximized", (event) => {
     return senderWindow(event.sender)?.isMaximized() ?? false
   })
+
+  ipcMain.handle("update-state", () => getUpdateState())
+
+  ipcMain.handle("update-install", () => requestInstall())
 
   ipcMain.on("set-ignore-mouse-events", (event, ignore: boolean) => {
     const win = BrowserWindow.fromWebContents(event.sender)

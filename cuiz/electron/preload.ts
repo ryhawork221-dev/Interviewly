@@ -74,6 +74,35 @@ interface ElectronAPI {
   windowClose: () => Promise<void>
   windowIsMaximized: () => Promise<boolean>
   onWindowMaximized: (callback: (maximized: boolean) => void) => () => void
+  getUpdateState: () => Promise<{
+    currentVersion: string
+    latestVersion: string | null
+    available: boolean
+    downloading: boolean
+    downloaded: boolean
+    progress: number | null
+    error: string | null
+  }>
+  installUpdate: () => Promise<{
+    currentVersion: string
+    latestVersion: string | null
+    available: boolean
+    downloading: boolean
+    downloaded: boolean
+    progress: number | null
+    error: string | null
+  }>
+  onUpdateState: (
+    callback: (state: {
+      currentVersion: string
+      latestVersion: string | null
+      available: boolean
+      downloading: boolean
+      downloaded: boolean
+      progress: number | null
+      error: string | null
+    }) => void
+  ) => () => void
   getAuthStatus: () => Promise<{ user: { id: string; name: string; email: string; avatarUrl: string } | null; error: string | null }>
   signIn: () => Promise<void>
   signOut: () => Promise<void>
@@ -306,6 +335,34 @@ contextBridge.exposeInMainWorld("electronAPI", {
     const subscription = (_event: unknown, maximized: boolean) => callback(maximized)
     ipcRenderer.on("window-maximized", subscription)
     return () => ipcRenderer.removeListener("window-maximized", subscription)
+  },
+  getUpdateState: () => ipcRenderer.invoke("update-state"),
+  installUpdate: () => ipcRenderer.invoke("update-install"),
+  onUpdateState: (
+    callback: (state: {
+      currentVersion: string
+      latestVersion: string | null
+      available: boolean
+      downloading: boolean
+      downloaded: boolean
+      progress: number | null
+      error: string | null
+    }) => void
+  ) => {
+    const subscription = (
+      _event: unknown,
+      state: {
+        currentVersion: string
+        latestVersion: string | null
+        available: boolean
+        downloading: boolean
+        downloaded: boolean
+        progress: number | null
+        error: string | null
+      }
+    ) => callback(state)
+    ipcRenderer.on("update-state", subscription)
+    return () => ipcRenderer.removeListener("update-state", subscription)
   },
   getAuthStatus: () => ipcRenderer.invoke("auth-status"),
   signIn: () => ipcRenderer.invoke("auth-sign-in"),
