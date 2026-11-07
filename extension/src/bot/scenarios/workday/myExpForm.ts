@@ -748,10 +748,7 @@ export async function myExperienceFormValid(): Promise<boolean> {
   return valid;
 }
 
-async function fillMyExperienceRequiredQuestions(
-  applicationId: string,
-  qaPath: string
-): Promise<void> {
+async function fillMyExperienceRequiredQuestions(applicationId: string): Promise<void> {
   const root = getExperiencePageRoot();
   if (!root) return;
 
@@ -770,7 +767,6 @@ async function fillMyExperienceRequiredQuestions(
 
   const unanswered = fields.filter((f) => answers[f.id] == null);
   if (unanswered.length > 0) {
-    if (!qaPath) throw new Error("Q&A path missing — My Experience required fields need answers");
     answers = await requestAnswers(applicationId, unanswered);
     assertQuestionAnswers(unanswered, answers);
   }
@@ -782,14 +778,13 @@ export async function prepareMyExperiencePage(
   dataBase64: string,
   filename: string,
   applicationId: string,
-  qaPath: string,
   applicationResume: BotApplicationResume
 ): Promise<void> {
   assertNoRequiredCertification(getExperiencePageRoot());
   await clickAllDeleteButtons();
   await ensureMyExperienceResume(dataBase64, filename);
   await fillExperienceEducationFromResume(applicationResume);
-  await fillMyExperienceRequiredQuestions(applicationId, qaPath);
+  await fillMyExperienceRequiredQuestions(applicationId);
   // Clear after resume/autofill — uploading can re-populate LinkedIn after an early clear.
   clearLinkedInProfile();
 }

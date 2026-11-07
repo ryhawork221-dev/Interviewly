@@ -5,7 +5,6 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { WithHelp } from "./HelpTip";
-import { Separator } from "@/components/ui/separator";
 import {
   AUTO_SCRIPT_PATH,
   findAutoScriptFrame,
@@ -31,7 +30,6 @@ import {
   waitForChatGptPagePort,
 } from "../chatgpt/pageClient";
 import { parseAndValidateResumeFromCode } from "../parseResumeJson";
-import RelayListener from "./RelayListener";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -472,8 +470,6 @@ export default function ChatGptTab() {
         <p className="text-[10px] wrap-break-word text-muted-foreground">Last code: {autoLastCodePreview}</p>
       )}
       {autoLastError && <FieldError>{autoLastError}</FieldError>}
-      <Separator />
-      <RelayListener />
     </div>
   );
 }

@@ -36,7 +36,6 @@ export class AshbyFormScene implements BotSceneHandler {
     }
     if (unansweredFields.length > 0) {
       console.log("[bot] unanswered question fields", unansweredFields);
-      if (!config.qaPath) throw new Error("Q&A path missing — form has questions to answer");
       answers = await requestAnswers(config.applicationId, unansweredFields);
       assertQuestionAnswers(unansweredFields, answers);
     }

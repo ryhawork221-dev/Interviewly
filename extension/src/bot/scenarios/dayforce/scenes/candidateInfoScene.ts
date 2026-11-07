@@ -71,7 +71,6 @@ export class DayforceCandidateInfoScene implements BotSceneHandler {
     let answers = { ...loadPageAnswers() };
     const unanswered = reasonFields.filter((field) => answers[field.id] == null);
     if (unanswered.length > 0) {
-      if (!config.qaPath) throw new Error("Q&A path missing — form has questions to answer");
       console.log("[bot] work-history reason-for-leaving fields", unanswered);
       answers = await requestAnswers(config.applicationId, unanswered);
       assertQuestionAnswers(unanswered, answers);

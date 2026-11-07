@@ -13,11 +13,7 @@ import {
   extensionMutationResolvers,
   extensionQueryResolvers,
 } from "./resolvers/extension";
-import {
-  relayMutationResolvers,
-  relayQueryResolvers,
-  relaySubscriptionResolvers,
-} from "./resolvers/relay";
+import { relayMutationResolvers, relayQueryResolvers } from "./resolvers/relay";
 import {
   availabilityMutationResolvers,
   availabilityQueryResolvers,
@@ -71,9 +67,6 @@ export const schema = createSchema<GraphQLContext>({
       ...availabilityMutationResolvers,
       ...zadarmaMutationResolvers,
       ...slackMutationResolvers,
-    },
-    Subscription: {
-      ...relaySubscriptionResolvers,
     },
   },
 });

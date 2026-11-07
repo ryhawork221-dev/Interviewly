@@ -64,7 +64,6 @@ export interface BotResumeBlob {
 /** Everything the content script needs to run autonomously after botStart. */
 export interface BotStartConfig {
   applicationId: string;
-  qaPath: string;
   profileDetail: BotProfileDetail;
   applicationResume: BotApplicationResume;
   resume: BotResumeBlob;

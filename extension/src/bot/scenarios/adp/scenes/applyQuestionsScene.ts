@@ -69,7 +69,6 @@ export class AdpApplyQuestionsScene implements BotSceneHandler {
           field.source === "question" && answers[field.id] == null && answers[field.label] == null
       );
       if (questionFields.length > 0) {
-        if (!config.qaPath) throw new Error("Q&A path missing — ADP form has questions to answer");
         answers = await requestAnswers(config.applicationId, questionFields, feedback);
         assertQuestionAnswers(questionFields, answers);
       }

@@ -20,7 +20,7 @@ import type {
 
 /**
  * Content-script -> side-panel requests. The content script never calls backend
- * APIs directly; it asks the side panel for GraphQL / ChatGPT relay actions.
+ * APIs directly; it asks the side panel for GraphQL / OpenAI actions.
  * Logs go to the job tab console (content-script context).
  */
 
@@ -60,14 +60,14 @@ export async function requestAnswers(
   feedback: Record<string, string> = {}
 ): Promise<Record<string, string | string[]>> {
   const n = fields.length;
-  logProgress(`asking ChatGPT (${n} question${n === 1 ? "" : "s"})`);
+  logProgress(`asking OpenAI (${n} question${n === 1 ? "" : "s"})`);
   const res = await sendCoordinator<BotAnswersResponse>({
     action: "botRequestAnswers",
     applicationId,
     questions: buildQuestionsPayload(fields, feedback),
   });
   if (!res?.ok || !res.answers) {
-    throw new Error(res?.error ?? "Failed to get ChatGPT answers");
+    throw new Error(res?.error ?? "Failed to get answers");
   }
   if (res.coverLetterBlobs && Object.keys(res.coverLetterBlobs).length > 0) {
     mergePageCoverLetterBlobs(res.coverLetterBlobs);

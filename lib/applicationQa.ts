@@ -1,7 +1,5 @@
 /**
- * Builds the per-question prompt the extension submits to ChatGPT.
- * The master instructions are sent separately by the listener when it starts a
- * new chat; this prompt only carries job context.
+ * Job context sent to OpenAI with the selected prompt as the system message.
  */
 export function buildApplicationQaPrompt(input: {
   company: string;

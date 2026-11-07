@@ -34,7 +34,6 @@ export class WorkdayApplicationQuestionsScene implements BotSceneHandler {
 
     const unanswered = fields.filter((f) => answers[f.id] == null);
     if (unanswered.length > 0) {
-      if (!config.qaPath) throw new Error("Q&A path missing — application questions need answers");
       answers = await requestAnswers(config.applicationId, unanswered);
       assertQuestionAnswers(unanswered, answers);
     }

@@ -58,7 +58,6 @@ export class RecruiterflowFormScene implements BotSceneHandler {
       (field) => field.source === "question" && answers[field.id] == null
     );
     if (questionFields.length > 0) {
-      if (!config.qaPath) throw new Error("Q&A path missing — form has questions to answer");
       answers = await requestAnswers(config.applicationId, questionFields);
       assertQuestionAnswers(questionFields, answers);
     }

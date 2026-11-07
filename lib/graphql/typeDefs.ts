@@ -435,25 +435,6 @@ export const typeDefs = /* GraphQL */ `
     resume: JSON!
   }
 
-  type JobPrompt {
-    trackId: ID!
-    applicationId: ID!
-    path: String!
-    company: String!
-    title: String!
-    prompt: String!
-    createdAt: DateTime!
-  }
-
-  type AnswerResult {
-    trackId: ID!
-    answer: String!
-  }
-
-  type SendQuestionsResult {
-    trackId: ID!
-  }
-
   type Query {
     me: Me
 
@@ -539,7 +520,6 @@ export const typeDefs = /* GraphQL */ `
       statuses: [ApplicationStatus!]
     ): [ProfileApplicationCounts!]!
 
-    listeningPaths: [String!]!
     relayPrompts: [RelayPromptOption!]!
     relayPromptContent(id: ID!): String!
 
@@ -650,14 +630,8 @@ export const typeDefs = /* GraphQL */ `
     extensionImportJobJson(input: ExtensionImportJobJsonInput!): CreateResult!
     extensionStoreJob(input: ExtensionStoreJobInput!): ExtensionStoreJobResult!
 
-    sendApplicationQuestions(applicationId: ID!, path: String!, questions: String!): SendQuestionsResult!
-    submitApplicationAnswer(trackId: ID!, answer: String!): MutationResult!
+    answerApplicationQuestions(applicationId: ID!, promptId: ID!, questions: String!): String!
 
     updateUserAvailability(userId: ID!, days: JSON!): UserAvailability!
-  }
-
-  type Subscription {
-    jobPrompts(path: String!): JobPrompt!
-    applicationAnswer(trackId: ID!): AnswerResult!
   }
 `;

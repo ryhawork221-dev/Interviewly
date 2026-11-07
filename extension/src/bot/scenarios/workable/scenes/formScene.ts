@@ -96,7 +96,6 @@ export class WorkableFormScene implements BotSceneHandler {
 
     const questionFields = fields.filter((field) => questionNeedsAnswer(field, answers));
     if (questionFields.length > 0) {
-      if (!config.qaPath) throw new Error("Q&A path missing — form has questions to answer");
       const feedback: Record<string, string> = {};
       for (const field of questionFields) {
         if (field.type !== "number" && field.type !== "date") continue;

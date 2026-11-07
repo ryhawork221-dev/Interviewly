@@ -50,7 +50,6 @@ export class ApplyToJobFormScene implements BotSceneHandler {
       (field) => field.source === "question" && answers[field.id] == null
     );
     if (questionFields.length > 0) {
-      if (!config.qaPath) throw new Error("Q&A path missing — form has questions to answer");
       const feedback = Object.fromEntries(
         questionFields
           .filter((field) => fieldErrors[field.id])

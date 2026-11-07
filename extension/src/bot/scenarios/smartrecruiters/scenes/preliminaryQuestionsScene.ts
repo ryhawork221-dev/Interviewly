@@ -56,7 +56,6 @@ export class SmartrecruitersPreliminaryQuestionsScene implements BotSceneHandler
       const questionFields = asQuestionFields(fields.filter((field) => needsChatGptAnswer(field, answers)));
 
       if (questionFields.length > 0) {
-        if (!config.qaPath) throw new Error("Q&A path missing — form has questions to answer");
         answers = await requestAnswers(config.applicationId, questionFields);
         assertQuestionAnswers(questionFields, answers);
       }

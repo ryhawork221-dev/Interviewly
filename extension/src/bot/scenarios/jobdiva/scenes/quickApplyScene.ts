@@ -57,7 +57,6 @@ export class JobdivaQuickApplyScene implements BotSceneHandler {
     const questionFields = extractQuickApplyQuestionFields();
     const unanswered = questionFields.filter((field) => questionNeedsAnswer(field, answers));
     if (unanswered.length > 0) {
-      if (!config.qaPath) throw new Error("Q&A path missing — quick apply has questions to answer");
       const feedback: Record<string, string> = {};
       for (const field of unanswered) {
         if (field.type !== "date") continue;

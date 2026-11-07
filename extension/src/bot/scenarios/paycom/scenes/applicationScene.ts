@@ -102,7 +102,6 @@ export class PaycomApplicationScene implements BotSceneHandler {
           answers[field.id] == null
       );
       if (questionFields.length > 0) {
-        if (!config.qaPath) throw new Error("Q&A path missing — form has questions to answer");
         answers = await requestAnswers(config.applicationId, questionFields);
         assertQuestionAnswers(questionFields, answers);
       }
@@ -110,7 +109,6 @@ export class PaycomApplicationScene implements BotSceneHandler {
       // Cover letter: request text → PDF blob when missing, then attach to file input
       const needsCover = fields.some((f) => f.id === COVER_LETTER_FIELD_ID);
       if (needsCover && !loadPageCoverLetter(COVER_LETTER_FIELD_ID)) {
-        if (!config.qaPath) throw new Error("Q&A path missing — cover letter required");
         answers = await requestAnswers(
           config.applicationId,
           fields.filter((f) => f.id === COVER_LETTER_FIELD_ID)

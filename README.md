@@ -18,7 +18,9 @@ A Next.js app for generating tailored resumes and cover letters using OpenAI. Bu
    - `MONGODB_URI` – MongoDB connection string
    - `NEXTAUTH_SECRET` – e.g. `openssl rand -base64 32`
    - `NEXTAUTH_URL` – e.g. `http://localhost:3000`
-   - `OPENAI_API_KEY` – OpenAI API key
+   - `OPENAI_API_KEY_GENERAL` – OpenAI key for resume generation
+   - `OPENAI_API_KEY_QA` – OpenAI key for application question answers
+   - `OPENAI_API_KEY_EMAIL` – OpenAI key for email classification
 
 2. **Install and run**
 

@@ -1,5 +1,4 @@
 import { ApolloClient, HttpLink, InMemoryCache, gql } from "@apollo/client";
-import { createClient as createSSEClient } from "graphql-sse";
 import { getBaseUrl, getSessionCookie } from "./api";
 import type { ResumeData } from "./parseResumeJson";
 
@@ -36,57 +35,6 @@ export const extensionApollo = new ApolloClient({
     },
   }),
 });
-
-/**
- * GraphQL-over-SSE client for subscriptions (distinct-connections mode, which
- * graphql-yoga supports natively). The service worker can't rely on the browser
- * attaching cookies cross-origin, so we inject the session cookie per request
- * and keep retrying so a listener stays connected.
- */
-const sseClient = createSSEClient({
-  url: async () => {
-    const baseUrl = await getBaseUrl();
-    return `${baseUrl.replace(/\/$/, "")}/api/graphql`;
-  },
-  fetchFn: (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const cookie = await getSessionCookie();
-    const headers = new Headers(init?.headers);
-    if (cookie) headers.set("Cookie", cookie);
-    return fetch(input, { ...init, headers, credentials: "include" });
-  }) as typeof fetch,
-  retryAttempts: Number.POSITIVE_INFINITY,
-});
-
-interface SseMessage {
-  event: string;
-  data: string;
-}
-
-/** Incremental SSE parser — handles chunks split across event boundaries. */
-function createSseParser(onMessage: (msg: SseMessage) => void): (chunkText: string) => void {
-  let buffer = "";
-  return (chunkText: string) => {
-    buffer += chunkText;
-    for (;;) {
-      const boundary = buffer.indexOf("\n\n");
-      if (boundary === -1) return;
-      const block = buffer.slice(0, boundary);
-      buffer = buffer.slice(boundary + 2);
-      if (!block || block.startsWith(":")) continue;
-
-      let event = "";
-      let data = "";
-      for (const line of block.split("\n")) {
-        if (line.startsWith("event:")) event = line.slice(6).trimStart();
-        else if (line.startsWith("data:")) {
-          const value = line.slice(5).trimStart();
-          data = data ? `${data}\n${value}` : value;
-        }
-      }
-      if (event) onMessage({ event, data });
-    }
-  };
-}
 
 export interface ExtensionProfile {
   _id: string;
@@ -512,38 +460,10 @@ export async function gqlAddBannedCompanies(companies: string[]): Promise<string
 }
 
 // ---------------------------------------------------------------------------
-// Application Q&A relay (GraphQL subscriptions)
+// Application question answers (OpenAI)
 // ---------------------------------------------------------------------------
 
-export interface RelayJobPrompt {
-  trackId: string;
-  applicationId: string;
-  path: string;
-  company: string;
-  title: string;
-  prompt: string;
-}
-
-export interface RelaySubscriptionHandlers<T> {
-  next: (value: T) => void;
-  error?: (err: unknown) => void;
-  complete?: () => void;
-}
-
-/** Active listening paths the sender can target. */
-export async function gqlListeningPaths(): Promise<string[]> {
-  const res = await extensionApollo.query<{ listeningPaths: string[] }>({
-    query: gql`
-      query ListeningPaths {
-        listeningPaths
-      }
-    `,
-    fetchPolicy: "network-only",
-  });
-  return res.data?.listeningPaths ?? [];
-}
-
-/** Relay prompt options (id + name) for the listener select. */
+/** Prompt options (id + name) for bot apply and the ChatGPT auto script. */
 export async function gqlRelayPrompts(): Promise<{ id: string; name: string }[]> {
   const res = await extensionApollo.query<{ relayPrompts: { id: string; name: string }[] }>({
     query: gql`
@@ -559,7 +479,7 @@ export async function gqlRelayPrompts(): Promise<{ id: string; name: string }[]>
   return res.data?.relayPrompts ?? [];
 }
 
-/** Full prompt text for relay listening (from DB prompts collection). */
+/** Full prompt text (from the prompts collection). */
 export async function gqlRelayPromptContent(id: string): Promise<string> {
   const res = await extensionApollo.query<{ relayPromptContent: string }>({
     query: gql`
@@ -573,160 +493,35 @@ export async function gqlRelayPromptContent(id: string): Promise<string> {
   return res.data?.relayPromptContent ?? "";
 }
 
-/** Sender: publish questions for an application to a listening path; get a trackId. */
-export async function gqlSendApplicationQuestions(args: {
+/** Ask OpenAI for answers using the selected prompt and this application's job context. */
+export async function gqlAnswerApplicationQuestions(args: {
   applicationId: string;
-  path: string;
+  promptId: string;
   questions: string;
 }): Promise<string> {
   try {
-    const res = await extensionApollo.mutate<{
-      sendApplicationQuestions: { trackId: string };
-    }>({
+    const res = await extensionApollo.mutate<{ answerApplicationQuestions: string }>({
       mutation: gql`
-        mutation SendApplicationQuestions($applicationId: ID!, $path: String!, $questions: String!) {
-          sendApplicationQuestions(applicationId: $applicationId, path: $path, questions: $questions) {
-            trackId
-          }
+        mutation AnswerApplicationQuestions(
+          $applicationId: ID!
+          $promptId: ID!
+          $questions: String!
+        ) {
+          answerApplicationQuestions(
+            applicationId: $applicationId
+            promptId: $promptId
+            questions: $questions
+          )
         }
       `,
       variables: args,
     });
-    const trackId = res.data?.sendApplicationQuestions?.trackId;
-    if (!trackId) throw new Error("No trackId returned");
-    return trackId;
+    const answer = res.data?.answerApplicationQuestions;
+    if (typeof answer !== "string" || !answer.trim()) throw new Error("No answer returned");
+    return answer;
   } catch (err) {
-    throw new Error(gqlErrorMessage(err, "Send questions failed"));
+    throw new Error(gqlErrorMessage(err, "Answer questions failed"));
   }
-}
-
-/** Listener: publish the ChatGPT answer back to the sender waiting on trackId. */
-export async function gqlSubmitApplicationAnswer(trackId: string, answer: string): Promise<void> {
-  try {
-    const res = await extensionApollo.mutate<{ submitApplicationAnswer: { ok: boolean } }>({
-      mutation: gql`
-        mutation SubmitApplicationAnswer($trackId: ID!, $answer: String!) {
-          submitApplicationAnswer(trackId: $trackId, answer: $answer) {
-            ok
-          }
-        }
-      `,
-      variables: { trackId, answer },
-    });
-    if (!res.data?.submitApplicationAnswer?.ok) throw new Error("Submit answer failed");
-  } catch (err) {
-    throw new Error(gqlErrorMessage(err, "Submit answer failed"));
-  }
-}
-
-/** Listener: stream job prompts published to a path. Returns an unsubscribe fn. */
-export function subscribeJobPrompts(
-  path: string,
-  handlers: RelaySubscriptionHandlers<RelayJobPrompt>
-): () => void {
-  const abort = new AbortController();
-  let closed = false;
-
-  void (async () => {
-    const baseUrl = await getBaseUrl();
-    const cookie = await getSessionCookie();
-    const url = `${baseUrl.replace(/\/$/, "")}/api/graphql`;
-    const body = JSON.stringify({
-      query: `
-        subscription JobPrompts($path: String!) {
-          jobPrompts(path: $path) {
-            trackId
-            applicationId
-            path
-            company
-            title
-            prompt
-          }
-        }
-      `,
-      variables: { path },
-    });
-
-    const res = await fetch(url, {
-      method: "POST",
-      signal: abort.signal,
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "text/event-stream",
-        ...(cookie ? { Cookie: cookie } : {}),
-      },
-      credentials: "include",
-      body,
-    });
-
-    if (!res.ok) throw new Error(`Subscription failed: ${res.status} ${res.statusText}`);
-    if (!res.body) throw new Error("Subscription response has no body");
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-
-    const parseChunk = createSseParser(({ event, data }) => {
-      if (event !== "next" || !data) return;
-      try {
-        const parsed = JSON.parse(data) as {
-          data?: { jobPrompts?: RelayJobPrompt };
-          errors?: { message?: string }[];
-        };
-        if (parsed.errors?.length) return;
-        const job = parsed.data?.jobPrompts;
-        if (job) handlers.next(job);
-      } catch {
-        // ignore malformed SSE payloads
-      }
-    });
-
-    try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        parseChunk(decoder.decode(value, { stream: true }));
-      }
-      if (!closed) handlers.complete?.();
-    } finally {
-      reader.releaseLock();
-    }
-  })().catch((err: unknown) => {
-    if (abort.signal.aborted) return;
-    handlers.error?.(err);
-  });
-
-  return () => {
-    closed = true;
-    abort.abort();
-  };
-}
-
-/** Sender: stream the answer for a trackId. Completes after the first answer. */
-export function subscribeApplicationAnswer(
-  trackId: string,
-  handlers: RelaySubscriptionHandlers<string>
-): () => void {
-  return sseClient.subscribe<{ applicationAnswer: { trackId: string; answer: string } }>(
-    {
-      query: `
-        subscription ApplicationAnswer($trackId: ID!) {
-          applicationAnswer(trackId: $trackId) {
-            trackId
-            answer
-          }
-        }
-      `,
-      variables: { trackId },
-    },
-    {
-      next: (result) => {
-        const answer = result.data?.applicationAnswer?.answer;
-        if (answer != null) handlers.next(answer);
-      },
-      error: (err) => handlers.error?.(err),
-      complete: () => handlers.complete?.(),
-    }
-  );
 }
 
 // ---------------------------------------------------------------------------

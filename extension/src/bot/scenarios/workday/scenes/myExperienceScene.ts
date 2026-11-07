@@ -29,7 +29,6 @@ export class WorkdayMyExperienceScene implements BotSceneHandler {
       resume.dataBase64,
       resume.filename,
       config.applicationId,
-      config.qaPath,
       config.applicationResume ?? {}
     );
   }

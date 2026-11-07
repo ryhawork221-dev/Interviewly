@@ -5,9 +5,9 @@ import {
 } from "@/lib/google/classifyFilters";
 
 function getOpenAI(): OpenAI {
-  const key = process.env.OPENAI_API_KEY;
+  const key = process.env.OPENAI_API_KEY_EMAIL;
   if (!key) {
-    throw new Error('Invalid/Missing environment variable: "OPENAI_API_KEY"');
+    throw new Error('Invalid/Missing environment variable: "OPENAI_API_KEY_EMAIL"');
   }
   return new OpenAI({ apiKey: key });
 }
@@ -80,6 +80,7 @@ export async function classifyEmailForLabel(
       },
     ],
     response_format: EMAIL_CLASSIFICATION_FORMAT,
+    store: true,
     temperature: 0.2,
   });
 

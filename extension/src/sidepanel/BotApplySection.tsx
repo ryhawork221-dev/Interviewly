@@ -23,18 +23,17 @@ import { Marker, MarkerContent, MarkerIcon } from "@/components/ui/marker";
 import { cn } from "@/lib/utils";
 import { fetchWithAuth } from "../api";
 import {
+  gqlAnswerApplicationQuestions,
   gqlClaimNextBotApplication,
   gqlReleaseBotApplication,
   gqlBotApplicationResume,
-  gqlListeningPaths,
   gqlProfileDetail,
   gqlProfileApplicationCounts,
   gqlProfiles,
-  gqlSendApplicationQuestions,
+  gqlRelayPrompts,
   gqlDeleteApplication,
   gqlMarkApplicationApplied,
   gqlMarkApplicationWithheld,
-  subscribeApplicationAnswer,
   type BotProfileDetailResult,
   type ExtensionProfile,
 } from "../graphql";
@@ -46,12 +45,6 @@ import { isWorkdayMaintenanceUrl } from "../bot/scenarios/workday/workdayUrls";
 import { detectScenarioId } from "../bot/scenarioId";
 import type { BotResumeBlob, BotStartConfig } from "../bot/types";
 import { coverLetterTextToBlob } from "../coverLetterPdf";
-import {
-  FRAMES_STORAGE_KEY,
-  formatQaPathLabel,
-  getQaPathOptions,
-  type QaPathOption,
-} from "../chatgpt/frames";
 import { injectContentScript, sendToBotScript } from "../tabsMessage";
 
 function sleep(ms: number): Promise<void> {
@@ -77,29 +70,14 @@ async function fetchResumeBlob(applicationId: string, templateId?: string): Prom
   return { dataBase64: arrayBufferToBase64(buffer), filename: "resume.pdf" };
 }
 
-/** Same API for local and remote paths — local frames answer via server subscription. */
-function askChatGpt(
+function askOpenAi(
   applicationId: string,
-  path: string,
+  promptId: string,
   questions: string
 ): Promise<Record<string, string | string[]>> {
-  return new Promise((resolve, reject) => {
-    let unsub: (() => void) | null = null;
-    gqlSendApplicationQuestions({ applicationId, path, questions })
-      .then((trackId) => {
-        unsub = subscribeApplicationAnswer(trackId, {
-          next: (answer) => {
-            unsub?.();
-            resolve(parseBatchAnswers(answer));
-          },
-          error: (e) => {
-            unsub?.();
-            reject(e instanceof Error ? e : new Error("Answer subscription error"));
-          },
-        });
-      })
-      .catch(reject);
-  });
+  return gqlAnswerApplicationQuestions({ applicationId, promptId, questions }).then((answer) =>
+    parseBatchAnswers(answer)
+  );
 }
 
 function buildCoverLetterBlobsFromAnswers(
@@ -127,15 +105,15 @@ function buildCoverLetterBlobsFromAnswers(
   return Object.keys(blobs).length > 0 ? blobs : undefined;
 }
 
-async function askChatGptWithFileBlobs(
+async function askOpenAiWithFileBlobs(
   applicationId: string,
-  path: string,
+  promptId: string,
   questions: string
 ): Promise<{
   answers: Record<string, string | string[]>;
   coverLetterBlobs?: Record<string, BotResumeBlob>;
 }> {
-  const answers = await askChatGpt(applicationId, path, questions);
+  const answers = await askOpenAi(applicationId, promptId, questions);
   const coverLetterBlobs = buildCoverLetterBlobsFromAnswers(questions, answers);
   return { answers, coverLetterBlobs };
 }
@@ -526,9 +504,9 @@ function BotApplyActivityLog({
 }
 
 export default function BotApplySection() {
-  const [refreshingPaths, setRefreshingPaths] = useState(false);
-  const [pathOptions, setPathOptions] = useState<QaPathOption[]>([]);
-  const [path, setPath] = useState("");
+  const [refreshingPrompts, setRefreshingPrompts] = useState(false);
+  const [promptOptions, setPromptOptions] = useState<{ id: string; name: string }[]>([]);
+  const [promptId, setPromptId] = useState("");
   const [profiles, setProfiles] = useState<ExtensionProfile[]>([]);
   const [profileId, setProfileId] = useState("");
   const [remainingCounts, setRemainingCounts] = useState<Record<string, number>>({});
@@ -538,7 +516,7 @@ export default function BotApplySection() {
   const [currentLog, setCurrentLog] = useState<BotApplyLogEntry | null>(null);
   const [recentLogs, setRecentLogs] = useState<BotApplyLogEntry[]>([]);
   const [logClock, setLogClock] = useState(() => Date.now());
-  const qaPathRef = useRef("");
+  const promptIdRef = useRef("");
   const jobTabIdRef = useRef<number | null>(null);
   const botConfigRef = useRef<BotStartConfig | null>(null);
   const botStartedForTabRef = useRef(false);
@@ -717,7 +695,6 @@ export default function BotApplySection() {
 
       const config: BotStartConfig = {
         applicationId: next.applicationId,
-        qaPath: qaPathRef.current,
         profileDetail,
         applicationResume,
         resume,
@@ -825,7 +802,7 @@ export default function BotApplySection() {
     }
   };
 
-  // Content script -> side panel gateway (GraphQL / ChatGPT relay).
+  // Content script -> side panel gateway (GraphQL / OpenAI).
   useEffect(() => {
     const listener = (
       msg: BotDoneMessage & { questions?: string },
@@ -844,13 +821,13 @@ export default function BotApplySection() {
           { id: exchangeId, questions },
           ...list,
         ]);
-        void askChatGptWithFileBlobs(applicationId, qaPathRef.current, questions)
+        void askOpenAiWithFileBlobs(applicationId, promptIdRef.current, questions)
           .then(({ answers, coverLetterBlobs }) => {
             patchExchange({ answers });
             sendResponse({ ok: true, answers, coverLetterBlobs });
           })
           .catch((e) => {
-            const error = e instanceof Error ? e.message : "ChatGPT request failed";
+            const error = e instanceof Error ? e.message : "OpenAI request failed";
             patchExchange({ error });
             sendResponse({ ok: false, error });
           });
@@ -1120,48 +1097,43 @@ export default function BotApplySection() {
     return () => chrome.tabs.onUpdated.removeListener(onUpdated);
   }, []);
 
-  const refreshPaths = useCallback(async () => {
-    try {
-      const list = await gqlListeningPaths();
-      const options = await getQaPathOptions(list);
-      setPathOptions(options);
-      setPath((prev) => {
-        if (prev && options.some((o) => o.path === prev)) return prev;
-        return options[0]?.path ?? "";
-      });
-    } catch {
-      const options = await getQaPathOptions([]).catch(() => [] as QaPathOption[]);
-      setPathOptions(options);
-      setPath((prev) => {
-        if (prev && options.some((o) => o.path === prev)) return prev;
-        return options[0]?.path ?? "";
-      });
-    }
+  const refreshPrompts = useCallback(async () => {
+    const [storedId, options] = await Promise.all([
+      new Promise<string>((resolve) => {
+        chrome.storage.local.get("botApplyPromptId", (data) => {
+          resolve(typeof data.botApplyPromptId === "string" ? data.botApplyPromptId : "");
+        });
+      }),
+      gqlRelayPrompts().catch(() => [] as { id: string; name: string }[]),
+    ]);
+    setPromptOptions(options);
+    setPromptId((current) => {
+      const preferred = current || storedId;
+      if (preferred && options.some((option) => option.id === preferred)) return preferred;
+      return options[0]?.id ?? "";
+    });
   }, []);
 
-  const onRefreshPaths = useCallback(async () => {
-    setRefreshingPaths(true);
+  const onRefreshPrompts = useCallback(async () => {
+    setRefreshingPrompts(true);
     const started = Date.now();
     try {
-      await refreshPaths();
+      await refreshPrompts();
     } finally {
       const remaining = 500 - (Date.now() - started);
       if (remaining > 0) await sleep(remaining);
-      setRefreshingPaths(false);
+      setRefreshingPrompts(false);
     }
-  }, [refreshPaths]);
+  }, [refreshPrompts]);
 
   useEffect(() => {
-    void refreshPaths();
-    const onStorage = (
-      changes: { [key: string]: chrome.storage.StorageChange },
-      area: string
-    ) => {
-      if (area === "local" && changes[FRAMES_STORAGE_KEY]) void refreshPaths();
-    };
-    chrome.storage.onChanged.addListener(onStorage);
-    return () => chrome.storage.onChanged.removeListener(onStorage);
-  }, [refreshPaths]);
+    void refreshPrompts();
+  }, [refreshPrompts]);
+
+  useEffect(() => {
+    promptIdRef.current = promptId;
+    if (promptId) void chrome.storage.local.set({ botApplyPromptId: promptId });
+  }, [promptId]);
 
   useEffect(() => {
     void gqlProfiles()
@@ -1192,12 +1164,12 @@ export default function BotApplySection() {
   }, [finalizeCurrentLog, releaseClaimedApplication, stopBatch]);
 
   const start = useCallback(async () => {
-    if (!path) {
-      setError("Select a Q&A path for ChatGPT");
+    if (!promptId) {
+      setError("Select a prompt");
       return;
     }
 
-    qaPathRef.current = path;
+    promptIdRef.current = promptId;
     runningRef.current = true;
     setRunning(true);
     setError("");
@@ -1211,15 +1183,15 @@ export default function BotApplySection() {
       }
       await retryRunAfterDelay("Error");
     }
-  }, [finalizeCurrentLog, path, retryRunAfterDelay, runNextApplication]);
+  }, [finalizeCurrentLog, promptId, retryRunAfterDelay, runNextApplication]);
 
   const totalRemaining = profiles.reduce((sum, p) => sum + (remainingCounts[p._id] ?? 0), 0);
   const selectedProfileName = profileId
     ? profiles.find((p) => p._id === profileId)?.profile?.info?.name?.trim() || profileId
     : "All";
   const selectedProfileCount = profileId ? remainingCounts[profileId] ?? 0 : totalRemaining;
-  const selectedPath = pathOptions.find((o) => o.path === path);
-  const selectedPathLabel = selectedPath ? formatQaPathLabel(selectedPath) : "No listening paths";
+  const selectedPrompt = promptOptions.find((option) => option.id === promptId);
+  const selectedPromptLabel = selectedPrompt?.name?.trim() || (promptId ? promptId : "No prompts");
 
   return (
     <div className="space-y-3">
@@ -1229,7 +1201,7 @@ export default function BotApplySection() {
             <span className="text-[11px] text-muted-foreground">Profile</span>
             <HelpTip>
               Opens the earliest bot job, sends profile + resume to the tab, then the content script
-              detects scenes and applies on its own. It messages this panel for ChatGPT answers and
+              detects scenes and applies on its own. It messages this panel for OpenAI answers and
               application updates.
             </HelpTip>
           </div>
@@ -1296,11 +1268,11 @@ export default function BotApplySection() {
         </DropdownMenu>
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="text-[11px] text-muted-foreground">Listening path</span>
+          <span className="text-[11px] text-muted-foreground">Prompt</span>
         <ButtonGroup className="w-full min-w-0">
           <DropdownMenu>
             <DropdownMenuTrigger
-              disabled={running || pathOptions.length === 0}
+              disabled={running || promptOptions.length === 0}
               render={
                 <Button
                   variant="outline"
@@ -1309,18 +1281,18 @@ export default function BotApplySection() {
                 />
               }
             >
-              <span className="min-w-0 flex-1 truncate text-left">{selectedPathLabel}</span>
+              <span className="min-w-0 flex-1 truncate text-left">{selectedPromptLabel}</span>
               <ChevronDownIcon className="size-3.5 shrink-0 opacity-60" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="min-w-40">
-              {pathOptions.map((o) => (
+              {promptOptions.map((option) => (
                 <DropdownMenuItem
-                  key={o.path}
+                  key={option.id}
                   className="text-xs"
-                  onClick={() => setPath(o.path)}
+                  onClick={() => setPromptId(option.id)}
                 >
-                  {path === o.path ? <CheckIcon className="size-3.5" /> : <span className="size-3.5" />}
-                  <span className="min-w-0 flex-1 truncate">{formatQaPathLabel(o)}</span>
+                  {promptId === option.id ? <CheckIcon className="size-3.5" /> : <span className="size-3.5" />}
+                  <span className="min-w-0 flex-1 truncate">{option.name || option.id}</span>
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
@@ -1330,11 +1302,11 @@ export default function BotApplySection() {
             variant="outline"
             size="icon-sm"
             className="rounded-l-none! rounded-r-[min(var(--radius-md),12px)]!"
-            title="Refresh listening paths"
-            onClick={() => void onRefreshPaths()}
-            disabled={running || refreshingPaths}
+            title="Refresh prompts"
+            onClick={() => void onRefreshPrompts()}
+            disabled={running || refreshingPrompts}
           >
-            <RefreshCwIcon className={refreshingPaths ? "animate-spin" : undefined} />
+            <RefreshCwIcon className={refreshingPrompts ? "animate-spin" : undefined} />
           </Button>
         </ButtonGroup>
         </div>
@@ -1345,7 +1317,7 @@ export default function BotApplySection() {
           type="button"
           size="sm"
           onClick={() => void start()}
-          disabled={running || !path}
+          disabled={running || !promptId}
         >
           {running ? (
             <>
