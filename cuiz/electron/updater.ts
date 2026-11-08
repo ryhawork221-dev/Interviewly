@@ -1,7 +1,6 @@
 import { app, BrowserWindow } from "electron"
 import { autoUpdater, type ProgressInfo, type UpdateInfo } from "electron-updater"
 
-const CHECK_INTERVAL_MS = 30 * 60 * 1000
 const MIN_CHECK_GAP_MS = 10 * 60 * 1000
 
 // Downloads are published to the public cuiz repo. The source repo is private.
@@ -179,7 +178,6 @@ export function initAutoUpdater(): void {
   })
 
   checkForUpdates()
-  setInterval(checkForUpdates, CHECK_INTERVAL_MS)
   app.on("browser-window-focus", () => {
     checkForUpdates()
   })

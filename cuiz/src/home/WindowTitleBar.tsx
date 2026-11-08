@@ -59,9 +59,26 @@ function versionLabel(version: string): string {
 }
 
 function updateButtonLabel(update: UpdateState): string {
-  if (update.downloading && update.progress != null) return `Downloading ${Math.round(update.progress)}%`
-  if (update.downloaded) return "Restart to update"
-  return "Update available"
+  const version = update.latestVersion ? versionLabel(update.latestVersion) : ""
+  if (update.downloading && update.progress != null) {
+    const progress = `${Math.round(update.progress)}%`
+    return version ? `Downloading ${version} ${progress}` : `Downloading ${progress}`
+  }
+  if (update.downloaded) return version ? `Restart to update to ${version}` : "Restart to update"
+  return version ? `Update to ${version}` : "Update available"
+}
+
+function UpdateButtonText({ update }: { update: UpdateState }) {
+  const version = update.latestVersion ? versionLabel(update.latestVersion) : ""
+  if (update.downloading && update.progress != null) {
+    return (
+      <span className="relative inline-flex items-center gap-1">
+        <span>{version ? `Downloading ${version}` : "Downloading"}</span>
+        <span className="inline-block w-[4.5ch] text-right tabular-nums">{Math.round(update.progress)}%</span>
+      </span>
+    )
+  }
+  return <span className="relative">{updateButtonLabel(update)}</span>
 }
 
 export function WindowTitleBar({ user }: { user?: DesktopUser | null }) {
@@ -86,6 +103,9 @@ export function WindowTitleBar({ user }: { user?: DesktopUser | null }) {
     void action?.()
   }
 
+  const busy = !!update && (update.downloading || update.downloaded)
+  const progress = update?.downloading ? Math.max(0, Math.min(100, update.progress ?? 0)) : null
+
   return (
     <div
       className="drag-region relative z-20 flex h-12 shrink-0 items-center bg-black/20 pl-4"
@@ -103,22 +123,27 @@ export function WindowTitleBar({ user }: { user?: DesktopUser | null }) {
             {versionLabel(update?.currentVersion || bundledVersion)}
           </span>
         </span>
+        {update?.available ? (
+          <span className="no-drag ml-1 inline-flex">
+            <Button
+              size="sm"
+              aria-label={updateButtonLabel(update)}
+              title={update.error ?? (update.latestVersion ? `Install ${versionLabel(update.latestVersion)}` : "Install the latest version")}
+              disabled={busy}
+              onClick={() => {
+                void window.electronAPI.installUpdate().then(setUpdate)
+              }}
+              className={`relative h-7 overflow-hidden rounded-full px-4 text-xs disabled:opacity-100 ${progress != null ? "bg-white/10 hover:bg-white/10" : "update-twinkle"}`}
+            >
+              {progress != null ? (
+                <span className="absolute inset-y-0 left-0 bg-[#2f6fed]" style={{ width: `${progress}%` }} />
+              ) : null}
+              <UpdateButtonText update={update} />
+            </Button>
+          </span>
+        ) : null}
       </div>
       <div className="no-drag absolute right-0 top-0 flex h-full items-center">
-        {update?.available ? (
-          <Button
-            size="sm"
-            aria-label={updateButtonLabel(update)}
-            title={update.error ?? (update.latestVersion ? `Install ${versionLabel(update.latestVersion)}` : "Install the latest version")}
-            disabled={update.downloading}
-            onClick={() => {
-              void window.electronAPI.installUpdate().then(setUpdate)
-            }}
-            className={`h-7 px-2.5 text-xs ${user ? "mr-1" : "mr-3"}`}
-          >
-            {updateButtonLabel(update)}
-          </Button>
-        ) : null}
         {user ? <AccountMenu user={user} /> : null}
         <div className="flex h-full">
           <Button
