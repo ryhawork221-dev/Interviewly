@@ -30,6 +30,7 @@ import { Input } from "../ui/input"
 import { startDesktopCaptions } from "../../caption/liveCaptions"
 import { useAppSettings } from "../../settings/useAppSettings"
 import { readBrowserResume, resumeExchanges, saveSession, type SessionResume } from "../../sessions/sessionLog"
+import { startSessionRecording, stopSessionRecording } from "../../sessions/sessionRecording"
 import ModesPage from "./ModesPage"
 import logoUrl from "../../../assets/icons/png/64x64.png"
 
@@ -600,6 +601,11 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
     const count = Math.max(questions.length, answers.length)
     const liveSec = Math.max(0, Math.round((endedAt - sessionStartedAt.current) / 1000))
     try {
+      await stopSessionRecording()
+    } catch (error) {
+      console.error("Could not finish the recording:", error)
+    }
+    try {
       await saveSession({
         id: resumeId.current ?? undefined,
         modeName: resumeModeName.current || snap.modeName,
@@ -642,7 +648,7 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
         resumeBaseSec.current = Math.max(0, Math.round(session.durationSec) || 0)
         resumeModeName.current = session.modeName || ""
       } else {
-        resumeId.current = null
+        resumeId.current = crypto.randomUUID()
         resumeStartedAt.current = null
         resumeBaseSec.current = 0
         resumeModeName.current = ""
@@ -674,6 +680,8 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
       pinnedToBottom.current = true
       seenPromptId.current = null
       setSessionLive(true)
+      const sessionId = resumeId.current
+      if (sessionId) void startSessionRecording(sessionId)
     }
 
     const api = window.electronAPI as {

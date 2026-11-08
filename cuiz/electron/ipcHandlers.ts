@@ -6,6 +6,7 @@ import path from "path"
 import { AppState } from "./main"
 import { pushSpeakerAudio, startLocalCaptions, stopLocalCaptions } from "./LocalCaptions"
 import { addSession, deleteSession, getSession, listSessions, type SessionDraft } from "./sessionStore"
+import { closeRecording, deleteRecordingFiles, listCaptureSources, openRecording, readRecording, writeRecording } from "./recordings"
 import { excludeFromCapture } from "./captureExclusion"
 import { beginSignIn, getAuthStatus, getModeCreateNotice, hasStoredAuth, signOut } from "./auth"
 import {
@@ -228,7 +229,31 @@ export function initializeIpcHandlers(appState: AppState): void {
   })
 
   ipcMain.handle("sessions-delete", (_event, id: string) => {
-    return publishSessions(deleteSession(id))
+    const sessions = publishSessions(deleteSession(id))
+    if (typeof id === "string") deleteRecordingFiles(id)
+    return sessions
+  })
+
+  ipcMain.handle("capture-sources", () => listCaptureSources())
+
+  ipcMain.handle("recording-open", (_event, sessionId: string, startedAt: number) => {
+    if (typeof sessionId !== "string" || typeof startedAt !== "number") return null
+    return openRecording(sessionId, startedAt)
+  })
+
+  ipcMain.handle("recording-write", async (_event, recordingId: string, chunk: Uint8Array) => {
+    if (typeof recordingId !== "string" || !chunk) return
+    await writeRecording(recordingId, Buffer.from(chunk))
+  })
+
+  ipcMain.handle("recording-close", async (_event, recordingId: string, endedAt: number) => {
+    if (typeof recordingId !== "string") return
+    await closeRecording(recordingId, typeof endedAt === "number" ? endedAt : Date.now())
+  })
+
+  ipcMain.handle("recording-read", (_event, sessionId: string, recordingId: string) => {
+    if (typeof sessionId !== "string" || typeof recordingId !== "string") return null
+    return readRecording(sessionId, recordingId)
   })
 
   ipcMain.handle("auth-status", () => getAuthStatus())

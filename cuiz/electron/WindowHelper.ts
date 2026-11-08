@@ -30,7 +30,7 @@ export class WindowHelper {
   private currentX: number = 0
   private currentY: number = 0
   private captureGuard: ReturnType<typeof setInterval> | null = null
-  private pendingResume: StoredSession | null = null
+  private pendingSession: { record: StoredSession | null } | null = null
 
   constructor(appState: AppState) {
     this.appState = appState
@@ -103,10 +103,21 @@ export class WindowHelper {
       permission === "audioCapture" ||
       permission === "display-capture"
     this.mainWindow.webContents.session.setDisplayMediaRequestHandler((_request, callback) => {
+      const win = this.mainWindow
+      if (!win || win.isDestroyed()) {
+        callback({})
+        return
+      }
+      const display = screen.getDisplayMatching(win.getBounds())
       desktopCapturer.getSources({ types: ["screen"] }).then((sources) => {
-        callback({ video: sources[0], audio: "loopback" })
+        const source = sources.find((item) => item.display_id === String(display.id)) ?? sources[0]
+        if (!source) {
+          callback({})
+          return
+        }
+        callback({ video: source, audio: "loopback" })
       }).catch((error) => {
-        console.error("Speaker audio capture:", error)
+        console.error("Screen capture:", error)
         callback({})
       })
     })
@@ -283,32 +294,29 @@ export class WindowHelper {
   }
 
   public startSession(): void {
-    this.pendingResume = null
-    this.hideHome()
-    if (!this.mainWindow || this.mainWindow.isDestroyed()) {
-      this.createWindow()
-      return
-    }
-    this.showMainWindow()
-    this.mainWindow.webContents.send("session-started", null)
+    this.beginSession(null)
   }
 
   public resumeSession(record: StoredSession): void {
+    this.beginSession(record)
+  }
+
+  private beginSession(record: StoredSession | null): void {
     this.hideHome()
     if (!this.mainWindow || this.mainWindow.isDestroyed()) {
-      this.pendingResume = record
+      this.pendingSession = { record }
       this.createWindow()
       return
     }
-    this.pendingResume = null
+    this.pendingSession = null
     this.showMainWindow()
     this.mainWindow.webContents.send("session-started", record)
   }
 
   public flushPendingSession(contents: Electron.WebContents): void {
-    if (!this.pendingResume) return
-    const record = this.pendingResume
-    this.pendingResume = null
+    if (!this.pendingSession) return
+    const { record } = this.pendingSession
+    this.pendingSession = null
     contents.send("session-started", record)
   }
 

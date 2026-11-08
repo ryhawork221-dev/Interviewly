@@ -2,9 +2,109 @@ import { useEffect, useState } from "react"
 import { ChevronLeft, Play } from "lucide-react"
 import { Button } from "../components/ui/button"
 import { cn } from "../lib/utils"
-import { getSession, type SessionRecord } from "../sessions/sessionLog"
+import { getSession, watchSessions, type SessionRecord, type SessionRecording } from "../sessions/sessionLog"
 
-type DetailTab = "captions" | "usage"
+type DetailTab = "captions" | "usage" | "recording"
+
+const detailTabs = [
+  ["captions", "Captions"],
+  ["usage", "Usage"],
+  ["recording", "Recording"]
+] as const
+
+function clock(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds))
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  const remain = total % 60
+  const mm = String(minutes).padStart(2, "0")
+  const ss = String(remain).padStart(2, "0")
+  return hours > 0 ? `${hours}:${mm}:${ss}` : `${minutes}:${ss}`
+}
+
+const EBML = [0x1a, 0x45, 0xdf, 0xa3]
+
+function useRecordingUrl(sessionId: string, recordingId: string | null): { url: string | null; failed: boolean } {
+  const [url, setUrl] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    if (!recordingId) {
+      setUrl(null)
+      setFailed(false)
+      return
+    }
+    let cancel = false
+    let objectUrl: string | null = null
+    setUrl(null)
+    setFailed(false)
+    const read = window.electronAPI?.readRecording
+    if (!read) {
+      setFailed(true)
+      return
+    }
+    void read(sessionId, recordingId)
+      .then((bytes) => {
+        if (cancel) return
+        if (!bytes || bytes.byteLength < 32 || !EBML.every((byte, index) => bytes[index] === byte)) {
+          setFailed(true)
+          return
+        }
+        const data = new Uint8Array(bytes.byteLength)
+        data.set(bytes)
+        objectUrl = URL.createObjectURL(new Blob([data], { type: "video/webm" }))
+        setUrl(objectUrl)
+      })
+      .catch(() => {
+        if (!cancel) setFailed(true)
+      })
+    return () => {
+      cancel = true
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [sessionId, recordingId])
+
+  return { url, failed }
+}
+
+function RecordingRow({ sessionId, recording }: { sessionId: string; recording: SessionRecording }) {
+  const { url, failed } = useRecordingUrl(sessionId, recording.id)
+  const [playbackError, setPlaybackError] = useState(false)
+  const broken = failed || playbackError
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-[13px] text-white/45">
+        {whenLabel(recording.startedAt)}
+        {recording.durationSec > 0 ? ` · ${clock(recording.durationSec)}` : ""}
+      </p>
+      {broken ? (
+        <p className="text-sm text-white/40">This recording could not be played.</p>
+      ) : url ? (
+        <video
+          className="w-full rounded-lg bg-black"
+          src={url}
+          controls
+          playsInline
+          onError={() => setPlaybackError(true)}
+        />
+      ) : (
+        <p className="text-sm text-white/40">Loading recording…</p>
+      )}
+    </div>
+  )
+}
+
+function RecordingPane({ sessionId, recordings }: { sessionId: string; recordings: SessionRecording[] }) {
+  const ordered = [...recordings].sort((a, b) => b.startedAt - a.startedAt || b.endedAt - a.endedAt)
+  if (ordered.length === 0) return <p className="mt-6 text-sm text-white/40">No recording was saved.</p>
+  return (
+    <div className="mt-6 flex flex-col gap-6">
+      {ordered.map((recording) => (
+        <RecordingRow key={recording.id} sessionId={sessionId} recording={recording} />
+      ))}
+    </div>
+  )
+}
 
 function whenLabel(timestamp: number): string {
   const date = new Date(timestamp)
@@ -28,13 +128,18 @@ const SessionDetail: React.FC<{
     let cancel = false
     setSession(undefined)
     setTab("captions")
-    void getSession(id).then((record) => {
-      if (!cancel) setSession(record)
-    }).catch(() => {
-      if (!cancel) setSession(null)
-    })
+    const load = () => {
+      void getSession(id).then((record) => {
+        if (!cancel) setSession(record)
+      }).catch(() => {
+        if (!cancel) setSession(null)
+      })
+    }
+    load()
+    const stop = watchSessions(load)
     return () => {
       cancel = true
+      stop()
     }
   }, [id])
 
@@ -77,7 +182,7 @@ const SessionDetail: React.FC<{
         </div>
 
         <div role="tablist" aria-label="Session" className="mt-6 flex items-center gap-1">
-          {(["captions", "usage"] as const).map((key) => (
+          {detailTabs.map(([key, label]) => (
             <Button
               key={key}
               variant="ghost"
@@ -87,7 +192,7 @@ const SessionDetail: React.FC<{
               onClick={() => setTab(key)}
               className={cn("rounded-full", tab === key ? "bg-[#3a3b42] text-white hover:bg-[#3a3b42]" : "text-white/55")}
             >
-              {key === "captions" ? "Captions" : "Usage"}
+              {label}
             </Button>
           ))}
         </div>
@@ -98,6 +203,8 @@ const SessionDetail: React.FC<{
           ) : (
             <p className="mt-6 text-sm text-white/40">No captions were saved.</p>
           )
+        ) : tab === "recording" ? (
+          <RecordingPane sessionId={session.id} recordings={session.recordings ?? []} />
         ) : questions.length === 0 ? (
           <p className="mt-6 text-sm text-white/40">No questions were saved.</p>
         ) : (

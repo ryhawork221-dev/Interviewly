@@ -36,6 +36,18 @@ type ProtocolApi = {
 
 type NetApi = { fetch: (url: string) => Promise<Response> }
 
+const mediaScheme = {
+  scheme: "media",
+  privileges: {
+    standard: true,
+    secure: true,
+    supportFetchAPI: true,
+    corsEnabled: true,
+    stream: true,
+    bypassCSP: true
+  }
+}
+
 export function registerAppScheme(): void {
   ;(protocol as unknown as ProtocolApi).registerSchemesAsPrivileged([
     {
@@ -48,8 +60,13 @@ export function registerAppScheme(): void {
         stream: true,
         codeCache: true
       }
-    }
+    },
+    mediaScheme
   ])
+}
+
+export function registerMediaScheme(): void {
+  ;(protocol as unknown as ProtocolApi).registerSchemesAsPrivileged([mediaScheme])
 }
 
 function notFound(): Response {

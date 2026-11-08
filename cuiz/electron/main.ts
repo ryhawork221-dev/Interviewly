@@ -8,7 +8,8 @@ import { ScreenshotHelper } from "./ScreenshotHelper"
 import { ShortcutsHelper } from "./shortcuts"
 import { ProcessingHelper } from "./ProcessingHelper"
 import { excludeFromCapture } from "./captureExclusion"
-import { registerAppScheme, serveApp } from "./appProtocol"
+import { registerAppScheme, registerMediaScheme, serveApp } from "./appProtocol"
+import { serveRecordings } from "./recordings"
 import { acceptAuthDeepLink, consumeLaunchDeepLink, focusAuthWindow, registerAuthProtocol } from "./auth"
 import { isDev } from "./runtime"
 import { initAutoUpdater } from "./updater"
@@ -341,6 +342,7 @@ app.commandLine.appendSwitch("enable-features", "WebSpeechRecognition")
 
 const servesBuiltApp = !isDev
 if (servesBuiltApp) registerAppScheme()
+else registerMediaScheme()
 
 // Application initialization
 async function initializeApp() {
@@ -352,6 +354,7 @@ async function initializeApp() {
   app.whenReady().then(() => {
     console.log("App is ready")
     if (servesBuiltApp) serveApp(path.join(__dirname, "../dist"))
+    serveRecordings()
     appState.processingHelper.applySavedSettings()
     appState.createHomeWindow()
     initAutoUpdater()

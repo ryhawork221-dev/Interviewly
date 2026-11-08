@@ -1,5 +1,12 @@
 export type SessionExchange = { question: string; answer: string }
 
+export type SessionRecording = {
+  id: string
+  startedAt: number
+  endedAt: number
+  durationSec: number
+}
+
 export type SessionSummary = {
   id: string
   modeName: string
@@ -30,6 +37,7 @@ export type SessionResume = {
 export type SessionRecord = SessionSummary & {
   captions: string
   exchanges: SessionExchange[]
+  recordings: SessionRecording[]
 }
 
 const STORAGE_KEY = "cuiz-sessions"
@@ -81,7 +89,8 @@ export async function getSession(id: string): Promise<SessionRecord | null> {
   return {
     ...found,
     captions: typeof found.captions === "string" ? found.captions : "",
-    exchanges: Array.isArray(found.exchanges) ? found.exchanges : []
+    exchanges: Array.isArray(found.exchanges) ? found.exchanges : [],
+    recordings: Array.isArray(found.recordings) ? found.recordings : []
   }
 }
 
@@ -115,6 +124,7 @@ export async function saveSession(draft: SessionDraft): Promise<void> {
   }
   const sessions = readLocal()
   const index = draft.id ? sessions.findIndex((item) => item.id === draft.id) : -1
+  const previous = index >= 0 ? sessions[index] : undefined
   const record: SessionRecord = {
     id: index >= 0 && draft.id ? draft.id : crypto.randomUUID(),
     modeName: draft.modeName.trim() || "General",
@@ -122,7 +132,8 @@ export async function saveSession(draft: SessionDraft): Promise<void> {
     endedAt: draft.endedAt,
     durationSec: Math.max(0, Math.round(draft.durationSec) || 0),
     captions: draft.captions,
-    exchanges: draft.exchanges
+    exchanges: draft.exchanges,
+    recordings: previous?.recordings ?? []
   }
   if (index >= 0) sessions[index] = record
   else sessions.push(record)

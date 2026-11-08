@@ -67,6 +67,11 @@ interface ElectronAPI {
   getSession: (id: string) => Promise<any>
   saveSession: (draft: any) => Promise<any[]>
   deleteSession: (id: string) => Promise<any[]>
+  listCaptureSources: () => Promise<Array<{ id: string; width: number; height: number }>>
+  openRecording: (sessionId: string, startedAt: number) => Promise<{ recordingId: string } | null>
+  writeRecording: (recordingId: string, chunk: Uint8Array) => Promise<void>
+  closeRecording: (recordingId: string, endedAt: number) => Promise<void>
+  readRecording: (sessionId: string, recordingId: string) => Promise<Uint8Array | null>
   onSessionsChanged: (callback: (sessions: any[]) => void) => () => void
   onSessionEndRequested: (callback: () => void) => () => void
   windowMinimize: () => Promise<void>
@@ -317,6 +322,11 @@ contextBridge.exposeInMainWorld("electronAPI", {
   getSession: (id: string) => ipcRenderer.invoke("sessions-get", id),
   saveSession: (draft: any) => ipcRenderer.invoke("sessions-save", draft),
   deleteSession: (id: string) => ipcRenderer.invoke("sessions-delete", id),
+  listCaptureSources: () => ipcRenderer.invoke("capture-sources"),
+  openRecording: (sessionId: string, startedAt: number) => ipcRenderer.invoke("recording-open", sessionId, startedAt),
+  writeRecording: (recordingId: string, chunk: Uint8Array) => ipcRenderer.invoke("recording-write", recordingId, chunk),
+  closeRecording: (recordingId: string, endedAt: number) => ipcRenderer.invoke("recording-close", recordingId, endedAt),
+  readRecording: (sessionId: string, recordingId: string) => ipcRenderer.invoke("recording-read", sessionId, recordingId),
   onSessionsChanged: (callback: (sessions: any[]) => void) => {
     const subscription = (_event: unknown, sessions: any[]) => callback(sessions)
     ipcRenderer.on("sessions-changed", subscription)

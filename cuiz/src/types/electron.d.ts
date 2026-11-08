@@ -76,6 +76,11 @@ export interface ElectronAPI {
   getSession: (id: string) => Promise<any>
   saveSession: (draft: any) => Promise<any[]>
   deleteSession: (id: string) => Promise<any[]>
+  listCaptureSources: () => Promise<Array<{ id: string; width: number; height: number }>>
+  openRecording: (sessionId: string, startedAt: number) => Promise<{ recordingId: string } | null>
+  writeRecording: (recordingId: string, chunk: Uint8Array) => Promise<void>
+  closeRecording: (recordingId: string, endedAt: number) => Promise<void>
+  readRecording: (sessionId: string, recordingId: string) => Promise<Uint8Array | null>
   onSessionsChanged: (callback: (sessions: any[]) => void) => () => void
   onSessionEndRequested: (callback: () => void) => () => void
   windowMinimize: () => Promise<void>
