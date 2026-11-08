@@ -48,18 +48,47 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: false
         run: npm run build && npx electron-builder --publish never
 
-      - name: Publish to cuiz
+      - name: Publish release
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "RELEASES_TOKEN is not set. It needs write access to richaxe/cuiz."
+          version=$(node -p "require('./package.json').version")
+          tag="v${version}"
+
+          # The installers are "Cuiz Setup 1.1.2.exe". latest.yml already points at
+          # the GitHub-safe name "Cuiz-Setup-1.1.2.exe". GitHub turns a space in an
+          # uploaded asset name into a dot, so rename spaces to dashes before upload.
+          while IFS= read -r -d '' file; do
+            base=$(basename "$file")
+            case "$base" in
+              *" "*) mv "$file" "$(dirname "$file")/${base// /-}" ;;
+            esac
+          done < <(find release -maxdepth 1 -type f -print0)
+
+          files=()
+          while IFS= read -r -d '' file; do
+            case "$(basename "$file")" in
+              builder-debug.yml|builder-effective-config.yaml) continue ;;
+            esac
+            files+=("$file")
+          done < <(find release -maxdepth 1 -type f -print0)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No release files found in release/."
             exit 1
           fi
 
+          gh release create "$tag" --title "Cuiz ${version}" --notes "Cuiz ${version}" "${files[@]}" \
+            || { sleep 5; gh release upload "$tag" --clobber "${files[@]}"; }
+
+          if [ -z "$RELEASES_TOKEN" ]; then
+            echo "RELEASES_TOKEN is not set. Published ${tag} on this repo only."
+            exit 0
+          fi
+
           node <<'NODE'
-          const token = process.env.GH_TOKEN
+          const token = process.env.RELEASES_TOKEN
           fetch("https://api.github.com/repos/richaxe/cuiz", {
             headers: {
               Authorization: `Bearer ${token}`,
@@ -83,36 +112,5 @@ jobs:
           })
           NODE
 
-          version=$(node -p "require('./package.json').version")
-          tag="v${version}"
-          ready=0
-          for attempt in 1 2 3 4 5; do
-            if gh release view "$tag" --repo richaxe/cuiz >/dev/null 2>&1; then
-              ready=1
-              break
-            fi
-            if gh release create "$tag" --repo richaxe/cuiz --title "Cuiz ${version}" --notes "Cuiz ${version}"; then
-              ready=1
-              break
-            fi
-            sleep 5
-          done
-          if [ "$ready" -ne 1 ]; then
-            echo "Could not create or find release ${tag} on richaxe/cuiz."
-            exit 1
-          fi
-
-          gh release edit "$tag" --repo richaxe/cuiz --draft=false --latest
-
-          files=()
-          while IFS= read -r -d '' file; do
-            case "$(basename "$file")" in
-              builder-debug.yml|builder-effective-config.yaml) continue ;;
-            esac
-            files+=("$file")
-          done < <(find release -maxdepth 1 -type f -print0)
-          if [ ${#files[@]} -eq 0 ]; then
-            echo "No release files found in release/."
-            exit 1
-          fi
-          gh release upload "$tag" --repo richaxe/cuiz --clobber "${files[@]}"
+          GH_TOKEN="$RELEASES_TOKEN" gh release create "$tag" --repo richaxe/cuiz --title "Cuiz ${version}" --notes "Cuiz ${version}" "${files[@]}" \
+            || { sleep 5; GH_TOKEN="$RELEASES_TOKEN" gh release upload "$tag" --repo richaxe/cuiz --clobber "${files[@]}"; }
