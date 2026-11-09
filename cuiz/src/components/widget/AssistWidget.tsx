@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Check,
   Copy,
   Diamond,
   Keyboard,
@@ -62,6 +63,43 @@ interface AssistWidgetProps {
 }
 
 const shortcutMod = /Mac|iPhone|iPad/.test(navigator.platform) ? "Cmd" : "Ctrl"
+
+function writeClipboard(text: string): boolean {
+  const bridge = window.electronAPI as { writeClipboard?: (value: string) => void } | undefined
+  if (typeof bridge?.writeClipboard === "function") {
+    bridge.writeClipboard(text)
+    return true
+  }
+  const area = document.createElement("textarea")
+  area.value = text
+  area.setAttribute("readonly", "")
+  area.style.position = "fixed"
+  area.style.top = "0"
+  area.style.left = "0"
+  area.style.width = "1px"
+  area.style.height = "1px"
+  area.style.opacity = "0"
+  document.body.appendChild(area)
+  area.focus()
+  area.select()
+  let copied = false
+  try {
+    copied = document.execCommand("copy")
+  } catch {
+    copied = false
+  }
+  area.remove()
+  return copied
+}
+
+function CopyStateIcon({ copied }: { copied: boolean }) {
+  return (
+    <span className="copy-swap-slot">
+      <Copy data-on={copied ? "false" : "true"} className="copy-swap h-3.5 w-3.5" />
+      <Check data-on={copied ? "true" : "false"} className="copy-swap h-3.5 w-3.5" />
+    </span>
+  )
+}
 
 const SHORTCUT_GROUPS: { title: string; items: { icon: LucideIcon; label: string; keys: string[] }[] }[] = [
   {
@@ -158,7 +196,8 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
   const [listening, setListening] = useState(false)
   const [captionError, setCaptionError] = useState("")
   const [captionStatus, setCaptionStatus] = useState("")
-  const [copied, setCopied] = useState(false)
+  const [copiedId, setCopiedId] = useState<number | null>(null)
+  const copiedTimer = useRef(0)
   const [prompts, setPrompts] = useState<{ id: number; label: string; kind: "action" | "text"; screenshot?: string }[]>([])
   const [risenIds, setRisenIds] = useState<number[]>([])
   const [shotTip, setShotTip] = useState<{ src: string; top: number; left: number; above: boolean; open: boolean } | null>(null)
@@ -546,18 +585,14 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
   }
 
   const answers = messages.filter((message) => message.role === "gemini")
-  const latestAnswer = answers[answers.length - 1]
 
-  const copyTranscript = async () => {
-    const body = latestAnswer?.text ?? ""
-    if (!body) return
-    try {
-      await navigator.clipboard.writeText(body)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1200)
-    } catch {
-      setCopied(false)
-    }
+  const copyAnswer = (id: number, text: string) => {
+    if (!text || !writeClipboard(text)) return
+    setCopiedId(id)
+    window.clearTimeout(copiedTimer.current)
+    copiedTimer.current = window.setTimeout(() => {
+      setCopiedId((current) => (current === id ? null : current))
+    }, 2000)
   }
 
   const rememberMainScroll = () => {
@@ -669,7 +704,8 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
       setRisenIds(restored.map((prompt) => prompt.id))
       setDraft("")
       setElapsed(resumeBaseSec.current)
-      setCopied(false)
+      window.clearTimeout(copiedTimer.current)
+      setCopiedId(null)
       setShowJump(false)
       setShowCaptionJump(false)
       setShotTip(null)
@@ -895,7 +931,19 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
                       </div>
                     )}
                     {answer ? (
-                      <p className="max-w-[88%] text-left text-[13px] leading-relaxed text-white/90">{answer.text}</p>
+                      <div className="flex flex-col items-start gap-0.5">
+                        <p className="max-w-[88%] text-left text-[13px] leading-relaxed text-white/90">{answer.text}</p>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => copyAnswer(prompt.id, answer.text)}
+                          title={copiedId === prompt.id ? "Copied" : "Copy"}
+                          aria-label={copiedId === prompt.id ? "Copied" : "Copy response"}
+                          className="no-drag -ml-1 h-7 w-7 text-white/35 hover:bg-transparent hover:text-white/70"
+                        >
+                          <CopyStateIcon copied={copiedId === prompt.id} />
+                        </Button>
+                      </div>
                     ) : (
                       loading && (
                         <p className="text-left text-[13px] text-white/40">{modelName} is replying…</p>
@@ -905,17 +953,6 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
                 )
               })}
 
-            <div className="mt-3 flex justify-start">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={copyTranscript}
-              title={copied ? "Copied" : "Copy"}
-              className="h-7 w-7 text-white/35 hover:bg-transparent hover:text-white/70"
-            >
-              <Copy className="h-3.5 w-3.5" />
-            </Button>
-            </div>
             <div ref={answerSpacerRef} />
             </div>
             <Button

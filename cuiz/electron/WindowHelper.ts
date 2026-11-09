@@ -101,7 +101,9 @@ export class WindowHelper {
       permission === "media" ||
       permission === "microphone" ||
       permission === "audioCapture" ||
-      permission === "display-capture"
+      permission === "display-capture" ||
+      permission === "clipboard-read" ||
+      permission === "clipboard-sanitized-write"
     this.mainWindow.webContents.session.setDisplayMediaRequestHandler((_request, callback) => {
       const win = this.mainWindow
       if (!win || win.isDestroyed()) {

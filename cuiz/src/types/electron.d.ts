@@ -102,6 +102,7 @@ export interface ElectronAPI {
   onModeCreateError: (callback: (message: string) => void) => () => void
   onSettingsChanged: (callback: (settings: any) => void) => () => void
   onSessionStarted: (callback: (session?: any) => void) => () => void
+  writeClipboard: (text: string) => void
   invoke: (channel: string, ...args: any[]) => Promise<any>
 }
 

@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from "electron"
+import { clipboard, contextBridge, ipcRenderer } from "electron"
 
 // Types for the exposed Electron API
 interface ElectronAPI {
@@ -122,6 +122,7 @@ interface ElectronAPI {
   onSettingsChanged: (callback: (settings: any) => void) => () => void
   onSessionStarted: (callback: (session?: any) => void) => () => void
   
+  writeClipboard: (text: string) => void
   invoke: (channel: string, ...args: any[]) => Promise<any>
 }
 
@@ -419,5 +420,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
     return () => ipcRenderer.removeListener("session-started", subscription)
   },
   
+  writeClipboard: (text: string) => {
+    clipboard.writeText(text)
+  },
   invoke: (channel: string, ...args: any[]) => ipcRenderer.invoke(channel, ...args)
 } as ElectronAPI)
