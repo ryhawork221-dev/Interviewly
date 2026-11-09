@@ -778,7 +778,7 @@ export function fillProfileFields(profile: BotProfileDetail): void {
     if (isProfileInputName(name)) fillTextInputByName(name, value);
   }
 
-  // LinkedIn / Portfolio / GitHub — fill only when required; fall back across profile links.
+  // LinkedIn / Portfolio / GitHub / Address — fill only when required.
   // Match live `urls[...]` names; employers often add trailing spaces or suffixes.
   if (form) {
     for (const input of urlProfileInputs(form)) {

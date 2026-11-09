@@ -107,7 +107,9 @@ export async function extractForm(options: {
                       ? "Portfolio URL"
                       : urlKind === "github"
                         ? "GitHub URL"
-                        : name;
+                        : urlKind === "address"
+                          ? "Address URL"
+                          : name;
 
     const field: BotFormField = {
       id: name,

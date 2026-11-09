@@ -21,7 +21,7 @@ export function isConsentFieldName(name: string): boolean {
   return /^consent\[/.test(name);
 }
 
-export type LeverUrlFieldKind = "linkedin" | "portfolio" | "github";
+export type LeverUrlFieldKind = "linkedin" | "portfolio" | "github" | "address";
 
 /**
  * Lever URL inputs are `urls[{label}]` where `{label}` is the employer-configured
@@ -37,6 +37,8 @@ export function urlFieldKind(name: string): LeverUrlFieldKind | null {
   if (key.includes("portfolio") || key.includes("website") || key.includes("personal site")) {
     return "portfolio";
   }
+  // `urls[Address]` is a required link on some postings (label "Address URL").
+  if (key.includes("address")) return "address";
   return null;
 }
 
@@ -74,6 +76,22 @@ function formatLocation(profile: BotProfileDetail): string {
   const state = profile.state?.trim() ?? "";
   if (city && state) return `${city}, ${state}`;
   return city || state || profile.addressLine1?.trim() || "";
+}
+
+/** Street address Lever can store in a required `urls[Address]` link field. */
+function formatStreetAddress(profile: BotProfileDetail): string {
+  const line1 = profile.addressLine1?.trim() ?? "";
+  const city = profile.city?.trim() ?? "";
+  const state = profile.state?.trim() ?? "";
+  const zip = profile.zipCode?.trim() ?? "";
+  const locality = [city, [state, zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+  return [line1, locality].filter(Boolean).join(", ");
+}
+
+function addressUrl(profile: BotProfileDetail): string {
+  const address = formatStreetAddress(profile);
+  if (!address) return "";
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
 }
 
 function formatFullName(profile: BotProfileDetail): string {
@@ -125,6 +143,9 @@ export function profileUrlValueFor(name: string, profile: BotProfileDetail): str
   const kind = urlFieldKind(name);
   if (!kind) return "";
   const links = availableProfileLinks(profile);
+  if (kind === "address") {
+    return addressUrl(profile) || resolveProfileUrl(profile.website, links, "portfolio");
+  }
   if (kind === "linkedin") return resolveProfileUrl(profile.linkedinT, links, "linkedin");
   if (kind === "portfolio") return resolveProfileUrl(profile.website, links, "portfolio");
   return resolveProfileUrl(profile.github, links, "github");
