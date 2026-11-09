@@ -4,6 +4,7 @@
 import {
   degreeLevelSearchTerm,
   SCHOOL_MATCH_MIN_SCORE,
+  schoolCatalogName,
   schoolOptionScore,
   schoolSearchTerms,
 } from "./profileMap";
@@ -317,8 +318,10 @@ export async function fillReactSelectField(id: string, value: string): Promise<b
 
   // School catalogs use punctuation that resume names often omit (" - ").
   if (/^school--\d+$/.test(id)) {
+    // Score against the catalog name so "Penn State" can match "Pennsylvania State University".
+    const wanted = schoolCatalogName(value);
     for (const term of schoolSearchTerms(value)) {
-      if (await fillReactSelectBySearch(id, term, { wanted: value })) return true;
+      if (await fillReactSelectBySearch(id, term, { wanted })) return true;
     }
     return false;
   }

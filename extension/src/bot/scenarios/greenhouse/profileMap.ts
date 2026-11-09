@@ -220,6 +220,16 @@ export function schoolOptionScore(option: string, wanted: string): number {
 }
 
 /**
+ * Resume spellings Greenhouse's school catalog will not substring-match.
+ * "Penn State University" returns no options; "Pennsylvania State University" does.
+ */
+export function schoolCatalogName(school: string): string {
+  const original = school.trim();
+  if (/\bpenn state university\b/i.test(original)) return "Pennsylvania State University";
+  return original;
+}
+
+/**
  * Search strings to type into Greenhouse's async school combobox. Catalog names
  * often differ from resume spelling by a hyphen, "at", or campus suffix, and
  * Greenhouse returns an empty list unless the query is a substring of the label.
@@ -236,6 +246,8 @@ export function schoolSearchTerms(school: string): string[] {
     terms.push(t);
   };
 
+  // Catalog alias first so "Penn State …" is searched as "Pennsylvania State University".
+  add(schoolCatalogName(original));
   add(original);
 
   const unified = original.replace(/[–—−]/g, "-");
