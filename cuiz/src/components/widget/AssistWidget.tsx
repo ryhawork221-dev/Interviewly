@@ -14,6 +14,8 @@ import {
   Check,
   Copy,
   Diamond,
+  Eye,
+  EyeOff,
   Keyboard,
   Layers,
   LocateFixed,
@@ -21,6 +23,8 @@ import {
   Sun,
   MessageSquare,
   Pencil,
+  Pointer,
+  PointerOff,
   RefreshCw,
   Sparkles,
   Square,
@@ -197,6 +201,8 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
   const [captionError, setCaptionError] = useState("")
   const [captionStatus, setCaptionStatus] = useState("")
   const [copiedId, setCopiedId] = useState<number | null>(null)
+  const [undetectable, setUndetectable] = useState(true)
+  const [avoidFocus, setAvoidFocus] = useState(false)
   const copiedTimer = useRef(0)
   const [prompts, setPrompts] = useState<{ id: number; label: string; kind: "action" | "text"; screenshot?: string }[]>([])
   const [risenIds, setRisenIds] = useState<number[]>([])
@@ -584,6 +590,42 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
     setMoreOpen(false)
   }
 
+  useEffect(() => {
+    const readUndetectable = window.electronAPI?.getUndetectable
+    const readAvoidFocus = window.electronAPI?.getAvoidFocus
+    if (readUndetectable) {
+      void readUndetectable().then((on) => {
+        if (typeof on === "boolean") setUndetectable(on)
+      })
+    }
+    if (readAvoidFocus) {
+      void readAvoidFocus().then((on) => {
+        if (typeof on === "boolean") setAvoidFocus(on)
+      })
+    }
+  }, [])
+
+  const toggleUndetectable = () => {
+    const next = !undetectable
+    setUndetectable(next)
+    if (!next) setAvoidFocus(false)
+    const write = window.electronAPI?.setUndetectable
+    if (!write) return
+    void write(next).then((on) => {
+      if (typeof on === "boolean") setUndetectable(on)
+    })
+  }
+
+  const toggleAvoidFocus = () => {
+    const next = !avoidFocus
+    setAvoidFocus(next)
+    const write = window.electronAPI?.setAvoidFocus
+    if (!write) return
+    void write(next).then((on) => {
+      if (typeof on === "boolean") setAvoidFocus(on)
+    })
+  }
+
   const answers = messages.filter((message) => message.role === "gemini")
 
   const copyAnswer = (id: number, text: string) => {
@@ -744,6 +786,38 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
         >
           <LogoMark />
         </div>
+        <Button
+          variant="ghost"
+          size="icon"
+          title={undetectable ? "Undetectable on" : "Undetectable off"}
+          aria-label={undetectable ? "Turn undetectable off" : "Turn undetectable on"}
+          aria-pressed={undetectable}
+          onClick={toggleUndetectable}
+          className={`no-drag ml-1.5 h-5 w-5 rounded-full ${
+            undetectable
+              ? "border border-transparent bg-white/25 text-white hover:bg-white/25"
+              : "border border-white/25 bg-transparent text-white/70 hover:bg-white/10"
+          }`}
+        >
+          {undetectable ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+        </Button>
+        {undetectable && (
+          <Button
+            variant="ghost"
+            size="icon"
+            title={avoidFocus ? "Avoid stealing focus on" : "Avoid stealing focus off"}
+            aria-label={avoidFocus ? "Allow this window to take focus" : "Avoid stealing focus"}
+            aria-pressed={avoidFocus}
+            onClick={toggleAvoidFocus}
+            className={`no-drag ml-1 h-5 w-5 rounded-full ${
+              avoidFocus
+                ? "border border-transparent bg-white/25 text-white hover:bg-white/25"
+                : "border border-white/25 bg-transparent text-white/70 hover:bg-white/10"
+            }`}
+          >
+            {avoidFocus ? <PointerOff className="h-3 w-3" /> : <Pointer className="h-3 w-3" />}
+          </Button>
+        )}
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <Button
             variant="ghost"

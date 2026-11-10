@@ -31,6 +31,7 @@ export class WindowHelper {
   private currentY: number = 0
   private captureGuard: ReturnType<typeof setInterval> | null = null
   private pendingSession: { record: StoredSession | null } | null = null
+  private avoidStealingFocus = false
 
   constructor(appState: AppState) {
     this.appState = appState
@@ -140,7 +141,7 @@ export class WindowHelper {
         this.mainWindow.setHasShadow(false)
       }
       // Keep window focusable on Linux for proper interaction
-      this.mainWindow.setFocusable(true)
+      this.setSessionFocusable(this.mainWindow, true)
     } 
     this.mainWindow.setSkipTaskbar(true)
     excludeFromCapture(this.mainWindow)
@@ -171,8 +172,7 @@ export class WindowHelper {
       if (this.mainWindow) {
         // Center the window first
         this.centerWindow()
-        this.mainWindow.show()
-        this.mainWindow.focus()
+        this.presentSession(this.mainWindow)
         excludeFromCapture(this.mainWindow)
         console.log("Window is now visible and centered")
       }
@@ -207,6 +207,11 @@ export class WindowHelper {
       }
     })
 
+    this.mainWindow.on("focus", () => {
+      if (!this.avoidStealingFocus || !this.mainWindow || this.mainWindow.isDestroyed()) return
+      this.mainWindow.blur()
+    })
+
     this.mainWindow.on("close", (event) => {
       if (this.quitting) return
       event.preventDefault()
@@ -226,8 +231,9 @@ export class WindowHelper {
     })
 
     this.captureGuard = setInterval(() => {
-      if (!this.isWindowVisible) return
+      if (!this.isWindowVisible || !this.mainWindow || this.mainWindow.isDestroyed()) return
       excludeFromCapture(this.mainWindow)
+      this.mainWindow.setSkipTaskbar(true)
     }, 400)
   }
 
@@ -429,9 +435,8 @@ export class WindowHelper {
     }
 
     this.centerWindow()
-    this.mainWindow.show()
-    this.mainWindow.focus()
     this.mainWindow.setAlwaysOnTop(true, "floating")
+    this.presentSession(this.mainWindow)
     excludeFromCapture(this.mainWindow)
     this.isWindowVisible = true
     
@@ -456,6 +461,39 @@ export class WindowHelper {
 
   public moveWindowBy(dx: number, dy: number): void {
     this.nudge(dx, dy)
+  }
+
+  public isAvoidingFocus(): boolean {
+    return this.avoidStealingFocus
+  }
+
+  public setAvoidStealingFocus(on: boolean): boolean {
+    this.avoidStealingFocus = on
+    const win = this.mainWindow
+    if (!win || win.isDestroyed()) return on
+    this.setSessionFocusable(win, !on)
+    if (on) win.blur()
+    excludeFromCapture(win)
+    win.setSkipTaskbar(true)
+    return on
+  }
+
+  private setSessionFocusable(win: BrowserWindow, focusable: boolean): void {
+    win.setFocusable(focusable)
+    win.setSkipTaskbar(true)
+  }
+
+  private presentSession(win: BrowserWindow): void {
+    if (this.avoidStealingFocus) {
+      this.setSessionFocusable(win, false)
+      win.showInactive()
+      win.setSkipTaskbar(true)
+      return
+    }
+    this.setSessionFocusable(win, true)
+    win.show()
+    win.focus()
+    win.setSkipTaskbar(true)
   }
 
   public adjustOpacity(direction: "up" | "down"): void {

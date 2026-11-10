@@ -51,6 +51,10 @@ export interface ElectronAPI {
   sendSpeakerAudio: (data: Uint8Array) => void
   onLocalCaptionError: (callback: (message: string) => void) => () => void
   setIgnoreMouseEvents: (ignore: boolean) => void
+  getUndetectable: () => Promise<boolean>
+  setUndetectable: (on: boolean) => Promise<boolean>
+  getAvoidFocus: () => Promise<boolean>
+  setAvoidFocus: (on: boolean) => Promise<boolean>
   analyzeAudioFromBase64: (data: string, mimeType: string) => Promise<{ text: string; timestamp: number }>
   analyzeAudioFile: (path: string) => Promise<{ text: string; timestamp: number }>
   quitApp: () => Promise<void>

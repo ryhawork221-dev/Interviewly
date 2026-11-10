@@ -39,6 +39,10 @@ interface ElectronAPI {
   sendSpeakerAudio: (data: Uint8Array) => void
   onLocalCaptionError: (callback: (message: string) => void) => () => void
   setIgnoreMouseEvents: (ignore: boolean) => void
+  getUndetectable: () => Promise<boolean>
+  setUndetectable: (on: boolean) => Promise<boolean>
+  getAvoidFocus: () => Promise<boolean>
+  setAvoidFocus: (on: boolean) => Promise<boolean>
   analyzeAudioFromBase64: (data: string, mimeType: string) => Promise<{ text: string; timestamp: number }>
   analyzeAudioFile: (path: string) => Promise<{ text: string; timestamp: number }>
   analyzeImageFile: (path: string) => Promise<void>
@@ -291,6 +295,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
     return () => ipcRenderer.removeListener("local-caption-error", subscription)
   },
   setIgnoreMouseEvents: (ignore: boolean) => ipcRenderer.send("set-ignore-mouse-events", ignore),
+  getUndetectable: () => ipcRenderer.invoke("get-undetectable"),
+  setUndetectable: (on: boolean) => ipcRenderer.invoke("set-undetectable", on),
+  getAvoidFocus: () => ipcRenderer.invoke("get-avoid-focus"),
+  setAvoidFocus: (on: boolean) => ipcRenderer.invoke("set-avoid-focus", on),
   analyzeAudioFromBase64: (data: string, mimeType: string) => ipcRenderer.invoke("analyze-audio-base64", data, mimeType),
   analyzeAudioFile: (path: string) => ipcRenderer.invoke("analyze-audio-file", path),
   analyzeImageFile: (path: string) => ipcRenderer.invoke("analyze-image-file", path),

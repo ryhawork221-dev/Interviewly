@@ -248,6 +248,14 @@ export class AppState {
     this.windowHelper.centerAndShowWindow()
   }
 
+  public isAvoidingFocus(): boolean {
+    return this.windowHelper.isAvoidingFocus()
+  }
+
+  public setAvoidStealingFocus(on: boolean): boolean {
+    return this.windowHelper.setAvoidStealingFocus(on)
+  }
+
   public adjustOpacity(direction: "up" | "down"): void {
     this.windowHelper.adjustOpacity(direction)
   }

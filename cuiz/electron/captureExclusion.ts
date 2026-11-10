@@ -14,10 +14,30 @@ const MOVE_AND_SIZE = [
   0x0232 // WM_EXITSIZEMOVE
 ]
 
+const undetectableById = new Map<number, boolean>()
+
+function applyContentProtection(win: BrowserWindow, on: boolean): void {
+  win.setContentProtection(on)
+  // Enabling needs a second call. Windows clears the capture block when the
+  // window style changes, and that style change happens inside the first call.
+  if (on) win.setContentProtection(true)
+}
+
+export function isUndetectable(win: BrowserWindow | null): boolean {
+  if (!win || win.isDestroyed()) return true
+  return undetectableById.get(win.id) !== false
+}
+
+export function setUndetectable(win: BrowserWindow | null, on: boolean): boolean {
+  if (!win || win.isDestroyed()) return true
+  undetectableById.set(win.id, on)
+  excludeFromCapture(win)
+  return on
+}
+
 export function excludeFromCapture(win: BrowserWindow | null): void {
   if (!win || win.isDestroyed()) return
-  win.setContentProtection(true)
-  win.setContentProtection(true)
+  applyContentProtection(win, isUndetectable(win))
 }
 
 export function keepExcludedFromCapture(win: BrowserWindow): void {
@@ -40,6 +60,12 @@ export function keepExcludedFromCapture(win: BrowserWindow): void {
 
   if (process.platform !== "win32") return
   for (const message of MOVE_AND_SIZE) {
-    win.hookWindowMessage(message, apply)
+    // This callback runs inside the native message hook. Calling Win32 from
+    // here crashes the process, so the capture update is deferred.
+    win.hookWindowMessage(message, () => {
+      setImmediate(() => {
+        if (!win.isDestroyed()) excludeFromCapture(win)
+      })
+    })
   }
 }

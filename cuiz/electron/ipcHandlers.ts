@@ -7,7 +7,7 @@ import { AppState } from "./main"
 import { pushSpeakerAudio, startLocalCaptions, stopLocalCaptions } from "./LocalCaptions"
 import { addSession, deleteSession, getSession, listSessions, type SessionDraft } from "./sessionStore"
 import { closeRecording, deleteRecordingFiles, listCaptureSources, openRecording, readRecording, writeRecording } from "./recordings"
-import { excludeFromCapture } from "./captureExclusion"
+import { excludeFromCapture, isUndetectable, setUndetectable } from "./captureExclusion"
 import { beginSignIn, getAuthStatus, getModeCreateNotice, hasStoredAuth, signOut } from "./auth"
 import {
   addKey,
@@ -398,6 +398,22 @@ export function initializeIpcHandlers(appState: AppState): void {
   ipcMain.handle("update-state", () => getUpdateState())
 
   ipcMain.handle("update-install", () => requestInstall())
+
+  ipcMain.handle("get-undetectable", (event) => isUndetectable(BrowserWindow.fromWebContents(event.sender)))
+
+  ipcMain.handle("set-undetectable", (event, on: boolean) => {
+    const enabled = setUndetectable(BrowserWindow.fromWebContents(event.sender), on === true)
+    if (!enabled) appState.setAvoidStealingFocus(false)
+    return enabled
+  })
+
+  ipcMain.handle("get-avoid-focus", () => appState.isAvoidingFocus())
+
+  ipcMain.handle("set-avoid-focus", (event, on: boolean) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (!isUndetectable(win)) return appState.setAvoidStealingFocus(false)
+    return appState.setAvoidStealingFocus(on === true)
+  })
 
   ipcMain.on("set-ignore-mouse-events", (event, ignore: boolean) => {
     const win = BrowserWindow.fromWebContents(event.sender)
