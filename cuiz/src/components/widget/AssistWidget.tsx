@@ -3,7 +3,6 @@ import {
   AppWindow,
   AudioLines,
   ArrowDown,
-  ArrowRight,
   ArrowUp,
   Camera,
   Captions,
@@ -37,7 +36,8 @@ import { useAppSettings } from "../../settings/useAppSettings"
 import { readBrowserResume, resumeExchanges, saveSession, type SessionResume } from "../../sessions/sessionLog"
 import { startSessionRecording, stopSessionRecording } from "../../sessions/sessionRecording"
 import ModesPage from "./ModesPage"
-import logoUrl from "../../../assets/icons/png/64x64.png"
+import logoUrl from "../../../assets/icons/png/64x64x.png"
+import logoHoverUrl from "../../../assets/icons/png/64x64.png"
 
 type CaptionLine = { id: number; text: string }
 
@@ -177,8 +177,18 @@ function formatElapsed(totalSeconds: number) {
   return [hours, minutes, seconds].map((part) => String(part).padStart(2, "0")).join(":")
 }
 
-function LogoMark() {
-  return <img src={logoUrl} alt="" className="h-5 w-5" draggable={false} />
+function LogoMark({ disabled }: { disabled?: boolean }) {
+  return (
+    <button
+      type="submit"
+      aria-label="Send"
+      disabled={disabled}
+      className="group shrink-0 border-0 bg-transparent p-0 disabled:opacity-40"
+    >
+      <img src={logoUrl} alt="" draggable={false} className="h-6 w-6 group-hover:hidden" />
+      <img src={logoHoverUrl} alt="" draggable={false} className="hidden h-6 w-6 group-hover:block" />
+    </button>
+  )
 }
 
 const AssistWidget: React.FC<AssistWidgetProps> = ({
@@ -780,12 +790,6 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
     <div className="flex h-full w-full flex-col items-center text-white">
       <div className="relative flex h-full min-h-0 w-full flex-1 flex-col rounded-xl border border-white/10 bg-black/80 backdrop-blur-2xl">
       <header className="drag-region relative z-20 flex h-7 shrink-0 items-center px-2">
-        <div
-          title="Drag"
-          className="drag-handle flex h-5 w-5 cursor-grab items-center justify-center active:cursor-grabbing"
-        >
-          <LogoMark />
-        </div>
         <Button
           variant="ghost"
           size="icon"
@@ -793,7 +797,7 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
           aria-label={undetectable ? "Turn undetectable off" : "Turn undetectable on"}
           aria-pressed={undetectable}
           onClick={toggleUndetectable}
-          className={`no-drag ml-1.5 h-5 w-5 rounded-full ${
+          className={`no-drag h-5 w-5 rounded-full ${
             undetectable
               ? "border border-transparent bg-white/25 text-white hover:bg-white/25"
               : "border border-white/25 bg-transparent text-white/70 hover:bg-white/10"
@@ -1115,15 +1119,7 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
                   </div>
                 )}
               </div>
-              <Button
-                type="submit"
-                size="icon"
-                aria-label="Send"
-                disabled={loading}
-                className="h-6 w-6 shrink-0 rounded-full"
-              >
-                <ArrowRight className="h-3 w-3" />
-              </Button>
+              <LogoMark disabled={loading} />
             </div>
           </form>
 
