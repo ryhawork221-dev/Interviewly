@@ -96,6 +96,14 @@ export class WindowHelper {
     this.mainWindow = new BrowserWindow(windowSettings)
     // this.mainWindow.webContents.openDevTools()
     this.mainWindow.setAlwaysOnTop(true, "floating")
+    if (process.platform === "win32") {
+      const widget = this.mainWindow
+      widget.hookWindowMessage(0x0116, () => {
+        if (widget.isDestroyed()) return
+        widget.setEnabled(false)
+        widget.setEnabled(true)
+      })
+    }
     keepExcludedFromCapture(this.mainWindow)
 
     const allowMedia = (permission: string) =>

@@ -817,7 +817,10 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
   return (
     <div className="flex h-full w-full flex-col items-center text-white">
       <div className="relative flex h-full min-h-0 w-full flex-1 flex-col rounded-xl border border-white/10 bg-black/80 backdrop-blur-2xl">
-      <header className="drag-region relative z-20 flex h-7 shrink-0 items-center px-2">
+      <header
+        className="drag-region relative z-20 flex h-7 shrink-0 items-center px-2"
+        onContextMenu={(event) => event.preventDefault()}
+      >
         <Button
           variant="ghost"
           size="icon"
