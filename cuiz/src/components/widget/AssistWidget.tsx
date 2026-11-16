@@ -57,8 +57,28 @@ interface BrowserSpeechRecognition extends EventTarget {
   stop: () => void
 }
 
+type WidgetMessage = { role: "user" | "gemini"; text: string; streaming?: boolean; latencyMs?: number; live?: boolean }
+
+function FadeWords({ text, animate }: { text: string; animate: boolean }) {
+  if (!animate) return <>{text}</>
+  const parts = text.split(/(\s+)/)
+  return (
+    <>
+      {parts.map((part, index) =>
+        /\S/.test(part) ? (
+          <span key={index} className="word-in">
+            {part}
+          </span>
+        ) : (
+          <span key={index}>{part}</span>
+        )
+      )}
+    </>
+  )
+}
+
 interface AssistWidgetProps {
-  messages: { role: "user" | "gemini"; text: string }[]
+  messages: WidgetMessage[]
   loading: boolean
   modelName: string
   screenshotPreview?: string
@@ -214,7 +234,7 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
   const [undetectable, setUndetectable] = useState(true)
   const [avoidFocus, setAvoidFocus] = useState(false)
   const copiedTimer = useRef(0)
-  const [prompts, setPrompts] = useState<{ id: number; label: string; kind: "action" | "text"; screenshot?: string }[]>([])
+  const [prompts, setPrompts] = useState<{ id: number; label: string; kind: "action" | "text"; screenshot?: string; sentAt?: string }[]>([])
   const [risenIds, setRisenIds] = useState<number[]>([])
   const [shotTip, setShotTip] = useState<{ src: string; top: number; left: number; above: boolean; open: boolean } | null>(null)
   const sessionLiveRef = useRef(true)
@@ -248,8 +268,8 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
   const liveSnapshot = useRef({
     captions: [] as CaptionLine[],
     interim: "",
-    prompts: [] as { id: number; label: string; kind: "action" | "text"; screenshot?: string }[],
-    messages: [] as { role: "user" | "gemini"; text: string }[],
+    prompts: [] as { id: number; label: string; kind: "action" | "text"; screenshot?: string; sentAt?: string }[],
+    messages: [] as WidgetMessage[],
     modeName: "General"
   })
 
@@ -592,7 +612,9 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
   }
 
   const ask = (label: string, prompt: string, kind: "action" | "text", screenshot?: string, imagePath?: string) => {
-    setPrompts((items) => [...items.slice(-200), { id: nextId.current++, label, kind, screenshot }])
+    const live = Math.max(0, Math.floor((Date.now() - sessionStartedAt.current) / 1000))
+    const sentAt = formatElapsed(resumeBaseSec.current + live)
+    setPrompts((items) => [...items.slice(-200), { id: nextId.current++, label, kind, screenshot, sentAt }])
     onSend(prompt, imagePath)
     setDraft("")
     setCaptionsOn(false)
@@ -683,8 +705,8 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
     endingSession.current = true
     const snap = liveSnapshot.current
     const endedAt = Date.now()
-    const questions = snap.prompts.map((prompt) => prompt.label)
-    const answers = snap.messages.filter((message) => message.role === "gemini").map((message) => message.text)
+    const questions = snap.prompts
+    const answers = snap.messages.filter((message) => message.role === "gemini")
     const count = Math.max(questions.length, answers.length)
     const liveSec = Math.max(0, Math.round((endedAt - sessionStartedAt.current) / 1000))
     try {
@@ -700,10 +722,16 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
         endedAt,
         durationSec: resumeBaseSec.current + liveSec,
         captions: [...snap.captions.map((line) => line.text), snap.interim].filter(Boolean).join(" "),
-        exchanges: Array.from({ length: count }, (_, index) => ({
-          question: questions[index] ?? "",
-          answer: answers[index] ?? ""
-        }))
+        exchanges: Array.from({ length: count }, (_, index) => {
+          const latencyMs = answers[index]?.latencyMs
+          const sentAt = questions[index]?.sentAt
+          return {
+            question: questions[index]?.label ?? "",
+            answer: answers[index]?.text ?? "",
+            ...(sentAt ? { sentAt } : {}),
+            ...(typeof latencyMs === "number" ? { latencyMs } : {})
+          }
+        })
       })
     } catch (error) {
       console.error("Could not save the session:", error)
@@ -745,7 +773,7 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
       const text = session?.captions?.trim() ?? ""
       let id = 1
       const lines = text ? [{ id: id++, text }] : []
-      const restored = exchanges.map((item) => ({ id: id++, label: item.question, kind: "text" as const }))
+      const restored = exchanges.map((item) => ({ id: id++, label: item.question, kind: "text" as const, sentAt: item.sentAt }))
       nextId.current = id
       setCaptions(lines)
       setInterim("")
@@ -961,9 +989,12 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
                     ref={index === prompts.length - 1 ? exchangeRef : undefined}
                     className="flex flex-col gap-2"
                   >
-                    <div className="flex justify-end">
+                    <div className={`flex items-end justify-end gap-2 ${risenIds.includes(prompt.id) ? "" : "answer-rise"}`}>
+                      {prompt.sentAt && (
+                        <span className="shrink-0 pb-1 text-[11px] tabular-nums leading-none text-white/35">{prompt.sentAt}</span>
+                      )}
                       <p
-                        className={`${risenIds.includes(prompt.id) ? "" : "answer-rise"} max-w-[78%] rounded-2xl rounded-br-md px-2 py-1 text-[13px] leading-snug text-white ${
+                        className={`max-w-[78%] rounded-2xl rounded-br-md px-2 py-1 text-[13px] leading-snug text-white ${
                           prompt.kind === "action" ? "bg-[#2f6fed]" : "bg-[#3a3b42]"
                         }`}
                       >
@@ -1008,19 +1039,28 @@ const AssistWidget: React.FC<AssistWidgetProps> = ({
                         </Button>
                       </div>
                     )}
-                    {answer ? (
+                    {answer?.text ? (
                       <div className="flex flex-col items-start gap-0.5">
-                        <p className="max-w-[88%] text-left text-[13px] leading-relaxed text-white/90">{answer.text}</p>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => copyAnswer(prompt.id, answer.text)}
-                          title={copiedId === prompt.id ? "Copied" : "Copy"}
-                          aria-label={copiedId === prompt.id ? "Copied" : "Copy response"}
-                          className="no-drag -ml-1 h-7 w-7 text-white/35 hover:bg-transparent hover:text-white/70"
-                        >
-                          <CopyStateIcon copied={copiedId === prompt.id} />
-                        </Button>
+                        <p className="max-w-[88%] text-left text-[13px] leading-relaxed text-white/90">
+                          <FadeWords text={answer.text} animate={answer.live === true} />
+                        </p>
+                        <div className="flex items-center">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => copyAnswer(prompt.id, answer.text)}
+                            title={copiedId === prompt.id ? "Copied" : "Copy"}
+                            aria-label={copiedId === prompt.id ? "Copied" : "Copy response"}
+                            className="no-drag -ml-1 h-7 w-7 text-white/35 hover:bg-transparent hover:text-white/70"
+                          >
+                            <CopyStateIcon copied={copiedId === prompt.id} />
+                          </Button>
+                          {typeof answer.latencyMs === "number" && (
+                            <span className="text-[11px] tabular-nums leading-none text-white/35" title="Time to first words">
+                              {answer.latencyMs} ms
+                            </span>
+                          )}
+                        </div>
                       </div>
                     ) : (
                       loading && (

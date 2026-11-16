@@ -14,6 +14,15 @@ interface QueueProps {
   setView: React.Dispatch<React.SetStateAction<"queue" | "solutions" | "debug">>
 }
 
+type ChatMessage = {
+  role: "user" | "gemini"
+  text: string
+  streaming?: boolean
+  latencyMs?: number
+  live?: boolean
+  requestId?: number
+}
+
 const Queue: React.FC<QueueProps> = ({ setView }) => {
   const [toastOpen, setToastOpen] = useState(false)
   const [toastMessage, setToastMessage] = useState<ToastMessage>({
@@ -22,9 +31,10 @@ const Queue: React.FC<QueueProps> = ({ setView }) => {
     variant: "neutral"
   })
 
-  const [chatMessages, setChatMessages] = useState<{role: "user"|"gemini", text: string}[]>([])
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([])
   const [chatLoading, setChatLoading] = useState(false)
   const chatSession = useRef(0)
+  const chatRequest = useRef(0)
   const [currentModel, setCurrentModel] = useState<{ provider: string; model: string }>({ provider: "gemini", model: "gemini-3.8-flash" })
 
   const { data: screenshots = [], refetch } = useQuery<Array<{ path: string; preview: string }>, Error>(
@@ -57,23 +67,66 @@ const Queue: React.FC<QueueProps> = ({ setView }) => {
     setToastOpen(true)
   }
 
+  const patchStreaming = (requestId: number, update: (message: ChatMessage) => ChatMessage) => {
+    setChatMessages((msgs) => {
+      const next = msgs.slice()
+      for (let index = next.length - 1; index >= 0; index--) {
+        const message = next[index]
+        if (message.role !== "gemini" || message.requestId !== requestId) continue
+        next[index] = update(message)
+        return next
+      }
+      return msgs
+    })
+  }
+
   const handleChatSend = async (text: string, imagePath?: string) => {
     const trimmed = text.trim()
     if (!trimmed) return
     const session = chatSession.current
-    setChatMessages((msgs) => [...msgs, { role: "user", text: trimmed }])
+    const requestId = ++chatRequest.current
+    setChatMessages((msgs) => [
+      ...msgs,
+      { role: "user", text: trimmed },
+      { role: "gemini", text: "", streaming: true, live: true, requestId }
+    ])
     setChatLoading(true)
+    const started = performance.now()
+    let open = true
+    const stop = window.electronAPI?.onGeminiChatChunk?.((chunk) => {
+      if (!open || chunk.requestId !== requestId || session !== chatSession.current || !chunk.delta) return
+      patchStreaming(requestId, (message) => ({
+        ...message,
+        text: message.text + chunk.delta,
+        latencyMs: message.latencyMs ?? Math.round(performance.now() - started),
+        streaming: true
+      }))
+    })
     try {
       if (!window.electronAPI) {
         throw new Error("Chat runs in the desktop window.")
       }
-      const response = await window.electronAPI.invoke("gemini-chat", trimmed, imagePath)
+      const response = (await window.electronAPI.invoke("gemini-chat", trimmed, imagePath, requestId)) as
+        | { text?: string }
+        | string
       if (session !== chatSession.current) return
-      setChatMessages((msgs) => [...msgs, { role: "gemini", text: response }])
+      const finalText = typeof response === "string" ? response : response?.text || ""
+      patchStreaming(requestId, (message) => ({
+        ...message,
+        text: finalText || message.text,
+        streaming: false
+      }))
     } catch (err) {
       if (session !== chatSession.current) return
-      setChatMessages((msgs) => [...msgs, { role: "gemini", text: "Error: " + String(err) }])
+      const note = "Error: " + String(err)
+      patchStreaming(requestId, (message) => ({
+        ...message,
+        text: message.text || note,
+        streaming: false
+      }))
     } finally {
+      open = false
+      stop?.()
       if (session === chatSession.current) setChatLoading(false)
     }
   }
@@ -81,7 +134,7 @@ const Queue: React.FC<QueueProps> = ({ setView }) => {
   useEffect(() => {
     const apply = (session: SessionResume | null) => {
       chatSession.current += 1
-      setChatMessages(resumeExchanges(session).map((item) => ({ role: "gemini" as const, text: item.answer })))
+      setChatMessages(resumeExchanges(session).map((item) => ({ role: "gemini" as const, text: item.answer, latencyMs: item.latencyMs })))
       setChatLoading(false)
     }
     const api = window.electronAPI as {

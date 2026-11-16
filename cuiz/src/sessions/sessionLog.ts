@@ -1,4 +1,4 @@
-export type SessionExchange = { question: string; answer: string }
+export type SessionExchange = { question: string; answer: string; latencyMs?: number; sentAt?: string }
 
 export type SessionRecording = {
   id: string
@@ -41,6 +41,11 @@ export type SessionRecord = SessionSummary & {
 }
 
 const STORAGE_KEY = "cuiz-sessions"
+
+function clockOf(value: unknown): string | undefined {
+  if (typeof value !== "string" || !/^\d{2,}:[0-5]\d:[0-5]\d$/.test(value)) return undefined
+  return value
+}
 
 type SessionApi = {
   listSessions?: () => Promise<SessionSummary[]>
@@ -98,7 +103,15 @@ export function resumeExchanges(session: { exchanges?: SessionExchange[] } | nul
   if (!session || !Array.isArray(session.exchanges)) return []
   return session.exchanges
     .filter((item) => item && (item.question || item.answer))
-    .map((item) => ({ question: String(item.question ?? ""), answer: String(item.answer ?? "") }))
+    .map((item) => {
+      const sentAt = clockOf(item.sentAt)
+      return {
+        question: String(item.question ?? ""),
+        answer: String(item.answer ?? ""),
+        ...(typeof item.latencyMs === "number" && Number.isFinite(item.latencyMs) ? { latencyMs: Math.max(0, Math.round(item.latencyMs)) } : {}),
+        ...(sentAt ? { sentAt } : {})
+      }
+    })
 }
 
 let browserResume: SessionResume | null | undefined

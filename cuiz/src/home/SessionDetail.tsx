@@ -212,14 +212,22 @@ const SessionDetail: React.FC<{
             {questions.map((item, index) => (
               <div key={`${index}-${item.question.slice(0, 24)}`} className="flex flex-col gap-2">
                 {item.question && (
-                  <div className="flex justify-end">
+                  <div className="flex items-end justify-end gap-2">
+                    {item.sentAt && (
+                      <span className="shrink-0 pb-1.5 text-[11px] tabular-nums leading-none text-white/35">{item.sentAt}</span>
+                    )}
                     <p className="max-w-[80%] rounded-2xl rounded-br-md bg-[#3a3b42] px-3 py-1.5 text-[14px] leading-snug text-white">
                       {item.question}
                     </p>
                   </div>
                 )}
                 {item.answer && (
-                  <p className="max-w-[88%] whitespace-pre-wrap text-[15px] leading-relaxed text-white/85">{item.answer}</p>
+                  <div className="flex max-w-[88%] flex-col items-start gap-1">
+                    <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-white/85">{item.answer}</p>
+                    {typeof item.latencyMs === "number" && (
+                      <span className="text-[11px] tabular-nums leading-none text-white/35">{item.latencyMs} ms</span>
+                    )}
+                  </div>
                 )}
               </div>
             ))}

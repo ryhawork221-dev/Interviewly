@@ -107,6 +107,7 @@ export interface ElectronAPI {
   onSettingsChanged: (callback: (settings: any) => void) => () => void
   onSessionStarted: (callback: (session?: any) => void) => () => void
   writeClipboard: (text: string) => void
+  onGeminiChatChunk: (callback: (chunk: { requestId: number; delta: string }) => void) => () => void
   invoke: (channel: string, ...args: any[]) => Promise<any>
 }
 

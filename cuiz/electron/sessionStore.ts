@@ -3,7 +3,7 @@ import fs from "fs"
 import path from "path"
 import { randomUUID } from "crypto"
 
-export type SessionExchange = { question: string; answer: string }
+export type SessionExchange = { question: string; answer: string; latencyMs?: number; sentAt?: string }
 
 export type SessionRecording = {
   id: string
@@ -211,10 +211,16 @@ export function addSession(input: SessionDraft & { id?: string }): SessionSummar
     endedAt: input.endedAt,
     durationSec: Math.max(0, Math.round(input.durationSec) || 0),
     captions: String(input.captions ?? "").slice(0, 200_000),
-    exchanges: exchanges.map((item) => ({
-      question: String(item?.question ?? "").slice(0, 20_000),
-      answer: String(item?.answer ?? "").slice(0, 80_000)
-    })),
+    exchanges: exchanges.map((item) => {
+      const latency = typeof item?.latencyMs === "number" && Number.isFinite(item.latencyMs) ? Math.max(0, Math.round(item.latencyMs)) : undefined
+      const sentAt = typeof item?.sentAt === "string" && /^\d{2,}:[0-5]\d:[0-5]\d$/.test(item.sentAt) ? item.sentAt : undefined
+      return {
+        question: String(item?.question ?? "").slice(0, 20_000),
+        answer: String(item?.answer ?? "").slice(0, 80_000),
+        ...(latency === undefined ? {} : { latencyMs: latency }),
+        ...(sentAt ? { sentAt } : {})
+      }
+    }),
     recordings: mergeRecordings(id, existing >= 0 ? sessions[existing].recordings : [])
   }
   if (existing >= 0) sessions[existing] = record

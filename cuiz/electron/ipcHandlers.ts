@@ -140,10 +140,15 @@ export function initializeIpcHandlers(appState: AppState): void {
     return appState.captureAssistScreen()
   })
 
-  ipcMain.handle("gemini-chat", async (event, message: string, imagePath?: string) => {
+  ipcMain.handle("gemini-chat", async (event, message: string, imagePath?: string, requestId?: number) => {
     try {
-      const result = await appState.processingHelper.getLLMHelper().chatWithGemini(message, imagePath);
-      return result;
+      let text = ""
+      await appState.processingHelper.getLLMHelper().streamChat(message, imagePath, (delta) => {
+        if (!delta) return
+        text += delta
+        if (!event.sender.isDestroyed()) event.sender.send("gemini-chat-chunk", { requestId, delta })
+      })
+      return { text }
     } catch (error: any) {
       console.error("Error in gemini-chat handler:", error);
       throw error;

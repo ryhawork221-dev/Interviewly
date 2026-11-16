@@ -127,6 +127,7 @@ interface ElectronAPI {
   onSessionStarted: (callback: (session?: any) => void) => () => void
   
   writeClipboard: (text: string) => void
+  onGeminiChatChunk: (callback: (chunk: { requestId: number; delta: string }) => void) => () => void
   invoke: (channel: string, ...args: any[]) => Promise<any>
 }
 
@@ -430,6 +431,11 @@ contextBridge.exposeInMainWorld("electronAPI", {
   
   writeClipboard: (text: string) => {
     clipboard.writeText(text)
+  },
+  onGeminiChatChunk: (callback: (chunk: { requestId: number; delta: string }) => void) => {
+    const subscription = (_event: unknown, chunk: { requestId: number; delta: string }) => callback(chunk)
+    ipcRenderer.on("gemini-chat-chunk", subscription)
+    return () => ipcRenderer.removeListener("gemini-chat-chunk", subscription)
   },
   invoke: (channel: string, ...args: any[]) => ipcRenderer.invoke(channel, ...args)
 } as ElectronAPI)
