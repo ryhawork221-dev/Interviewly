@@ -1007,6 +1007,88 @@ export function isQuickApplyForm(): boolean {
   );
 }
 
+/** Shown in layout, including UKG hosts whose box lives in a shadow root. */
+function isShown(el: HTMLElement | null): boolean {
+  if (!el || el.hidden || el.getAttribute("aria-hidden") === "true") return false;
+  let node: HTMLElement | null = el;
+  while (node) {
+    const style = window.getComputedStyle(node);
+    if (style.display === "none" || style.visibility === "hidden") return false;
+    node = node.parentElement;
+  }
+  return true;
+}
+
+/**
+ * Quick apply consent gate, shown inside the Quick apply tab before the form.
+ * Checkbox `#hasAcceptedConsentMessage` plus Continue (`agree-continue-button`).
+ */
+export function findQuickApplyConsentContinue(): HTMLElement | null {
+  const btn = byAutomation("agree-continue-button");
+  return btn && isShown(btn) ? btn : null;
+}
+
+export function isQuickApplyConsentPage(): boolean {
+  return findQuickApplyConsentContinue() != null;
+}
+
+function quickApplyConsentCheckbox(): HTMLElement | null {
+  return (
+    document.querySelector<HTMLElement>("#hasAcceptedConsentMessage") ??
+    byAutomation("quickapply-checkbox")
+  );
+}
+
+function ukgCheckboxChecked(el: HTMLElement): boolean {
+  const prop = (el as HTMLElement & { checked?: boolean | string }).checked;
+  if (prop === true || prop === "true") return true;
+  if (el.getAttribute("aria-checked") === "true") return true;
+  return el.getAttribute("checked") === "true";
+}
+
+/** Check the Quick apply consent box so Continue can advance. */
+export function checkQuickApplyConsent(): boolean {
+  const cb = quickApplyConsentCheckbox();
+  if (!cb) return true;
+  if (ukgCheckboxChecked(cb)) return true;
+
+  cb.scrollIntoView({ block: "center", inline: "nearest" });
+  cb.click();
+  if (!ukgCheckboxChecked(cb)) {
+    cb.querySelector<HTMLElement>("ukg-checkbox-icon, .ukg-checkbox-item-container")?.click();
+  }
+  if (!ukgCheckboxChecked(cb)) {
+    const host = cb as HTMLElement & { checked?: boolean };
+    host.checked = true;
+    cb.setAttribute("checked", "true");
+    cb.setAttribute("aria-checked", "true");
+    cb.dispatchEvent(
+      new CustomEvent("ukgChange", {
+        bubbles: true,
+        composed: true,
+        detail: { checked: true },
+      })
+    );
+  }
+  return ukgCheckboxChecked(cb);
+}
+
+export function quickApplyConsentChecked(): boolean {
+  const cb = quickApplyConsentCheckbox();
+  if (!cb || !isShown(cb)) return true;
+  return ukgCheckboxChecked(cb);
+}
+
+/** Click Quick apply Continue (`agree-continue-button`). */
+export function clickQuickApplyConsentContinue(): boolean {
+  const btn = findQuickApplyConsentContinue();
+  if (!btn || !quickApplyConsentChecked()) return false;
+  btn.scrollIntoView({ block: "center", inline: "nearest" });
+  const native = btn.shadowRoot?.querySelector<HTMLElement>("button.ukg-button-native, button");
+  (native ?? btn).click();
+  return true;
+}
+
 export function isQuickApplyUrl(url: string = location.href): boolean {
   try {
     const parsed = new URL(url);

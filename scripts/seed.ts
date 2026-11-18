@@ -110,14 +110,19 @@ async function seed() {
     } else {
       const hashed = await bcrypt.hash("admin123", 10);
       const now = new Date();
+      const adminId = new ObjectId();
       await usersCol.insertOne({
+        _id: adminId,
         email: "admin@example.com",
         password: hashed,
+        name: "Admin",
+        location: "",
+        linkedin: "",
+        phone: "",
         accessibleProfiles: [],
-        accessibleTemplates: [],
-        accessibleInterviewers: [],
+        accessibleInterviewees: [adminId],
         banned: false,
-        isAdmin: true,
+        role: "admin",
         createdAt: now,
         updatedAt: now,
       });
@@ -127,6 +132,7 @@ async function seed() {
     const profilesCol = db.collection("profiles");
     const profileCount = await profilesCol.countDocuments();
     let profileId: ObjectId;
+    let createdProfile = false;
     if (profileCount === 0) {
       const now = new Date();
       const profileDoc = {
@@ -177,6 +183,7 @@ async function seed() {
       };
       const result = await profilesCol.insertOne(profileDoc);
       profileId = result.insertedId;
+      createdProfile = true;
       console.log("Created 1 profile:", profileId.toString());
     } else {
       const first = await profilesCol.findOne();
@@ -219,6 +226,11 @@ async function seed() {
       console.log("Prompts already exist.");
     }
 
+    if (createdProfile) {
+      await profilesCol.updateOne({ _id: profileId }, { $set: { templateId } });
+      console.log("Assigned template to profile:", templateId.toString());
+    }
+
     const superUser = await usersCol.findOne({ email: "admin@example.com" });
     if (superUser && (superUser.accessibleProfiles?.length ?? 0) === 0) {
       await usersCol.updateOne(
@@ -226,12 +238,11 @@ async function seed() {
         {
           $set: {
             accessibleProfiles: [profileId],
-            accessibleTemplates: [templateId],
             updatedAt: new Date(),
           },
         }
       );
-      console.log("Assigned profile and template to super user.");
+      console.log("Assigned profile to super user.");
     }
 
     console.log("Seed completed.");

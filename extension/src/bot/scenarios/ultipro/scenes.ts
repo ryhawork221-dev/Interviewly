@@ -5,6 +5,7 @@ import {
   isAuth0SignUpPage,
   isClosedPage,
   isJobDescriptionPage,
+  isQuickApplyConsentPage,
   isRegisterFormPage,
   isRegisterPage,
   isRegistrationDetailsPage,
@@ -27,6 +28,8 @@ export function detectScene(): Scene {
   // Consent, then register form — both live on Account/Register.
   if (isRegisterPage()) return ULTIPRO_SCENES.register;
   if (isRegisterFormPage()) return ULTIPRO_SCENES.registerForm;
+  // Consent checkbox + Continue, still inside the Quick apply tab (no form yet).
+  if (isQuickApplyConsentPage()) return ULTIPRO_SCENES.quickApplyConsent;
   // OpportunityApply before OpportunityDetail (both share opportunity-title).
   if (isApplyFormPage()) return ULTIPRO_SCENES.applyForm;
   if (isJobDescriptionPage()) return ULTIPRO_SCENES.description;

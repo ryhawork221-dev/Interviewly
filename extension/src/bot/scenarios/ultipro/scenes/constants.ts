@@ -6,6 +6,7 @@ export const ULTIPRO_SCENES = {
   registrationDetails: "registrationDetails",
   signIn: "signIn",
   signUp: "signUp",
+  quickApplyConsent: "quickApplyConsent",
   applyForm: "applyForm",
 } as const;
 

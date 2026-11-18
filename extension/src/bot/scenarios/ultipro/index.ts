@@ -4,6 +4,7 @@ import { isUltiproJobUrl } from "./dom";
 import { detectScene } from "./scenes";
 import { ULTIPRO_SCENES } from "./scenes/constants";
 import { ultiproApplyFormScene } from "./scenes/applyFormScene";
+import { ultiproQuickApplyConsentScene } from "./scenes/quickApplyConsentScene";
 import { ultiproDescriptionScene } from "./scenes/descriptionScene";
 import { ultiproRegisterFormScene } from "./scenes/registerFormScene";
 import { ultiproRegisterScene } from "./scenes/registerScene";
@@ -45,6 +46,9 @@ export class UltiproScenario extends BotScenario {
         break;
       case ULTIPRO_SCENES.signUp:
         await runScene(ultiproSignUpScene);
+        break;
+      case ULTIPRO_SCENES.quickApplyConsent:
+        await runScene(ultiproQuickApplyConsentScene);
         break;
       case ULTIPRO_SCENES.applyForm:
         await runScene(ultiproApplyFormScene);

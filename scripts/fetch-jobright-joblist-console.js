@@ -11,10 +11,9 @@
  *
  * Filters:
  * - Company not already in DB (via GraphQL check above, or optional existingCompanies Set)
- * - originalUrl is not linkedin.com
+ * - originalUrl is not linkedin.com, ceipal.com, ziprecruiter.com, or *.jobs.personio.com
  * - maxSalary between 80k–300k
  * - jobResult.recommendationTags does not include any tag containing "Security Clearance"
- * - if CONFIG.requiredSkills is set, jobResult.jdCoreSkills must contain at least one matching skill (case-insensitive)
  *
  * Usage:
  * 1. Run this script on your app's page (same origin) so GraphQL is called with your session cookie.
@@ -44,11 +43,15 @@
     }
   `;
 
-  function isLinkedInUrl(url) {
+  function isInvalidUrl(url) {
     if (!url || typeof url !== "string") return false;
     try {
-      const u = new URL(url.trim());
-      return u.hostname.toLowerCase().includes("linkedin.com");
+      const host = new URL(url.trim()).hostname.toLowerCase();
+      if (host.includes("linkedin.com")) return true;
+      if (host.includes("ceipal.com")) return true;
+      if (host.includes("ziprecruiter.com")) return true;
+      if (host === "jobs.personio.com" || host.endsWith(".jobs.personio.com")) return true;
+      return false;
     } catch {
       return false;
     }
@@ -66,18 +69,6 @@
     return recommendationTags.some(
       (t) => t != null && String(t).includes(needle)
     );
-  }
-
-  /** If requiredSkills is empty/null, returns true. Otherwise true only if job.jdCoreSkills contains at least one skill matching (case-insensitive substring) any required skill. */
-  function hasRequiredSkills(job, requiredSkills) {
-    if (!requiredSkills || requiredSkills.length === 0) return true;
-    const jdSkills = Array.isArray(job?.jdCoreSkills) ? job.jdCoreSkills : [];
-    const jobSkillStrs = jdSkills
-      .map((s) => (s && s.skill != null ? String(s.skill).trim().toLowerCase() : ""))
-      .filter(Boolean);
-    const required = requiredSkills.map((s) => String(s).trim().toLowerCase()).filter(Boolean);
-    if (required.length === 0) return true;
-    return jobSkillStrs.some((js) => required.some((r) => js.includes(r) || r.includes(js)));
   }
 
   /** Valid MongoDB ObjectId hex string (24 chars) — matches server ObjectId.isValid for query param. */
@@ -215,12 +206,11 @@
     const collected = [];
     const skipped = {
       company: 0,
-      linkedin: 0,
+      invalid: 0,
       salary: 0,
       companyApi: 0,
       companyBanned: 0,
       securityClearance: 0,
-      skills: 0,
     };
     let position = firstPosition;
     const totalToFetch = Math.max(0, totalCount);
@@ -255,13 +245,11 @@
 
       const skippedThisBatch = {
         company: 0,
-        linkedin: 0,
+        invalid: 0,
         salary: 0,
-        score: 0,
         companyApi: 0,
         companyBanned: 0,
         securityClearance: 0,
-        skills: 0,
       };
       let collectedThisBatch = 0;
 
@@ -270,9 +258,9 @@
         const job = item.jobResult;
         if (!job?.jobId) continue;
 
-        if (isLinkedInUrl(job.originalUrl)) {
-          skipped.linkedin++;
-          skippedThisBatch.linkedin++;
+        if (isInvalidUrl(job.originalUrl)) {
+          skipped.invalid++;
+          skippedThisBatch.invalid++;
           continue;
         }
         if (hasSecurityClearanceTag(job.recommendationTags)) {
@@ -283,16 +271,6 @@
         if (!salaryInRange(job.maxSalary)) {
           skipped.salary++;
           skippedThisBatch.salary++;
-          continue;
-        }
-        if (!hasRequiredSkills(job, config.requiredSkills)) {
-          skipped.skills++;
-          skippedThisBatch.skills++;
-          continue;
-        }
-        if (job.displayScore < 80) {
-          skipped.score++;
-          skippedThisBatch.score++;
           continue;
         }
 
@@ -331,7 +309,7 @@
         ", jobs in batch=" + list.length +
         ", collected this batch=" + collectedThisBatch +
         ", total collected=" + collected.length +
-        " | skipped: company=" + skippedThisBatch.company + ", companyApi=" + skippedThisBatch.companyApi + ", companyBanned=" + skippedThisBatch.companyBanned + ", linkedin=" + skippedThisBatch.linkedin + ", salary=" + skippedThisBatch.salary + ", securityClearance=" + skippedThisBatch.securityClearance + ", skills=" + skippedThisBatch.skills
+        " | skipped: company=" + skippedThisBatch.company + ", companyApi=" + skippedThisBatch.companyApi + ", companyBanned=" + skippedThisBatch.companyBanned + ", invalid=" + skippedThisBatch.invalid + ", salary=" + skippedThisBatch.salary + ", securityClearance=" + skippedThisBatch.securityClearance
       );
       position += list.length;
 
@@ -354,20 +332,18 @@
         skipped.companyApi +
         ", companyBanned=" +
         skipped.companyBanned +
-        ", linkedin=" +
-        skipped.linkedin +
+        ", invalid=" +
+        skipped.invalid +
         ", salary=" +
         skipped.salary +
         ", securityClearance=" +
-        skipped.securityClearance +
-        ", skills=" +
-        skipped.skills
+        skipped.securityClearance
     );
     console.log("Job links:", links);
     return { jobs: collected, links };
   }
 
-  // --- CONFIG: firstPosition, totalCount; delay between joblist requests; app base for GraphQL; required skills ---
+  // --- CONFIG: firstPosition, totalCount; delay between joblist requests; app base for GraphQL ---
   const CONFIG = {
     firstPosition: 0,
     totalCount: 1000,
@@ -378,8 +354,6 @@
     existingCompanies: null, // e.g. new Set(["Company A", "Company B"])
     // Mongo ObjectId (24 hex). Required for GraphQL duplicate check (applications + pending_jobs for that profile).
     profileId: null,
-    // If set, job is kept only if jdCoreSkills contains at least one skill matching (case-insensitive) any of these. null/empty = no filter.
-    requiredSkills: null, // e.g. ["Appian", "REST", "SQL", "JavaScript"]
   };
 
   window.runJobListFetch = runJobListFetch;
