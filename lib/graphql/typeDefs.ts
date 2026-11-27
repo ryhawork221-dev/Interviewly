@@ -160,6 +160,25 @@ export const typeDefs = /* GraphQL */ `
     name: String!
   }
 
+  type JobPrompt {
+    trackId: ID!
+    applicationId: ID!
+    path: String!
+    company: String!
+    title: String!
+    prompt: String!
+    createdAt: DateTime!
+  }
+
+  type AnswerResult {
+    trackId: ID!
+    answer: String!
+  }
+
+  type SendQuestionsResult {
+    trackId: ID!
+  }
+
   type Interviewee {
     _id: ID!
     name: String!
@@ -218,64 +237,6 @@ export const typeDefs = /* GraphQL */ `
   type TodayCount {
     count: Int!
     dayKey: String!
-  }
-
-  type SlackWorkspace {
-    teamId: ID!
-    teamName: String!
-  }
-
-  type SlackIntegration {
-    configured: Boolean!
-    clientId: String!
-    clientSecret: String!
-    redirectUri: String!
-    workspaces: [SlackWorkspace!]!
-  }
-
-  type SlackChannelOption {
-    id: ID!
-    name: String!
-    isPrivate: Boolean!
-  }
-
-  type ZadarmaChannel {
-    id: ID!
-    name: String!
-    slackTeamId: String!
-    slackTeamName: String!
-    slackChannelId: String!
-    slackChannelName: String!
-    calledDids: [String!]!
-    events: [String!]!
-    enabled: Boolean!
-  }
-
-  input ZadarmaChannelInput {
-    id: ID
-    name: String
-    slackTeamId: String!
-    slackTeamName: String
-    slackChannelId: String!
-    slackChannelName: String
-    calledDids: [String!]
-    events: [String!]
-    enabled: Boolean
-  }
-
-  type ZadarmaSettings {
-    apiKey: String!
-    apiSecret: String!
-    apiSecretSet: Boolean!
-    channels: [ZadarmaChannel!]!
-  }
-
-  type ZadarmaDirectNumber {
-    number: String!
-    label: String!
-    status: String!
-    pbxNumber: String!
-    displayName: String!
   }
 
   enum TaskType {
@@ -508,10 +469,6 @@ export const typeDefs = /* GraphQL */ `
     bidderOptions: [BidderOption!]!
 
     bannedCompanies: [String!]!
-    zadarmaSettings: ZadarmaSettings!
-    zadarmaDirectNumbers: [ZadarmaDirectNumber!]!
-    slackIntegration: SlackIntegration!
-    slackChannels(teamId: ID!): [SlackChannelOption!]!
 
     extensionCheckApplication(company: String, profileId: ID): ExtensionCheckApplication!
     profileApplicationCounts(
@@ -520,6 +477,7 @@ export const typeDefs = /* GraphQL */ `
       statuses: [ApplicationStatus!]
     ): [ProfileApplicationCounts!]!
 
+    listeningPaths: [String!]!
     relayPrompts: [RelayPromptOption!]!
     relayPromptContent(id: ID!): String!
 
@@ -588,8 +546,6 @@ export const typeDefs = /* GraphQL */ `
     ): MutationResult!
 
     createApplication(input: ApplicationInput!): CreateResult!
-    claimNextBotApplication(profileId: ID): Application
-    releaseBotApplication(id: ID!): MutationResult!
     updateApplication(id: ID!, input: ApplicationInput!): MutationResult!
     updateApplicationsStatus(ids: [ID!]!, status: ApplicationStatus, bot: Boolean): MutationResult!
     deleteApplications(ids: [ID!]!): MutationResult!
@@ -618,20 +574,20 @@ export const typeDefs = /* GraphQL */ `
 
     setBannedCompanies(companies: [String!]!): [String!]!
     addBannedCompanies(companies: [String!]!): [String!]!
-    updateZadarmaCredentials(apiKey: String!, apiSecret: String): ZadarmaSettings!
-    saveZadarmaChannels(channels: [ZadarmaChannelInput!]!): ZadarmaSettings!
-    saveZadarmaChannel(channel: ZadarmaChannelInput!): ZadarmaSettings!
-    deleteZadarmaChannel(id: ID!): ZadarmaSettings!
-    updateSlackAppCredentials(clientId: String!, clientSecret: String): SlackIntegration!
-    disconnectSlackWorkspace(teamId: ID!): SlackIntegration!
 
     claimNextPendingJobJson: ExtensionPendingJobJson!
     releasePendingJobJson(id: ID!): MutationResult!
     extensionImportJobJson(input: ExtensionImportJobJsonInput!): CreateResult!
     extensionStoreJob(input: ExtensionStoreJobInput!): ExtensionStoreJobResult!
 
-    answerApplicationQuestions(applicationId: ID!, promptId: ID!, questions: String!): String!
+    sendApplicationQuestions(applicationId: ID!, path: String!, questions: String!): SendQuestionsResult!
+    submitApplicationAnswer(trackId: ID!, answer: String!): MutationResult!
 
     updateUserAvailability(userId: ID!, days: JSON!): UserAvailability!
+  }
+
+  type Subscription {
+    jobPrompts(path: String!): JobPrompt!
+    applicationAnswer(trackId: ID!): AnswerResult!
   }
 `;

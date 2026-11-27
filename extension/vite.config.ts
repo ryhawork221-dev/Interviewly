@@ -15,12 +15,11 @@ function appDefines(mode: string): UserConfig["define"] {
 /**
  * Content scripts cannot use ES module imports — Chrome loads them as classic
  * scripts. Each is built as a self-contained IIFE after the main bundle so it
- * can be injected on demand (chatgpt / page / bot are independent).
+ * can be injected on demand (chatgpt / page are independent).
  */
 const CONTENT_SCRIPTS = [
   { entry: "src/content/chatgpt.ts", name: "InterviewlyChatgpt", file: "chatgpt.js" },
   { entry: "src/content/page.ts", name: "InterviewlyPage", file: "page.js" },
-  { entry: "src/content/bot.ts", name: "InterviewlyBot", file: "bot.js" },
 ];
 
 function contentScriptPlugin(mode: string): Plugin {

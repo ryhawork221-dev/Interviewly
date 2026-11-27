@@ -1,11 +1,20 @@
+import { randomUUID } from "crypto";
 import { ObjectId } from "mongodb";
 import type { Document, WithId } from "mongodb";
 import { collections } from "@/lib/db";
 import { buildApplicationQaPrompt } from "@/lib/applicationQa";
-import { generateApplicationAnswers } from "@/lib/openai";
 import type { GraphQLContext } from "../context";
 import { requireAuth } from "../middleware";
 import { badRequest, forbidden, notFound } from "../errors";
+import {
+  getActivePaths,
+  publishAnswer,
+  publishJob,
+  subscribeAnswer,
+  subscribeJobs,
+  type AnswerResult,
+  type JobPrompt,
+} from "../relayBroker";
 
 async function assertApplicationAccess(
   ctx: GraphQLContext,
@@ -24,6 +33,8 @@ async function assertApplicationAccess(
 }
 
 export const relayQueryResolvers = {
+  listeningPaths: requireAuth(async (): Promise<string[]> => getActivePaths()),
+
   relayPrompts: requireAuth(async (_p: unknown, _a: unknown, ctx: GraphQLContext) => {
     const docs = await ctx.db
       .collection(collections.prompts)
@@ -48,28 +59,24 @@ export const relayQueryResolvers = {
 };
 
 export const relayMutationResolvers = {
-  answerApplicationQuestions: requireAuth(
+  sendApplicationQuestions: requireAuth(
     async (
       _parent: unknown,
-      args: { applicationId: string; promptId: string; questions: string },
+      args: { applicationId: string; path: string; questions: string },
       ctx: GraphQLContext
-    ): Promise<string> => {
+    ): Promise<{ trackId: string }> => {
       const applicationId = String(args.applicationId ?? "");
       if (!ObjectId.isValid(applicationId)) throw badRequest("Invalid application ID");
-      const promptId = String(args.promptId ?? "").trim();
-      if (!ObjectId.isValid(promptId)) throw badRequest("Invalid prompt ID");
+      const path = String(args.path ?? "").trim();
+      if (!path) throw badRequest("path is required");
       const questions = String(args.questions ?? "").trim();
       if (!questions) throw badRequest("questions is required");
 
-      const [application, promptDoc] = await Promise.all([
-        ctx.db.collection(collections.applications).findOne({ _id: new ObjectId(applicationId) }),
-        ctx.db.collection(collections.prompts).findOne({ _id: new ObjectId(promptId) }),
-      ]);
+      const application = (await ctx.db
+        .collection(collections.applications)
+        .findOne({ _id: new ObjectId(applicationId) })) as WithId<Document> | null;
       if (!application) throw notFound("Application not found");
-      await assertApplicationAccess(ctx, application as WithId<Document>);
-      if (!promptDoc) throw notFound("Prompt not found");
-      const systemPrompt = typeof promptDoc.prompt === "string" ? promptDoc.prompt.trim() : "";
-      if (!systemPrompt) throw badRequest("Selected prompt is empty");
+      await assertApplicationAccess(ctx, application);
 
       const job = (application.associatedJob ?? {}) as Record<string, unknown>;
       const company = typeof job.company === "string" ? job.company : "";
@@ -92,7 +99,7 @@ export const relayMutationResolvers = {
         }
       }
 
-      const userContent = buildApplicationQaPrompt({
+      const prompt = buildApplicationQaPrompt({
         company,
         title,
         description,
@@ -101,7 +108,54 @@ export const relayMutationResolvers = {
         questions,
       });
 
-      return generateApplicationAnswers(systemPrompt, userContent);
+      const trackId = randomUUID();
+      publishJob({
+        trackId,
+        applicationId,
+        path,
+        company,
+        title,
+        prompt,
+        createdAt: new Date().toISOString(),
+      });
+
+      return { trackId };
     }
   ),
+
+  submitApplicationAnswer: requireAuth(
+    async (
+      _parent: unknown,
+      args: { trackId: string; answer: string }
+    ): Promise<{ ok: boolean }> => {
+      const trackId = String(args.trackId ?? "").trim();
+      if (!trackId) throw badRequest("trackId is required");
+      const answer = String(args.answer ?? "");
+      publishAnswer({ trackId, answer, createdAt: new Date().toISOString() });
+      return { ok: true };
+    }
+  ),
+};
+
+export const relaySubscriptionResolvers = {
+  jobPrompts: {
+    subscribe: requireAuth(
+      (_parent: unknown, args: { path: string }, ctx: GraphQLContext): AsyncGenerator<JobPrompt> => {
+        const path = String(args.path ?? "").trim();
+        if (!path) throw badRequest("path is required");
+        return subscribeJobs(path, ctx.request?.signal);
+      }
+    ),
+    resolve: (payload: JobPrompt): JobPrompt => payload,
+  },
+  applicationAnswer: {
+    subscribe: requireAuth(
+      (_parent: unknown, args: { trackId: string }): AsyncGenerator<AnswerResult> => {
+        const trackId = String(args.trackId ?? "").trim();
+        if (!trackId) throw badRequest("trackId is required");
+        return subscribeAnswer(trackId);
+      }
+    ),
+    resolve: (payload: AnswerResult): AnswerResult => payload,
+  },
 };

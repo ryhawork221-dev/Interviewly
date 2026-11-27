@@ -1,7 +1,6 @@
 import { ObjectId } from "mongodb";
 import { collections } from "@/lib/db";
 import { loadGlobalBannedCompanySet, normalizeCompanyName } from "@/lib/bannedCompanies";
-import { isBotSupportedJobUrl } from "@/lib/botApplicationUrl";
 import { resolveTemplateIdForProfile } from "@/lib/resolveApplicationTemplate";
 import {
   findBestMatchingPendingJob,
@@ -422,7 +421,7 @@ export const extensionMutationResolvers = {
         associatedJob: job,
         resume,
         status: DEFAULT_APPLICATION_STATUS,
-        bot: isBotSupportedJobUrl(originalLink || link),
+        bot: false,
         createdAt: now,
         updatedAt: now,
       };

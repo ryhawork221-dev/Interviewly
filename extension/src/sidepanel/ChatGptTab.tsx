@@ -4,7 +4,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Separator } from "@/components/ui/separator";
 import { WithHelp } from "./HelpTip";
+import RelayListener from "./RelayListener";
 import {
   AUTO_SCRIPT_PATH,
   findAutoScriptFrame,
@@ -470,6 +472,8 @@ export default function ChatGptTab() {
         <p className="text-[10px] wrap-break-word text-muted-foreground">Last code: {autoLastCodePreview}</p>
       )}
       {autoLastError && <FieldError>{autoLastError}</FieldError>}
+      <Separator />
+      <RelayListener />
     </div>
   );
 }

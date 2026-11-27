@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useCallback, useMemo } from "react";
 import { format } from "date-fns";
-import { ApplicationBotToggle } from "@/components/ApplicationBotToggle";
 import { InterviewHistoryTimeline } from "@/components/InterviewHistoryTimeline";
 import { JobTitleLink } from "@/components/JobTitleLink";
 import { ProfileNameLink } from "@/components/ProfileNameLink";
@@ -12,7 +11,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Separator } from "@/components/ui/separator";
-import { cn } from "@/lib/utils";
 import {
   APPLICATION_STATUSES,
   APPLICATION_STATUS_LABELS,
@@ -38,10 +36,6 @@ interface ApplicationDetailsSidebarProps {
   highlightInterviewId?: string;
   /** Change the application's pipeline status. */
   onChangeStatus?: (status: string) => void;
-  /** When true, show bot/manual source and allow toggling via onToggleBot. */
-  isAdmin?: boolean;
-  /** Toggle whether the application was created by the bot (admin only). */
-  onToggleBot?: (bot: boolean) => void;
 }
 
 export function ApplicationDetailsSidebar({
@@ -56,8 +50,6 @@ export function ApplicationDetailsSidebar({
   onDeleteApplication,
   highlightInterviewId,
   onChangeStatus,
-  isAdmin = false,
-  onToggleBot,
 }: ApplicationDetailsSidebarProps) {
   const whoLabel = useCallback(
     (iv: TimelineInterview): string => {
@@ -112,39 +104,29 @@ export function ApplicationDetailsSidebar({
               />
             </dd>
           </div>
-          <div className={cn("grid gap-3", isAdmin ? "grid-cols-2" : "grid-cols-1")}>
-            <div>
-              <dt className="text-muted-foreground">Status</dt>
-              <dd className="mt-1">
-                {onChangeStatus ? (
-                  <NativeSelect
-                    className="w-full"
-                    value={application.status}
-                    onChange={(e) => onChangeStatus(e.target.value)}
-                  >
-                    {APPLICATION_STATUSES.map((s) => (
-                      <NativeSelectOption key={s} value={s}>
-                        {APPLICATION_STATUS_LABELS[s]}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                ) : (
-                  <span className="font-medium text-foreground">
-                    {APPLICATION_STATUS_LABELS[
-                      application.status as keyof typeof APPLICATION_STATUS_LABELS
-                    ] ?? application.status}
-                  </span>
-                )}
-              </dd>
-            </div>
-            {isAdmin ? (
-              <div>
-                <dt className="text-muted-foreground">Bot</dt>
-                <dd className="mt-1">
-                  <ApplicationBotToggle bot={application.bot} onToggle={onToggleBot} />
-                </dd>
-              </div>
-            ) : null}
+          <div>
+            <dt className="text-muted-foreground">Status</dt>
+            <dd className="mt-1">
+              {onChangeStatus ? (
+                <NativeSelect
+                  className="w-full"
+                  value={application.status}
+                  onChange={(e) => onChangeStatus(e.target.value)}
+                >
+                  {APPLICATION_STATUSES.map((s) => (
+                    <NativeSelectOption key={s} value={s}>
+                      {APPLICATION_STATUS_LABELS[s]}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              ) : (
+                <span className="font-medium text-foreground">
+                  {APPLICATION_STATUS_LABELS[
+                    application.status as keyof typeof APPLICATION_STATUS_LABELS
+                  ] ?? application.status}
+                </span>
+              )}
+            </dd>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>

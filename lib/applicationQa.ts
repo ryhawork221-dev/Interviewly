@@ -1,5 +1,6 @@
 /**
- * Job context sent to OpenAI with the selected prompt as the system message.
+ * Job context appended after the listener's master ChatGPT prompt when answering
+ * application questions on a listening path.
  */
 export function buildApplicationQaPrompt(input: {
   company: string;

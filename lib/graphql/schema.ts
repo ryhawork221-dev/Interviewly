@@ -13,13 +13,15 @@ import {
   extensionMutationResolvers,
   extensionQueryResolvers,
 } from "./resolvers/extension";
-import { relayMutationResolvers, relayQueryResolvers } from "./resolvers/relay";
+import {
+  relayMutationResolvers,
+  relayQueryResolvers,
+  relaySubscriptionResolvers,
+} from "./resolvers/relay";
 import {
   availabilityMutationResolvers,
   availabilityQueryResolvers,
 } from "./resolvers/availability";
-import { zadarmaMutationResolvers, zadarmaQueryResolvers } from "./resolvers/zadarma";
-import { slackMutationResolvers, slackQueryResolvers } from "./resolvers/slack";
 
 const profiles = buildReadResolvers(COLLECTION_CONFIGS.profiles);
 const templates = buildReadResolvers(COLLECTION_CONFIGS.templates);
@@ -53,8 +55,6 @@ export const schema = createSchema<GraphQLContext>({
       ...extensionQueryResolvers,
       ...relayQueryResolvers,
       ...availabilityQueryResolvers,
-      ...zadarmaQueryResolvers,
-      ...slackQueryResolvers,
     },
     Mutation: {
       ...entityMutationResolvers,
@@ -65,8 +65,9 @@ export const schema = createSchema<GraphQLContext>({
       ...extensionMutationResolvers,
       ...relayMutationResolvers,
       ...availabilityMutationResolvers,
-      ...zadarmaMutationResolvers,
-      ...slackMutationResolvers,
+    },
+    Subscription: {
+      ...relaySubscriptionResolvers,
     },
   },
 });

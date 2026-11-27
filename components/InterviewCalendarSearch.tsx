@@ -61,7 +61,6 @@ type SearchApplication = {
   associatedProfile: string;
   associatedJob: { company: string; title: string; link: string } | null;
   status: string;
-  bot: boolean;
   createdAt: string;
   updatedAt: string;
   appliedAt?: string | null;
@@ -448,7 +447,6 @@ export function InterviewCalendarSearch({
                       <th className="px-2 py-2 font-medium">Title</th>
                       <th className="w-0 px-1.5 py-2 font-medium">Profile</th>
                       <th className="w-0 px-1.5 py-2 font-medium">Status</th>
-                      <th className="px-2 py-2 font-medium">Bot</th>
                       <th className="w-0 whitespace-nowrap px-1.5 py-2 font-medium">
                         Created
                       </th>
@@ -484,7 +482,6 @@ export function InterviewCalendarSearch({
                           profileDetailLink={profileDetailLinks?.[profileId]}
                           status={app.status}
                           statusLabel={appStatusLabel(app.status)}
-                          bot={Boolean(app.bot)}
                           createdAt={formatShortDate(app.createdAt)}
                           appliedAt={formatShortDate(app.appliedAt)}
                           interviews={interviews}
@@ -559,7 +556,6 @@ function AppResultRows({
   profileDetailLink,
   status,
   statusLabel,
-  bot,
   createdAt,
   appliedAt,
   interviews,
@@ -583,7 +579,6 @@ function AppResultRows({
   profileDetailLink?: string | null;
   status: string;
   statusLabel: string;
-  bot: boolean;
   createdAt: string;
   appliedAt: string;
   interviews: ApplicationInterviewListRow[];
@@ -632,9 +627,6 @@ function AppResultRows({
           >
             {statusLabel}
           </Badge>
-        </td>
-        <td className="whitespace-nowrap px-2 py-2 text-muted-foreground">
-          {bot ? "Yes" : "No"}
         </td>
         <td className="w-0 whitespace-nowrap px-1.5 py-2 text-muted-foreground tabular-nums">
           {createdAt}

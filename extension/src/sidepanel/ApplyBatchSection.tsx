@@ -54,18 +54,25 @@ import {
 import { cn } from "@/lib/utils";
 import { fetchWithAuth } from "../api";
 import {
-  gqlAnswerApplicationQuestions,
   gqlApplyBatchApplications,
   gqlProfileApplicationCounts,
   gqlAddBannedCompanies,
   gqlDeleteApplication,
+  gqlListeningPaths,
   gqlMarkApplicationApplied,
   gqlProfiles,
   gqlProfileDetail,
-  gqlRelayPrompts,
+  gqlSendApplicationQuestions,
+  subscribeApplicationAnswer,
   type ApplyBatchApplication,
   type ExtensionProfile,
 } from "../graphql";
+import {
+  FRAMES_STORAGE_KEY,
+  formatQaPathLabel,
+  getQaPathOptions,
+  type QaPathOption,
+} from "../chatgpt/frames";
 import {
   isFieldUpdatedRecently,
   isUrlDetailField,
@@ -176,11 +183,11 @@ function QaMessageBuilder({
   canStop,
   questions,
   onQuestionsChange,
-  promptId,
-  onPromptIdChange,
-  promptOptions,
-  onRefreshPrompts,
-  refreshingPrompts,
+  targetPath,
+  onTargetPathChange,
+  pathOptions,
+  onRefreshPaths,
+  refreshingPaths,
   onSend,
   onStop,
   sendDisabled,
@@ -190,21 +197,21 @@ function QaMessageBuilder({
   canStop: boolean;
   questions: string;
   onQuestionsChange: (value: string) => void;
-  promptId: string;
-  onPromptIdChange: (value: string) => void;
-  promptOptions: { id: string; name: string }[];
-  onRefreshPrompts: () => void;
-  refreshingPrompts: boolean;
+  targetPath: string;
+  onTargetPathChange: (value: string) => void;
+  pathOptions: QaPathOption[];
+  onRefreshPaths: () => void;
+  refreshingPaths: boolean;
   onSend: () => void;
   onStop: () => void;
   sendDisabled: boolean;
 }) {
-  const selectedPrompt = promptOptions.find((option) => option.id === promptId);
-  const promptLabel = selectedPrompt?.name?.trim()
-    ? selectedPrompt.name
-    : promptOptions.length === 0
-      ? "No prompt"
-      : "Select prompt";
+  const selectedPath = pathOptions.find((option) => option.path === targetPath);
+  const pathLabel = selectedPath
+    ? formatQaPathLabel(selectedPath)
+    : pathOptions.length === 0
+      ? "No path"
+      : "Select path";
 
   return (
     <Collapsible
@@ -228,7 +235,7 @@ function QaMessageBuilder({
                     </div>
                     <p className="text-xs font-medium">Application questions</p>
                     <p className="text-[11px] text-muted-foreground">
-                      Select a prompt, paste questions, then press send.
+                      Select a listening path, paste questions, then press send.
                     </p>
                   </div>
                 </MessageScrollerItem>
@@ -254,7 +261,7 @@ function QaMessageBuilder({
                             {message.pending ? (
                               <span className="inline-flex items-center gap-1.5 text-muted-foreground">
                                 <Loader2Icon className="size-3 animate-spin" />
-                                Asking OpenAI…
+                                Waiting for answer…
                               </span>
                             ) : (
                               message.content
@@ -291,25 +298,25 @@ function QaMessageBuilder({
           <InputGroupAddon align="block-end" className="gap-0.5 p-1 pt-0">
             <DropdownMenu>
               <DropdownMenuTrigger
-                disabled={sending || promptOptions.length === 0}
-                title="Prompt"
+                disabled={sending || pathOptions.length === 0}
+                title="Listening path"
                 className={cn(
                   badgeVariants({ variant: "outline" }),
                   "h-5 max-w-36 min-w-0 shrink cursor-pointer gap-0.5 border-border bg-background px-1.5 text-[10px] hover:bg-muted"
                 )}
               >
-                <span className="truncate">{promptLabel}</span>
+                <span className="truncate">{pathLabel}</span>
                 <ChevronDownIcon className="size-3 shrink-0 opacity-60" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" side="top" className="w-auto min-w-40">
-                {promptOptions.map((option) => (
+                {pathOptions.map((option) => (
                   <DropdownMenuItem
-                    key={option.id}
+                    key={option.path}
                     className="text-xs"
-                    onClick={() => onPromptIdChange(option.id)}
+                    onClick={() => onTargetPathChange(option.path)}
                   >
-                    {promptId === option.id ? <CheckIcon className="size-3.5" /> : <span className="size-3.5" />}
-                    {option.name || option.id}
+                    {targetPath === option.path ? <CheckIcon className="size-3.5" /> : <span className="size-3.5" />}
+                    {formatQaPathLabel(option)}
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuContent>
@@ -318,11 +325,11 @@ function QaMessageBuilder({
               size="icon-xs"
               variant="outline"
               className="size-5 shrink-0 rounded-full p-0.5 [&_svg:not([class*='size-'])]:size-3"
-              title="Refresh prompts"
-              onClick={onRefreshPrompts}
-              disabled={sending || refreshingPrompts}
+              title="Refresh listening paths"
+              onClick={onRefreshPaths}
+              disabled={sending || refreshingPaths}
             >
-              <RefreshCwIcon className={refreshingPrompts ? "animate-spin" : undefined} />
+              <RefreshCwIcon className={refreshingPaths ? "animate-spin" : undefined} />
             </InputGroupButton>
             <InputGroupButton
               size="icon-xs"
@@ -353,7 +360,7 @@ interface ApplyBatchPersistedState {
   jobs: ApplyBatchJob[];
   selectedId: string | null;
   questions: string;
-  promptId: string;
+  targetPath: string;
   messages: ChatMessage[];
 }
 
@@ -456,7 +463,7 @@ function readPersistedApplyBatchState(raw: unknown): ApplyBatchPersistedState | 
     jobs,
     selectedId: typeof data.selectedId === "string" ? data.selectedId : null,
     questions: answer ? "" : questions,
-    promptId: typeof data.promptId === "string" ? data.promptId : "",
+    targetPath: typeof data.targetPath === "string" ? data.targetPath : "",
     messages: trimChat(messages.filter((row) => !row.pending)),
   };
 }
@@ -478,10 +485,10 @@ export default function ApplyBatchSection({ hideQuestions = false }: { hideQuest
   const [remainingCounts, setRemainingCounts] = useState<Record<string, number>>({});
   const [openJobsOpen, setOpenJobsOpen] = useState(false);
 
-  const [promptOptions, setPromptOptions] = useState<{ id: string; name: string }[]>([]);
-  const [promptId, setPromptId] = useState("");
-  const [refreshingPrompts, setRefreshingPrompts] = useState(false);
-  const sendGenRef = useRef(0);
+  const [pathOptions, setPathOptions] = useState<QaPathOption[]>([]);
+  const [targetPath, setTargetPath] = useState("");
+  const [refreshingPaths, setRefreshingPaths] = useState(false);
+  const answerUnsubRef = useRef<null | (() => void)>(null);
   const pendingIdRef = useRef<string | null>(null);
   const stopTimerRef = useRef<number | null>(null);
   const hydratedRef = useRef(false);
@@ -500,7 +507,8 @@ export default function ApplyBatchSection({ hideQuestions = false }: { hideQuest
   }, [clearStopTimer]);
 
   const handleStopSend = useCallback(() => {
-    sendGenRef.current += 1;
+    answerUnsubRef.current?.();
+    answerUnsubRef.current = null;
     const pendingId = pendingIdRef.current;
     pendingIdRef.current = null;
     if (pendingId) {
@@ -510,23 +518,33 @@ export default function ApplyBatchSection({ hideQuestions = false }: { hideQuest
     setStatus("Cancelled");
   }, [resetSendState]);
 
-  const refreshPrompts = useCallback(async () => {
-    const options = await gqlRelayPrompts().catch(() => [] as { id: string; name: string }[]);
-    setPromptOptions(options);
-    setPromptId((prev) => {
-      if (prev && options.some((option) => option.id === prev)) return prev;
-      return options[0]?.id ?? "";
-    });
+  const refreshPaths = useCallback(async () => {
+    try {
+      const list = await gqlListeningPaths();
+      const options = await getQaPathOptions(list);
+      setPathOptions(options);
+      setTargetPath((prev) => {
+        if (prev && options.some((o) => o.path === prev)) return prev;
+        return options[0]?.path ?? "";
+      });
+    } catch {
+      const options = await getQaPathOptions([]).catch(() => [] as QaPathOption[]);
+      setPathOptions(options);
+      setTargetPath((prev) => {
+        if (prev && options.some((o) => o.path === prev)) return prev;
+        return options[0]?.path ?? "";
+      });
+    }
   }, []);
 
-  const handleRefreshPrompts = useCallback(async () => {
-    setRefreshingPrompts(true);
+  const handleRefreshPaths = useCallback(async () => {
+    setRefreshingPaths(true);
     try {
-      await refreshPrompts();
+      await refreshPaths();
     } finally {
-      setRefreshingPrompts(false);
+      setRefreshingPaths(false);
     }
-  }, [refreshPrompts]);
+  }, [refreshPaths]);
 
   const refreshRemainingCounts = useCallback(async (profileIds: string[]) => {
     const ids = profileIds.filter(Boolean);
@@ -552,7 +570,16 @@ export default function ApplyBatchSection({ hideQuestions = false }: { hideQuest
 
   useEffect(() => {
     if (!hideQuestions) {
-      void refreshPrompts();
+      void refreshPaths();
+    }
+    const onStorage = (
+      changes: { [key: string]: chrome.storage.StorageChange },
+      area: string
+    ) => {
+      if (area === "local" && changes[FRAMES_STORAGE_KEY]) void refreshPaths();
+    };
+    if (!hideQuestions) {
+      chrome.storage.onChanged.addListener(onStorage);
     }
 
     const loadStored = (): Promise<ApplyBatchPersistedState | null> =>
@@ -581,7 +608,7 @@ export default function ApplyBatchSection({ hideQuestions = false }: { hideQuest
               : stored.jobs[0]?.applicationId ?? null
           );
           setQuestions(stored.questions);
-          if (stored.promptId) setPromptId(stored.promptId);
+          if (stored.targetPath) setTargetPath(stored.targetPath);
           setMessages(stored.messages);
         } else if (list.length) {
           setProfileId(list[0]!._id);
@@ -593,10 +620,13 @@ export default function ApplyBatchSection({ hideQuestions = false }: { hideQuest
       });
 
     return () => {
-      sendGenRef.current += 1;
+      if (!hideQuestions) {
+        chrome.storage.onChanged.removeListener(onStorage);
+      }
+      answerUnsubRef.current?.();
       clearStopTimer();
     };
-  }, [hideQuestions, refreshPrompts, clearStopTimer, refreshRemainingCounts]);
+  }, [hideQuestions, refreshPaths, clearStopTimer, refreshRemainingCounts]);
 
   useEffect(() => {
     if (!hydratedRef.current) return;
@@ -605,11 +635,11 @@ export default function ApplyBatchSection({ hideQuestions = false }: { hideQuest
       jobs,
       selectedId,
       questions,
-      promptId,
+      targetPath,
       messages: messages.filter((message) => !message.pending),
     };
     void chrome.storage.local.set({ [APPLY_BATCH_STORAGE_KEY]: state });
-  }, [profileId, jobs, selectedId, questions, promptId, messages]);
+  }, [profileId, jobs, selectedId, questions, targetPath, messages]);
 
   const selectFirst = useCallback((list: ApplyBatchJob[]) => {
     setSelectedId(list[0]?.applicationId ?? null);
@@ -818,13 +848,14 @@ export default function ApplyBatchSection({ hideQuestions = false }: { hideQuest
       setError("Select a job first.");
       return;
     }
-    const selectedPromptId = promptId.trim();
-    if (!selectedPromptId) {
-      setError("Select a prompt.");
+    const path = targetPath.trim();
+    if (!path) {
+      setError("Select a target listening path.");
       return;
     }
 
-    const gen = ++sendGenRef.current;
+    answerUnsubRef.current?.();
+    answerUnsubRef.current = null;
     clearStopTimer();
     setSending(true);
     setCanStop(false);
@@ -843,27 +874,47 @@ export default function ApplyBatchSection({ hideQuestions = false }: { hideQuest
     stopTimerRef.current = window.setTimeout(() => setCanStop(true), 3000);
 
     try {
-      const promptName =
-        promptOptions.find((option) => option.id === selectedPromptId)?.name || "prompt";
-      setStatus(`Asking OpenAI with "${promptName}"…`);
-      const received = await gqlAnswerApplicationQuestions({
+      const local = pathOptions.find((o) => o.path === path)?.local === true;
+      setStatus(`Sending to "${path}"${local ? " (local)" : ""}…`);
+      const trackId = await gqlSendApplicationQuestions({
         applicationId: selected.applicationId,
-        promptId: selectedPromptId,
+        path,
         questions: text,
       });
-      if (gen !== sendGenRef.current) return;
 
-      const pendingId = pendingIdRef.current;
-      pendingIdRef.current = null;
-      setMessages((prev) =>
-        prev.map((message) =>
-          message.id === pendingId ? { ...message, content: received, pending: false } : message
-        )
-      );
-      setStatus(`Answer received for ${selected.company || "job"}`);
-      resetSendState();
+      setStatus(`Waiting for answer via "${path}"…`);
+      answerUnsubRef.current = subscribeApplicationAnswer(trackId, {
+        next: (received) => {
+          const pendingId = pendingIdRef.current;
+          pendingIdRef.current = null;
+          setMessages((prev) =>
+            prev.map((message) =>
+              message.id === pendingId
+                ? { ...message, content: received, pending: false }
+                : message
+            )
+          );
+          setStatus(
+            `Answer received for ${selected.company || "job"}${local ? " (local)" : ""}`
+          );
+          resetSendState();
+          answerUnsubRef.current?.();
+          answerUnsubRef.current = null;
+        },
+        error: (e) => {
+          const pendingId = pendingIdRef.current;
+          pendingIdRef.current = null;
+          if (pendingId) {
+            setMessages((prev) => prev.filter((message) => message.id !== pendingId));
+          }
+          setError(e instanceof Error ? e.message : "Subscription error");
+          setStatus("");
+          resetSendState();
+          answerUnsubRef.current?.();
+          answerUnsubRef.current = null;
+        },
+      });
     } catch (e) {
-      if (gen !== sendGenRef.current) return;
       const pendingId = pendingIdRef.current;
       pendingIdRef.current = null;
       if (pendingId) {
@@ -873,7 +924,7 @@ export default function ApplyBatchSection({ hideQuestions = false }: { hideQuest
       setStatus("");
       resetSendState();
     }
-  }, [questions, jobs, selectedId, promptId, promptOptions, clearStopTimer, resetSendState]);
+  }, [questions, jobs, selectedId, targetPath, pathOptions, clearStopTimer, resetSendState]);
 
   const selectedProfileName =
     profiles.find((p) => p._id === profileId)?.profile?.info?.name?.trim() ||
@@ -892,7 +943,7 @@ export default function ApplyBatchSection({ hideQuestions = false }: { hideQuest
       <div className="flex items-end gap-2">
         <Field className="min-w-0 flex-1 gap-1">
           <div className="flex items-center gap-2">
-            <WithHelp help="Loads the 5 earliest applying (non-bot) applications for the selected profile, opens their job tabs, replaces 1.pdf–5.pdf in Downloads (same order), and use the menu on each row to download again, mark applied, or delete.">
+            <WithHelp help="Loads the 5 earliest applying applications for the selected profile, opens their job tabs, replaces 1.pdf–5.pdf in Downloads (same order), and use the menu on each row to download again, mark applied, or delete.">
               <FieldLabel>Profile</FieldLabel>
             </WithHelp>
             <CopyableValue value="W:Xy7B7-DaYw5xZ#" singleLine />
@@ -1237,14 +1288,14 @@ export default function ApplyBatchSection({ hideQuestions = false }: { hideQuest
           canStop={canStop}
           questions={questions}
           onQuestionsChange={setQuestions}
-          promptId={promptId}
-          onPromptIdChange={setPromptId}
-          promptOptions={promptOptions}
-          refreshingPrompts={refreshingPrompts}
-          onRefreshPrompts={() => void handleRefreshPrompts()}
+          targetPath={targetPath}
+          onTargetPathChange={setTargetPath}
+          pathOptions={pathOptions}
+          refreshingPaths={refreshingPaths}
+          onRefreshPaths={() => void handleRefreshPaths()}
           onSend={() => void handleSendQuestions()}
           onStop={handleStopSend}
-          sendDisabled={!questions.trim() || jobs.length === 0 || !promptId}
+          sendDisabled={!questions.trim() || jobs.length === 0 || !targetPath}
         />
       )}
       {status && <p className="wrap-break-word text-[11px] text-muted-foreground">{status}</p>}

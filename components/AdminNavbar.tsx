@@ -23,8 +23,6 @@ const adminNavItems = [
   { href: "/admin/banned-coms", label: "Banned COMs" },
   { href: "/admin/prompts", label: "Prompts" },
   { href: "/admin/templates", label: "Templates" },
-  { href: "/admin/gmail", label: "Gmail" },
-  { href: "/admin/zadarma", label: "Zadarma" },
 ] as const;
 
 export function AdminNavbar() {

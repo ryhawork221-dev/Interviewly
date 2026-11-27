@@ -242,17 +242,6 @@ export default function InterviewDetailPage() {
     }
   };
 
-  const handleToggleBot = async (bot: boolean) => {
-    if (!application) return;
-    const prev = application;
-    setApplication({ ...application, bot });
-    try {
-      await updateApplicationsStatus([application._id], { bot });
-    } catch {
-      setApplication(prev);
-    }
-  };
-
   if (!slug) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-8">
@@ -349,8 +338,6 @@ export default function InterviewDetailPage() {
             onDeleteApplication={handleDeleteApplication}
             highlightInterviewId={data._id}
             onChangeStatus={isAdmin ? handleChangeStatus : undefined}
-            isAdmin={isAdmin}
-            onToggleBot={isAdmin ? handleToggleBot : undefined}
           />
         </div>
 

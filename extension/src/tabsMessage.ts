@@ -75,7 +75,3 @@ export function sendToChatGptScript<T = unknown>(
 export function sendToPageScript<T = unknown>(tabId: number, message: unknown): Promise<T> {
   return sendToContentScript<T>(tabId, "page.js", message);
 }
-
-export function sendToBotScript<T = unknown>(tabId: number, message: unknown): Promise<T> {
-  return sendToContentScript<T>(tabId, "bot.js", message);
-}

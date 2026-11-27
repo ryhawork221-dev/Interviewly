@@ -32,7 +32,6 @@ import { formatNavbarClockLabel } from "@/lib/appTimezone";
 
 const bidderNavItems = [
   { href: "/bidder/dashboard", label: "Dashboard" },
-  { href: "/bidder/mailbox", label: "Mailbox" },
 ];
 
 function initialsFromEmail(email: string): string {

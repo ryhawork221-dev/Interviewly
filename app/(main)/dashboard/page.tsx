@@ -506,7 +506,6 @@ export default function DashboardPage() {
                       {b.name || b._id}
                     </NativeSelectOption>
                   ))}
-                  <NativeSelectOption value="bot">Bot</NativeSelectOption>
                   <NativeSelectOption value="other">Other</NativeSelectOption>
                 </NativeSelect>
               </div>

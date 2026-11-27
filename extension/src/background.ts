@@ -1,9 +1,4 @@
 import {
-  dispatchRealMouseClick,
-  dispatchRealTyping,
-  type RealTypingSegment,
-} from "./bot/dispatchRealMouseClick";
-import {
   cdpInsertTextChatGpt,
   keepChatGptTabAlive,
   releaseAllChatGptTabKeepAlives,
@@ -185,70 +180,6 @@ function rpcViaChatGptPagePort(
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (msg?.action === "botDispatchRealMouseClick") {
-    const tabId = sender.tab?.id;
-    const clientX = typeof msg.clientX === "number" ? msg.clientX : NaN;
-    const clientY = typeof msg.clientY === "number" ? msg.clientY : NaN;
-
-    if (tabId == null) {
-      sendResponse({ ok: false, error: "No sender tab" });
-      return;
-    }
-    if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) {
-      sendResponse({ ok: false, error: "Invalid click coordinates" });
-      return;
-    }
-
-    void dispatchRealMouseClick(tabId, clientX, clientY)
-      .then(() => sendResponse({ ok: true }))
-      .catch((error) =>
-        sendResponse({
-          ok: false,
-          error: error instanceof Error ? error.message : "Trusted mouse click failed",
-        })
-      );
-
-    return true;
-  }
-
-  if (msg?.action === "botDispatchRealTyping") {
-    const tabId = sender.tab?.id;
-    const raw: unknown[] = Array.isArray(msg.segments) ? msg.segments : [];
-    const segments = raw.filter(
-      (s): s is RealTypingSegment =>
-        typeof s === "object" &&
-        s != null &&
-        Number.isFinite((s as RealTypingSegment).clientX) &&
-        Number.isFinite((s as RealTypingSegment).clientY) &&
-        typeof (s as RealTypingSegment).text === "string"
-    );
-
-    if (tabId == null) {
-      sendResponse({ ok: false, error: "No sender tab" });
-      return;
-    }
-    if (segments.length === 0 || segments.length !== raw.length) {
-      sendResponse({ ok: false, error: "Invalid typing segments" });
-      return;
-    }
-
-    void dispatchRealTyping(
-      tabId,
-      segments,
-      msg.pressTabAfter !== false,
-      msg.pressEnterAfter === true
-    )
-      .then(() => sendResponse({ ok: true }))
-      .catch((error) =>
-        sendResponse({
-          ok: false,
-          error: error instanceof Error ? error.message : "Trusted typing failed",
-        })
-      );
-
-    return true;
-  }
-
   if (msg?.action === "chatgptPageRpc") {
     const message = msg.message as ChatGptPageRpcMessage | undefined;
     if (!message || typeof message.action !== "string") {

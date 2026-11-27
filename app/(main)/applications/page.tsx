@@ -15,7 +15,6 @@ import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuRadioGroup,
@@ -28,7 +27,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useSession } from "next-auth/react";
 import { interviewDetailSlug } from "@/lib/interviewSlug";
 import { APPLICATION_STATUSES, APPLICATION_STATUS_LABELS } from "@/types";
 import {
@@ -39,7 +37,6 @@ import {
   updateApplicationsStatus,
 } from "@/lib/graphql/api";
 import { toastPromise } from "@/lib/toast";
-import { isAdminRole } from "@/lib/userRole";
 import {
   type ColumnDef,
   type ColumnFiltersState,
@@ -50,7 +47,7 @@ import {
   type VisibilityState,
   useReactTable,
 } from "@tanstack/react-table";
-import { Bot, CircleDot, MoreVertical, Pencil, Trash2, CalendarPlus, ListOrdered, Eye, ListTodo } from "lucide-react";
+import { CircleDot, MoreVertical, Pencil, Trash2, CalendarPlus, ListOrdered, Eye, ListTodo } from "lucide-react";
 
 const PAGE_SIZES = [10, 25, 50, 100];
 const DEFAULT_PAGE_SIZE = 10;
@@ -102,17 +99,8 @@ function parseCsvParam(value: string | null): string[] {
   return value?.split(",").map((s) => s.trim()).filter(Boolean) ?? [];
 }
 
-function parseBotFilter(values: string[]): boolean | undefined {
-  const hasTrue = values.includes("true");
-  const hasFalse = values.includes("false");
-  if (hasTrue && !hasFalse) return true;
-  if (hasFalse && !hasTrue) return false;
-  return undefined;
-}
-
 function columnFiltersFromSearchParams(
-  searchParams: URLSearchParams,
-  isAdmin: boolean
+  searchParams: URLSearchParams
 ): ColumnFiltersState {
   const filters: ColumnFiltersState = [];
 
@@ -127,13 +115,6 @@ function columnFiltersFromSearchParams(
   const statusValues = parseCsvParam(searchParams.get("status"));
   if (statusValues.length) {
     filters.push({ id: "status", value: statusValues });
-  }
-
-  if (isAdmin) {
-    const botValues = parseCsvParam(searchParams.get("bot"));
-    if (botValues.length) {
-      filters.push({ id: "bot", value: botValues });
-    }
   }
 
   const createdFrom = searchParams.get("createdFrom");
@@ -209,8 +190,6 @@ function getDateRangeFilter(
 function ApplicationsPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { data: session, status: sessionStatus } = useSession();
-  const isAdmin = sessionStatus === "authenticated" && isAdminRole(session?.user?.role);
   const searchParam = searchParams.get("q") ?? "";
   const page = parsePageParam(searchParams.get("page"));
   const pageSize = parseLimitParam(searchParams.get("limit"));
@@ -224,7 +203,7 @@ function ApplicationsPageContent() {
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>(() =>
-    columnFiltersFromSearchParams(searchParams, isAdmin)
+    columnFiltersFromSearchParams(searchParams)
   );
   const [batchDeleting, setBatchDeleting] = useState(false);
   const [batchUpdating, setBatchUpdating] = useState(false);
@@ -255,9 +234,6 @@ function ApplicationsPageContent() {
       const statusValues = getArrayFilterValue(filters, "status").filter((s) =>
         APPLICATION_STATUSES.includes(s as (typeof APPLICATION_STATUSES)[number])
       );
-      const botValues = getArrayFilterValue(filters, "bot").filter(
-        (v) => v === "true" || v === "false"
-      );
       const createdFilter = filters.find((f) => f.id === "createdAt");
       const createdValue = createdFilter?.value;
       const createdFromTs =
@@ -276,12 +252,11 @@ function ApplicationsPageContent() {
         q: trimmedSearch || null,
         profile: profileValues.length ? profileValues.join(",") : null,
         status: statusValues.length ? statusValues.join(",") : null,
-        bot: isAdmin && botValues.length ? botValues.join(",") : null,
         createdFrom: createdFromTs,
         createdTo: createdToTs,
       });
     },
-    [isAdmin, searchQuery, updateUrl]
+    [searchQuery, updateUrl]
   );
 
   useEffect(() => {
@@ -289,9 +264,9 @@ function ApplicationsPageContent() {
   }, [searchParam]);
 
   useEffect(() => {
-    const next = columnFiltersFromSearchParams(searchParams, isAdmin);
+    const next = columnFiltersFromSearchParams(searchParams);
     setColumnFilters((prev) => (filtersEqual(prev, next) ? prev : next));
-  }, [searchParams, isAdmin]);
+  }, [searchParams]);
 
   useEffect(() => {
     if (!userFilterChangeRef.current) return;
@@ -312,13 +287,6 @@ function ApplicationsPageContent() {
     loadProfileOptions().then(setProfiles).catch(() => { });
   }, []);
 
-  useEffect(() => {
-    if (sessionStatus !== "authenticated" || isAdmin) return;
-    if (searchParams.get("bot")) {
-      updateUrl({ bot: null });
-    }
-  }, [sessionStatus, isAdmin, searchParams, updateUrl]);
-
   const profileFilterValues = useMemo(
     () => getArrayFilterValue(columnFilters, "profile"),
     [columnFilters]
@@ -330,11 +298,6 @@ function ApplicationsPageContent() {
       ),
     [columnFilters]
   );
-  const botFilterValues = useMemo(
-    () => getArrayFilterValue(columnFilters, "bot"),
-    [columnFilters]
-  );
-  const botFilter = isAdmin ? parseBotFilter(botFilterValues) : undefined;
   const dateRangeFilter = useMemo(
     () => getDateRangeFilter(columnFilters),
     [columnFilters]
@@ -347,7 +310,6 @@ function ApplicationsPageContent() {
       ...(searchParam.trim() && { search: searchParam.trim() }),
       ...(profileFilterValues.length && { profileIds: profileFilterValues }),
       ...(statusFilterValues.length && { statuses: statusFilterValues }),
-      ...(botFilter !== undefined && { bot: botFilter }),
       ...dateRangeFilter,
     }),
     [
@@ -356,7 +318,6 @@ function ApplicationsPageContent() {
       searchParam,
       profileFilterValues,
       statusFilterValues,
-      botFilter,
       dateRangeFilter,
     ]
   );
@@ -406,14 +367,6 @@ function ApplicationsPageContent() {
     []
   );
 
-  const botOptions = useMemo(
-    () => [
-      { label: "Bot only", value: "true" },
-      { label: "Non-bot only", value: "false" },
-    ],
-    []
-  );
-
   const refetch = () => {
     loadApplications(listQuery)
       .then((data) => {
@@ -447,20 +400,6 @@ function ApplicationsPageContent() {
         loading: "Updating…",
         success: "Status updated",
         error: "Failed to update status",
-      });
-    } catch {
-      setApplications(prev);
-    }
-  };
-
-  const handleToggleBot = async (id: string, bot: boolean) => {
-    const prev = applications;
-    setApplications((rows) => rows.map((a) => (a._id === id ? { ...a, bot } : a)));
-    try {
-      await toastPromise(updateApplicationsStatus([id], { bot }), {
-        loading: "Updating…",
-        success: bot ? "Marked as bot" : "Marked as non-bot",
-        error: "Failed to update bot",
       });
     } catch {
       setApplications(prev);
@@ -529,27 +468,6 @@ function ApplicationsPageContent() {
     }
   };
 
-  const handleBatchChangeBot = async (selectedIds: string[], bot: boolean) => {
-    if (selectedIds.length === 0) return;
-    const idSet = new Set(selectedIds);
-    const prev = applications;
-    setApplications((rows) =>
-      rows.map((a) => (idSet.has(a._id) ? { ...a, bot } : a)),
-    );
-    setBatchUpdating(true);
-    try {
-      await toastPromise(updateApplicationsStatus(selectedIds, { bot }), {
-        loading: "Updating…",
-        success: bot ? "Marked as bot" : "Marked as non-bot",
-        error: "Failed to update bot",
-      });
-    } catch {
-      setApplications(prev);
-    } finally {
-      setBatchUpdating(false);
-    }
-  };
-
   const onColumnFiltersChange = useCallback(
     (updater: Updater<ColumnFiltersState>) => {
       userFilterChangeRef.current = true;
@@ -564,7 +482,6 @@ function ApplicationsPageContent() {
     Boolean(searchParam.trim()) ||
     profileFilterValues.length > 0 ||
     statusFilterValues.length > 0 ||
-    botFilter !== undefined ||
     Boolean(dateRangeFilter.createdFrom || dateRangeFilter.createdTo);
 
   const columns = useMemo<ColumnDef<Application>[]>(() => {
@@ -679,25 +596,6 @@ function ApplicationsPageContent() {
       },
     ];
 
-    if (isAdmin) {
-      cols.push({
-        id: "bot",
-        accessorKey: "bot",
-        meta: {
-          label: "Bot",
-          widthRatio: 0.5,
-          variant: "multiSelect",
-          options: botOptions,
-        },
-        enableColumnFilter: true,
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} label="Bot" />
-        ),
-        cell: ({ row }) =>
-          row.original.bot ? <Badge variant="secondary">bot</Badge> : null,
-      });
-    }
-
     cols.push(
       {
         id: "createdAt",
@@ -811,19 +709,6 @@ function ApplicationsPageContent() {
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
 
-                {isAdmin ? (
-                  <DropdownMenuCheckboxItem
-                    checked={row.original.bot}
-                    closeOnClick={false}
-                    onCheckedChange={(checked) =>
-                      void handleToggleBot(row.original._id, checked === true)
-                    }
-                  >
-                    <Bot />
-                    Bot
-                  </DropdownMenuCheckboxItem>
-                ) : null}
-
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   variant="destructive"
@@ -840,7 +725,7 @@ function ApplicationsPageContent() {
     );
 
     return cols;
-  }, [isAdmin, profileMap, profileDetailLinks, profileColors, profileOptions, statusOptions, botOptions, router]);
+  }, [profileMap, profileDetailLinks, profileColors, profileOptions, statusOptions, router]);
 
   const onPaginationChange = useCallback(
     (updater: Updater<PaginationState>) => {
@@ -904,7 +789,6 @@ function ApplicationsPageContent() {
               table={table}
               onDelete={handleBatchDelete}
               onChangeStatus={handleBatchChangeStatus}
-              onChangeBot={isAdmin ? handleBatchChangeBot : undefined}
               deleting={batchDeleting}
               updating={batchUpdating}
             />

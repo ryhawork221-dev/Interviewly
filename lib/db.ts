@@ -44,16 +44,8 @@ export const collections = {
   availabilities: "availabilities",
   /** Singleton-style docs; banned list uses `_id: "global"`. */
   bannedCompaniesGlobal: "banned_companies_global",
-  /** Connected Google accounts for Gmail monitoring (keyed by mailbox email). */
-  googleAccounts: "google_accounts",
-  /** Message ids already classified/labeled by the Gmail AI webhook. */
-  gmailProcessedMessages: "gmail_processed_messages",
   /** Incomplete jobs stored from the extension before resume generation completes. */
   pendingJobs: "pending_jobs",
   /** One-time codes that hand a signed-in browser session to the desktop app. */
   desktopLoginCodes: "desktop_login_codes",
-  /** Singleton Zadarma API credentials and notification channels. */
-  zadarmaSettings: "zadarma_settings",
-  /** One Slack app: client credentials and the workspaces it is installed in. */
-  slackSettings: "slack_settings",
 } as const;

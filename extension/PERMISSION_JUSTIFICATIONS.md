@@ -10,7 +10,7 @@ Interviewly helps signed-in users prepare and submit job applications from Chrom
 
 ## storage
 
-Stores Interviewly settings and in-progress job-apply state on the device only: keyword highlight lists, the selected side-panel tab, batch-apply progress, bot-apply logs, ChatGPT frame/prompt preferences, and pending hotkey actions. This lets Auto-fill, batch apply, and bot apply continue after a restart without sending that local state to third parties.
+Stores Interviewly settings and in-progress job-apply state on the device only: keyword highlight lists, the selected side-panel tab, batch-apply progress, ChatGPT frame/prompt preferences, and pending hotkey actions. This lets Auto-fill and batch apply continue after a restart without sending that local state to third parties.
 
 ## cookies
 
@@ -22,7 +22,7 @@ Saves generated resume PDFs to the user’s Downloads folder during batch apply,
 
 ## tabs
 
-Opens, reads, updates, and closes tabs the user starts for job applications: the active job page for Auto-fill, employer apply tabs for bot apply, and the ChatGPT helper page. Needed to get the tab URL/id and send messages to that page. Not used to record general browsing.
+Opens, reads, updates, and closes tabs the user starts for job applications: the active job page for Auto-fill and employer apply tabs opened during batch apply, and the ChatGPT helper page. Needed to get the tab URL/id and send messages to that page. Not used to record general browsing.
 
 ## scripting
 
@@ -34,7 +34,7 @@ Lets the extension act on the tab the user is looking at when they open the side
 
 ## sidePanel
 
-Shows the Interviewly side panel, which is the main UI for sign-in, Auto-fill, batch apply, bot apply, and ChatGPT. The toolbar icon and keyboard shortcuts open this panel.
+Shows the Interviewly side panel, which is the main UI for sign-in, Auto-fill, batch apply, and ChatGPT. The toolbar icon and keyboard shortcuts open this panel.
 
 ## contextMenus
 
@@ -42,7 +42,7 @@ Adds a right-click “Open Interviewly” item so the user can open the side pan
 
 ## debugger
 
-Attaches Chrome DevTools Protocol only to Interviewly-controlled ChatGPT and application tabs. Used to keep ChatGPT usable in the background, type answers into the ChatGPT composer, and dispatch real clicks on apply forms that ignore normal scripted clicks. Detached when the run finishes. Not used to inspect unrelated sites.
+Attaches Chrome DevTools Protocol only to Interviewly-controlled ChatGPT tabs. Used to keep ChatGPT usable in the background and type answers into the ChatGPT composer. Detached when the run finishes. Not used to inspect unrelated sites.
 
 ## clipboardWrite
 
@@ -62,7 +62,7 @@ Required so those ChatGPT iframe rules can change response headers on chatgpt.co
 
 ## Host permission (`<all_urls>`)
 
-Job applications live on many employer career sites and ATS hosts (Workday, Greenhouse, Lever, Ashby, and others) that cannot be listed in advance. Host access is required to read the listing and fill the form on the page the user opened or that bot apply opened for them. The extension does not scrape the web in the background or collect unrelated browsing. ChatGPT hosts are also in scope for the optional question-answering feature.
+Job applications live on many employer career sites and ATS hosts (Workday, Greenhouse, Lever, Ashby, and others) that cannot be listed in advance. Host access is required to read the listing and fill the form on the page the user opened for a job application. The extension does not scrape the web in the background or collect unrelated browsing. ChatGPT hosts are also in scope for the optional question-answering feature.
 
 ## Data usage
 

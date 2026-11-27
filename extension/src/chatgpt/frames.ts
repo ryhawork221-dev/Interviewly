@@ -1,8 +1,8 @@
-/** Local ChatGPT frame registry for the auto-script frame on chatgpt.html. */
+/** Local ChatGPT frame registry (same-browser listeners on chatgpt.html). */
 
 export const FRAMES_STORAGE_KEY = "chatGptFrames";
 
-/** Reserved path for the auto-script frame. */
+/** Reserved path for Auto script frame (not a server listen path). */
 export const AUTO_SCRIPT_PATH = "__auto_script__";
 
 export type ChatGptFrameRecord = {
@@ -36,6 +36,10 @@ export async function getLocalFrames(): Promise<ChatGptFrameRecord[]> {
   );
 }
 
+export async function getListeningFrames(): Promise<ChatGptFrameRecord[]> {
+  return (await getLocalFrames()).filter((f) => !isAutoScriptFrame(f));
+}
+
 export async function findAutoScriptFrame(): Promise<ChatGptFrameRecord | null> {
   return (await getLocalFrames()).find(isAutoScriptFrame) ?? null;
 }
@@ -58,4 +62,29 @@ export async function removeLocalFrame(frameId: string): Promise<ChatGptFrameRec
   const next = (await getLocalFrames()).filter((f) => f.id !== frameId);
   await setLocalFrames(next);
   return next;
+}
+
+export type QaPathOption = {
+  path: string;
+  /** True when this browser has a chatgpt.html frame for the path. */
+  local: boolean;
+};
+
+/** Merge server listening paths with local frames; mark same-browser paths. */
+export async function getQaPathOptions(serverPaths: string[]): Promise<QaPathOption[]> {
+  const frames = await getListeningFrames();
+  const localPaths = new Set(frames.map((f) => f.path.trim()).filter(Boolean));
+  const all = new Set<string>();
+  for (const p of serverPaths) {
+    const t = p.trim();
+    if (t) all.add(t);
+  }
+  for (const p of localPaths) all.add(p);
+  return [...all]
+    .sort((a, b) => a.localeCompare(b))
+    .map((path) => ({ path, local: localPaths.has(path) }));
+}
+
+export function formatQaPathLabel(option: QaPathOption): string {
+  return option.local ? `${option.path} (local)` : option.path;
 }

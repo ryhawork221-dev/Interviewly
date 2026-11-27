@@ -174,9 +174,9 @@ export default function PrivacyPolicyPage() {
                 cookies from other websites.
               </DataItem>
               <DataItem title="Website content" collected>
-                When you run Auto-fill, store-to-app, batch apply, or bot apply, the Extension
-                reads the active job listing or application page: company, title, description, URL,
-                form fields, and similar content needed to save the job or fill the form.
+                When you run Auto-fill, store-to-app, or batch apply, the Extension reads the
+                active job listing or application page: company, title, description, URL, form
+                fields, and similar content needed to save the job or fill the form.
               </DataItem>
               <DataItem title="Web history" collected>
                 Page URLs for tabs you ask the Extension to process (job boards, employer career
@@ -184,15 +184,13 @@ export default function PrivacyPolicyPage() {
                 sites you visit.
               </DataItem>
               <DataItem title="User activity" collected>
-                Application records (status such as applying or applied), bot-apply progress logs
-                stored locally in the Extension, and product settings you save (for example keyword
+                Application records (status such as applying or applied), batch-apply progress stored
+                locally in the Extension, and product settings you save (for example keyword
                 highlight lists).
               </DataItem>
               <DataItem title="Personal communications" collected>
                 Cover letters and application question text. If you use the ChatGPT feature, prompts
-                and answers are processed in your ChatGPT session in the browser. If a mailbox is
-                connected in the Service, authorized users may view labeled Gmail messages for
-                interview and application follow-up.
+                and answers are processed in your ChatGPT session in the browser.
               </DataItem>
               <DataItem title="Location" collected>
                 Location you enter in a profile (city, state, postal address). We do not collect
@@ -212,8 +210,8 @@ export default function PrivacyPolicyPage() {
 
             <p>
               The Extension also stores some data only on your device in Chrome’s local storage,
-              including keyword lists, UI preferences, batch-apply state, and bot-apply logs. That
-              local data is removed if you uninstall the Extension or clear extension storage.
+              including keyword lists, UI preferences, and batch-apply state. That local data is
+              removed if you uninstall the Extension or clear extension storage.
             </p>
           </Section>
 
@@ -227,22 +225,18 @@ export default function PrivacyPolicyPage() {
               </li>
               <li>
                 Fill employer application forms with your saved profile, resume file, and answers
-                when you start Auto-fill or bot apply.
+                when you start Auto-fill or batch apply.
               </li>
               <li>
                 Route application questions through your ChatGPT session when you enable that
                 feature, then save answers to the application.
-              </li>
-              <li>
-                Classify connected Gmail messages for interview and application follow-up when a
-                mailbox is authorized in the Service.
               </li>
               <li>Provide support, prevent abuse, and keep the Service secure.</li>
             </ul>
             <p>
               The Extension requests broad host access so it can run on employer career sites you
               open. It does not scrape the web in the background. Features that read a page run
-              when you trigger them (including keyboard shortcuts and bot apply you start).
+              when you trigger them (including keyboard shortcuts and batch apply you start).
             </p>
           </Section>
 
@@ -256,8 +250,7 @@ export default function PrivacyPolicyPage() {
               </li>
               <li>
                 <span className="font-medium text-foreground">OpenAI.</span> The Service sends
-                profile and job text to OpenAI to generate application materials, and may send
-                email subject and body text to OpenAI to classify connected mailbox mail.
+                profile and job text to OpenAI to generate application materials.
               </li>
               <li>
                 <span className="font-medium text-foreground">ChatGPT (OpenAI) in your browser.</span>{" "}
@@ -270,10 +263,6 @@ export default function PrivacyPolicyPage() {
                 When you apply, the Extension submits the information you chose to those sites
                 (for example Workday, Greenhouse, Lever, and similar). Those sites have their own
                 privacy policies.
-              </li>
-              <li>
-                <span className="font-medium text-foreground">Google.</span> If Gmail is connected
-                in the Service, we use Google APIs to read and label mail for that mailbox.
               </li>
               <li>
                 <span className="font-medium text-foreground">Infrastructure providers.</span>{" "}
@@ -294,14 +283,10 @@ export default function PrivacyPolicyPage() {
 
           <Section id="limited-use" title="6. Chrome Web Store Limited Use">
             <p>
-              The use of information received from Google APIs will adhere to the Chrome Web Store
-              User Data Policy, including the Limited Use requirements.
-            </p>
-            <p>
-              Google user data obtained through Google APIs is used only to provide or improve the
-              Interviewly mailbox and related job-search features you enable. It is not used for
-              serving advertisements. It is not sold. Human access is limited to cases needed to
-              operate or secure the Service, with your permission, or as required by law.
+              User data collected by the Extension is used only to provide or improve
+              Interviewly’s job-application features. It is not used for serving advertisements. It
+              is not sold. Human access is limited to cases needed to operate or secure the
+              Service, with your permission, or as required by law.
             </p>
           </Section>
 
@@ -354,10 +339,6 @@ export default function PrivacyPolicyPage() {
                   {PRIVACY_CONTACT_EMAIL}
                 </a>
                 . We may need to verify that the request comes from the account holder.
-              </li>
-              <li>
-                Disconnect a Gmail mailbox from the Service to stop Google API access for that
-                mailbox.
               </li>
             </ul>
           </Section>

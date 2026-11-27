@@ -109,16 +109,6 @@ export default function ApplicationDetailPage() {
     }
   };
 
-  const handleToggleBot = async (bot: boolean) => {
-    const prev = application;
-    setApplication((a) => (a ? { ...a, bot } : a));
-    try {
-      await updateApplicationsStatus([id], { bot });
-    } catch {
-      setApplication(prev);
-    }
-  };
-
   const handleDelete = async () => {
     if (!confirm("Delete this application?")) return;
     try {
@@ -156,8 +146,6 @@ export default function ApplicationDetailPage() {
           onStartNewInterview={startNewInterview}
           onDeleteApplication={handleDelete}
           onChangeStatus={isAdmin ? handleChangeStatus : undefined}
-          isAdmin={isAdmin}
-          onToggleBot={isAdmin ? handleToggleBot : undefined}
         />
         <ApplicationTabbedPanels
           application={application}
