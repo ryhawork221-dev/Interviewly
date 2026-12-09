@@ -732,8 +732,12 @@ export default function ApplyBatchSection({ hideQuestions = false }: { hideQuest
 
     setStatus("Opening job tabs…");
     for (const job of list) {
-      const url = job.originalLink || job.link;
-      if (url) await chrome.tabs.create({ url, active: false });
+      const jobrightUrl = job.link.trim();
+      const originalUrl = (job.originalLink || job.link).trim();
+      if (jobrightUrl) await chrome.tabs.create({ url: jobrightUrl, active: false });
+      if (originalUrl && originalUrl !== jobrightUrl) {
+        await chrome.tabs.create({ url: originalUrl, active: false });
+      }
     }
 
     setStatus("Removing previous 1.pdf–5.pdf…");
@@ -748,12 +752,17 @@ export default function ApplyBatchSection({ hideQuestions = false }: { hideQuest
         // Brief gap so the browser does not coalesce/block successive downloads.
         if (i < list.length - 1) await new Promise((r) => setTimeout(r, 250));
       }
+      const tabCount = list.reduce((n, job) => {
+        const jobrightUrl = job.link.trim();
+        const originalUrl = (job.originalLink || job.link).trim();
+        return n + (jobrightUrl ? 1 : 0) + (originalUrl && originalUrl !== jobrightUrl ? 1 : 0);
+      }, 0);
       setStatus(
-        `Opened ${list.length} tab(s) · downloaded ${list.length} resume(s) (${list[0]?.pdfName}–${list[list.length - 1]?.pdfName})`
+        `Opened ${tabCount} tab(s) (jobright + original) · downloaded ${list.length} resume(s) (${list[0]?.pdfName}–${list[list.length - 1]?.pdfName})`
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Resume download failed");
-      setStatus(`Opened ${list.length} tab(s) · resume download failed`);
+      setStatus(`Opened job tabs · resume download failed`);
     }
   }, [loadJobs, profiles, refreshRemainingCounts, downloadResumeAs]);
 
@@ -1158,7 +1167,7 @@ export default function ApplyBatchSection({ hideQuestions = false }: { hideQuest
           {jobs.map((job) => {
             const isSelected = selectedId === job.applicationId;
             const isActing = actingId === job.applicationId;
-            const jobUrl = job.originalLink || job.link;
+            const jobUrl = (job.originalLink || job.link).trim();
             const action = job.action;
             const actionIcon =
               action === "applied" ? (
