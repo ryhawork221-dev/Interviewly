@@ -765,6 +765,12 @@ export interface BotApplicationResumeResult {
     startDate?: string;
     endDate?: string;
     descriptionLines?: string[];
+    positions?: {
+      title?: string;
+      startDate?: string;
+      endDate?: string;
+      descriptionLines?: string[];
+    }[];
   }[];
   education?: {
     degree?: string;

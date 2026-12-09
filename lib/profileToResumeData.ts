@@ -1,17 +1,10 @@
+import {
+  experienceDateSortKey,
+  normalizeExperience,
+  sortPositionsReverseChronological,
+  syncExperienceTitleFromPositions,
+} from "@/lib/experience";
 import type { ResumeData } from "@/types";
-
-/** Parse startDate (e.g. "04/2014", "2014-04", "2014") to a sortable number (YYYYMM). */
-function experienceStartSortKey(startDate: string | undefined): number {
-  if (!startDate || typeof startDate !== "string") return 0;
-  const s = startDate.trim();
-  const mmYYYY = s.match(/^(\d{1,2})\/(\d{4})$/);
-  if (mmYYYY) return Number(mmYYYY[2]) * 100 + Number(mmYYYY[1]);
-  const yyyyMm = s.match(/^(\d{4})-(\d{1,2})$/);
-  if (yyyyMm) return Number(yyyyMm[1]) * 100 + Number(yyyyMm[2]);
-  const yyyy = s.match(/^(\d{4})$/);
-  if (yyyy) return Number(yyyy[1]) * 100;
-  return 0;
-}
 
 /** Validates and normalizes a profile-shaped JSON object into ResumeData. */
 export function profileToResumeData(profile: unknown): ResumeData | null {
@@ -27,8 +20,20 @@ export function profileToResumeData(profile: unknown): ResumeData | null {
     phone: String(info.phone ?? ""),
     linkedin: String(info.linkedin ?? ""),
   };
-  const experience = Array.isArray(p.experience) ? (p.experience as ResumeData["experience"]) : [];
-  experience.sort((a, b) => experienceStartSortKey(b.startDate) - experienceStartSortKey(a.startDate));
+  const experience = (Array.isArray(p.experience) ? p.experience : [])
+    .map((item) => {
+      const exp = normalizeExperience(item);
+      if (exp.positions?.length) {
+        return syncExperienceTitleFromPositions({
+          ...exp,
+          positions: sortPositionsReverseChronological(exp.positions),
+        });
+      }
+      return exp;
+    })
+    .sort(
+      (a, b) => experienceDateSortKey(b.startDate) - experienceDateSortKey(a.startDate)
+    );
   return {
     info: infoObj,
     summary: typeof p.summary === "string" ? p.summary : "",

@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import { sanitizeResumeExperienceForWrite } from "@/lib/experience";
 import type { ProfileData, ResumeData, AssociatedJob } from "@/types";
 
 function openAIClient(envName: "OPENAI_API_KEY_GENERAL"): OpenAI {
@@ -46,5 +47,8 @@ Job:
   if (!parsed.resume || typeof parsed.resume !== "object") {
     throw new Error("OpenAI response missing resume object");
   }
-  return { resume: parsed.resume };
+  const resume = sanitizeResumeExperienceForWrite(
+    parsed.resume as unknown as Record<string, unknown>
+  ) as unknown as ResumeData;
+  return { resume };
 }

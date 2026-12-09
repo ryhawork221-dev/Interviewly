@@ -52,6 +52,12 @@ const RESUME_FIELDS = `
     endDate
     location
     descriptionLines
+    positions {
+      title
+      startDate
+      endDate
+      descriptionLines
+    }
   }
   certifications {
     name

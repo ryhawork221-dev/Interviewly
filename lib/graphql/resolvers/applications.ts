@@ -1,6 +1,7 @@
 import { ObjectId, type Document, type WithId } from "mongodb";
 import { collections } from "@/lib/db";
 import { serializeApplication } from "@/lib/applicationJson";
+import { sanitizeResumeExperienceForWrite } from "@/lib/experience";
 import { resolveTemplateIdForProfile } from "@/lib/resolveApplicationTemplate";
 import {
   APPLICATION_STATUSES,
@@ -14,6 +15,16 @@ import {
 import type { GraphQLContext } from "../context";
 import { badRequest, forbidden, notFound } from "../errors";
 import { requireAuth } from "../middleware";
+
+function sanitizeResumeInput(resume: unknown): ResumeData {
+  try {
+    return sanitizeResumeExperienceForWrite(
+      resume as Record<string, unknown>
+    ) as unknown as ResumeData;
+  } catch (e) {
+    throw badRequest(e instanceof Error ? e.message : "Invalid resume experience");
+  }
+}
 
 const APPLICATION_STATUS_SET = new Set<string>(APPLICATION_STATUSES);
 
@@ -289,6 +300,7 @@ export const applicationMutationResolvers = {
       }
       if (!profileId || !ObjectId.isValid(profileId)) throw badRequest("Valid profile is required");
       if (!resume || typeof resume !== "object") throw badRequest("Resume (JSON object) is required");
+      const sanitizedResume = sanitizeResumeInput(resume);
       const profileOid = new ObjectId(profileId);
       const { profileIds } = await loadAppAccess(ctx);
       if (!ctx.isAdmin && !profileIds.some((id) => id.toString() === profileId)) {
@@ -312,7 +324,7 @@ export const applicationMutationResolvers = {
       const appDoc: Record<string, unknown> = {
         associatedProfile: profileOid,
         associatedJob: job,
-        resume,
+        resume: sanitizedResume,
         status: nextStatus,
         bot: false,
         createdAt: now,
@@ -391,7 +403,7 @@ export const applicationMutationResolvers = {
           link: (link ?? "").trim(),
           originalLink: (originalLink ?? link ?? "").trim() || undefined,
         };
-        update.resume = resume;
+        update.resume = sanitizeResumeInput(resume);
       }
 
       if (bot !== undefined) {

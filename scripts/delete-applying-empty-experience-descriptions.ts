@@ -27,12 +27,28 @@ type ExperienceRow = {
   title?: unknown;
   company?: unknown;
   descriptionLines?: unknown;
+  positions?: unknown;
 };
 
-function isEmptyDescriptionLines(exp: ExperienceRow): boolean {
-  const lines = exp.descriptionLines;
+function isEmptyLines(lines: unknown): boolean {
   if (!Array.isArray(lines) || lines.length === 0) return true;
   return lines.every((line) => typeof line !== "string" || !line.trim());
+}
+
+function hasValidPosition(exp: ExperienceRow): boolean {
+  if (!Array.isArray(exp.positions) || exp.positions.length === 0) return false;
+  return exp.positions.some((pos) => {
+    if (!pos || typeof pos !== "object") return false;
+    const row = pos as { title?: unknown; descriptionLines?: unknown };
+    const title = typeof row.title === "string" ? row.title.trim() : "";
+    return Boolean(title) && !isEmptyLines(row.descriptionLines);
+  });
+}
+
+/** Empty when neither company-level descriptionLines nor a valid nested position exists. */
+function isEmptyDescriptionLines(exp: ExperienceRow): boolean {
+  if (hasValidPosition(exp)) return false;
+  return isEmptyLines(exp.descriptionLines);
 }
 
 function emptyExperienceLabels(experience: ExperienceRow[]): string[] {

@@ -48,14 +48,31 @@ export function resumeDataToPlainText(resume: ResumeData): string {
     lines.push("");
     lines.push("PROFESSIONAL EXPERIENCE");
     for (const x of resume.experience) {
-      if (x.title?.trim()) lines.push(x.title.trim());
-      const dates = [x.startDate, x.endDate].filter((d) => d?.trim()).join(" – ");
-      const loc = (x.location ?? "").trim();
-      const meta = [dates, loc].filter(Boolean).join(" | ");
-      if (meta) lines.push(meta);
-      if (x.company?.trim()) lines.push(x.company.trim());
-      for (const d of x.descriptionLines ?? []) {
-        if (d?.trim()) lines.push(d.trim());
+      const positions = x.positions?.length ? x.positions : null;
+      if (positions) {
+        if (x.company?.trim()) lines.push(x.company.trim());
+        const dates = [x.startDate, x.endDate].filter((d) => d?.trim()).join(" – ");
+        const loc = (x.location ?? "").trim();
+        const meta = [dates, loc].filter(Boolean).join(" · ");
+        if (meta) lines.push(meta);
+        for (const pos of positions) {
+          if (pos.title?.trim()) lines.push(pos.title.trim());
+          const posDates = [pos.startDate, pos.endDate].filter((d) => d?.trim()).join(" – ");
+          if (posDates) lines.push(posDates);
+          for (const d of pos.descriptionLines ?? []) {
+            if (d?.trim()) lines.push(d.trim());
+          }
+        }
+      } else {
+        if (x.title?.trim()) lines.push(x.title.trim());
+        const dates = [x.startDate, x.endDate].filter((d) => d?.trim()).join(" – ");
+        const loc = (x.location ?? "").trim();
+        const meta = [dates, loc].filter(Boolean).join(" | ");
+        if (meta) lines.push(meta);
+        if (x.company?.trim()) lines.push(x.company.trim());
+        for (const d of x.descriptionLines ?? []) {
+          if (d?.trim()) lines.push(d.trim());
+        }
       }
       lines.push("");
     }

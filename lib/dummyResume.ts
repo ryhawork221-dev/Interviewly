@@ -235,6 +235,47 @@ export const DUMMY_RESUME: ResumeTemplateData = {
       ]
     },
     {
+      "title": "Software Engineering Manager",
+      "company": "X, The Moonshot Factory",
+      "location": "Mountain View, California",
+      "startDate": "05/2010",
+      "endDate": "04/2019",
+      "positions": [
+        {
+          "title": "Software Engineering Manager",
+          "startDate": "01/2016",
+          "endDate": "04/2019",
+          "descriptionLines": [
+            "Led multidisciplinary engineering teams and owned platform architecture."
+          ]
+        },
+        {
+          "title": "Senior Software Engineer",
+          "startDate": "03/2014",
+          "endDate": "01/2016",
+          "descriptionLines": [
+            "Designed computer vision systems and production backend services."
+          ]
+        },
+        {
+          "title": "Software Engineer",
+          "startDate": "01/2011",
+          "endDate": "03/2014",
+          "descriptionLines": [
+            "Built full-stack applications, APIs, and data pipelines."
+          ]
+        },
+        {
+          "title": "Software Engineer Intern",
+          "startDate": "05/2010",
+          "endDate": "12/2010",
+          "descriptionLines": [
+            "Developed and tested application components and engineering prototypes."
+          ]
+        }
+      ]
+    },
+    {
       "title": "Software Engineer",
       "company": "GE Aviation",
       "location": "Manhattan, KS",

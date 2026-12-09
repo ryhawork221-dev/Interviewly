@@ -144,7 +144,8 @@ body {
 }
 
 .description-list li,
-.bullet-list li {
+.bullet-list li,
+.position-item {
   break-inside: avoid;
   page-break-inside: avoid;
   orphans: 2;

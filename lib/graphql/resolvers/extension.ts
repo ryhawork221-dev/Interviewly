@@ -1,6 +1,7 @@
 import { ObjectId } from "mongodb";
 import { collections } from "@/lib/db";
 import { loadGlobalBannedCompanySet, normalizeCompanyName } from "@/lib/bannedCompanies";
+import { sanitizeResumeExperienceForWrite } from "@/lib/experience";
 import { resolveTemplateIdForProfile } from "@/lib/resolveApplicationTemplate";
 import {
   findBestMatchingPendingJob,
@@ -361,7 +362,12 @@ export const extensionMutationResolvers = {
       if (!isObject(resumeRaw.info)) {
         throw badRequest("resume.info is required");
       }
-      const resume = args.input.resume as unknown as ResumeData;
+      let resume: ResumeData;
+      try {
+        resume = sanitizeResumeExperienceForWrite(resumeRaw) as unknown as ResumeData;
+      } catch (e) {
+        throw badRequest(e instanceof Error ? e.message : "Invalid resume experience");
+      }
 
       const userId = await requireUserId(ctx);
       const match = await findBestMatchingPendingJob(

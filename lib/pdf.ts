@@ -13,7 +13,7 @@ const SUBTITLE_SIZE = 10;
 function getExpDescription(exp: ExperienceItem & { description?: string }): string {
   const d = (exp as { description?: string }).description;
   if (typeof d === "string" && d.trim()) return d;
-  const lines = (exp as { descriptionLines?: string[] }).descriptionLines;
+  const lines = exp.descriptionLines;
   return Array.isArray(lines) ? lines.join("\n") : "";
 }
 
@@ -127,16 +127,31 @@ export async function generateResumePdfFromData(resume: ResumeData, filename: st
     }
   }
 
-  // Experience (subcategory = each job)
+  // Experience (subcategory = each job / nested position)
   if (resume.experience?.length) {
     addSectionTitle("Experience");
     for (const exp of resume.experience) {
-      ensureSpace(LINE_HEIGHT_MM * 3);
-      const jobTitle = `${exp.title}${exp.company ? ` — ${exp.company}` : ""}`;
-      addSubSectionTitle(jobTitle);
-      const meta = [exp.location, exp.startDate, exp.endDate].filter(Boolean).join(" | ");
-      if (meta) addParagraph(meta, { fontSize: 9 });
-      addParagraph(getExpDescription(exp));
+      const positions = exp.positions?.length ? exp.positions : null;
+      if (positions) {
+        ensureSpace(LINE_HEIGHT_MM * 3);
+        addSubSectionTitle(exp.company || exp.title);
+        const meta = [exp.startDate, exp.endDate, exp.location].filter(Boolean).join(" · ");
+        if (meta) addParagraph(meta, { fontSize: 9 });
+        for (const pos of positions) {
+          ensureSpace(LINE_HEIGHT_MM * 2.5);
+          addSubSectionTitle(pos.title);
+          const posMeta = [pos.startDate, pos.endDate].filter(Boolean).join(" – ");
+          if (posMeta) addParagraph(posMeta, { fontSize: 9 });
+          addParagraph((pos.descriptionLines ?? []).join("\n"));
+        }
+      } else {
+        ensureSpace(LINE_HEIGHT_MM * 3);
+        const jobTitle = `${exp.title}${exp.company ? ` — ${exp.company}` : ""}`;
+        addSubSectionTitle(jobTitle);
+        const meta = [exp.location, exp.startDate, exp.endDate].filter(Boolean).join(" | ");
+        if (meta) addParagraph(meta, { fontSize: 9 });
+        addParagraph(getExpDescription(exp));
+      }
     }
   }
 

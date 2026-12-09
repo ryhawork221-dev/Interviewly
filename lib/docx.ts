@@ -86,22 +86,53 @@ export async function downloadResumeAsDocx(resume: ResumeData, filename: string)
       })
     );
     for (const exp of resume.experience) {
-      children.push(
-        new Paragraph({
-          children: [
-            new TextRun({ text: `${exp.title} — ${exp.company}`, bold: true }),
-          ],
-          spacing: { after: 40 },
-        }),
-        new Paragraph({
-          text: `${exp.location || ""} | ${exp.startDate} – ${exp.endDate}`,
-          spacing: { after: 40 },
-        }),
-        new Paragraph({
-          text: (exp.descriptionLines ?? []).join("\n") || "",
-          spacing: { after: 120 },
-        })
-      );
+      const positions = exp.positions?.length ? exp.positions : null;
+      if (positions) {
+        children.push(
+          new Paragraph({
+            children: [new TextRun({ text: exp.company, bold: true })],
+            spacing: { after: 40 },
+          }),
+          new Paragraph({
+            text: `${exp.startDate} – ${exp.endDate}${exp.location ? ` · ${exp.location}` : ""}`,
+            spacing: { after: 60 },
+          })
+        );
+        for (const pos of positions) {
+          children.push(
+            new Paragraph({
+              children: [new TextRun({ text: pos.title, bold: true })],
+              spacing: { before: 40, after: 20 },
+            }),
+            new Paragraph({
+              text: `${pos.startDate} – ${pos.endDate}`,
+              spacing: { after: 40 },
+            }),
+            new Paragraph({
+              text: (pos.descriptionLines ?? []).join("\n") || "",
+              spacing: { after: 80 },
+            })
+          );
+        }
+        children.push(new Paragraph({ text: "", spacing: { after: 40 } }));
+      } else {
+        children.push(
+          new Paragraph({
+            children: [
+              new TextRun({ text: `${exp.title} — ${exp.company}`, bold: true }),
+            ],
+            spacing: { after: 40 },
+          }),
+          new Paragraph({
+            text: `${exp.location || ""} | ${exp.startDate} – ${exp.endDate}`,
+            spacing: { after: 40 },
+          }),
+          new Paragraph({
+            text: (exp.descriptionLines ?? []).join("\n") || "",
+            spacing: { after: 120 },
+          })
+        );
+      }
     }
   }
 

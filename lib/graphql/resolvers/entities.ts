@@ -5,12 +5,22 @@ import {
   normalizeProfileDetail,
   randomProfileColor,
 } from "@/lib/profileJson";
+import { sanitizeResumeExperienceForWrite } from "@/lib/experience";
 import { ObjectId, type Document, type WithId } from "mongodb";
 import { collections } from "@/lib/db";
 import type { GraphQLContext } from "../context";
 import { badRequest, notFound } from "../errors";
 import { requireAdmin } from "../middleware";
 import { isBidderRole, normalizeUserRole } from "@/lib/userRole";
+
+function sanitizeProfileInput(profile: unknown): unknown {
+  if (profile == null || typeof profile !== "object") return profile;
+  try {
+    return sanitizeResumeExperienceForWrite(profile as Record<string, unknown>);
+  } catch (e) {
+    throw badRequest(e instanceof Error ? e.message : "Invalid profile experience");
+  }
+}
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -130,15 +140,19 @@ export const entityMutationResolvers = {
       const now = new Date();
       const detail = normalizeProfileDetail(args.detail ?? {});
       if (!detail.color) detail.color = randomProfileColor();
+      const profilePayload =
+        args.profile === undefined
+          ? {
+              info: { name: "", title: "", location: "", email: "", phone: "", linkedin: "" },
+              summary: "",
+              skills: [],
+              education: [],
+              experience: [],
+              certifications: [],
+            }
+          : sanitizeProfileInput(args.profile);
       const doc: Record<string, unknown> = {
-        profile: args.profile ?? {
-          info: { name: "", title: "", location: "", email: "", phone: "", linkedin: "" },
-          summary: "",
-          skills: [],
-          education: [],
-          experience: [],
-          certifications: [],
-        },
+        profile: profilePayload,
         detail,
         detailLink: normalizeDetailLink(args.detailLink),
         createdAt: now,
@@ -172,7 +186,7 @@ export const entityMutationResolvers = {
       }
       const $set: Record<string, unknown> = { updatedAt: new Date() };
       const $unset: Record<string, ""> = {};
-      if (hasProfile) $set.profile = args.profile;
+      if (hasProfile) $set.profile = sanitizeProfileInput(args.profile);
       if (hasDetail) {
         $set.detail = normalizeProfileDetail(args.detail);
       }

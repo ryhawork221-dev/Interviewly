@@ -30,6 +30,13 @@ const DEFAULT_HTML = `<!DOCTYPE html>
     .skill-category { font-weight: bold; }
     ul { margin: 6px 0 0 18px; }
     .meta { font-size: 13px; color: #666; }
+    .experience-item.has-positions h3.company { margin-bottom: 2px; }
+    .position-list { margin: 8px 0 0; padding: 0 0 0 14px; border-left: 2px solid #ddd; list-style: none; }
+    .position-item { position: relative; margin: 0 0 12px; padding-left: 12px; }
+    .position-item::before { content: ""; position: absolute; left: -18px; top: 6px; width: 8px; height: 8px; border-radius: 50%; background: #bbb; }
+    .position-item h4 { margin: 0 0 2px; font-size: 14px; }
+    .description-list { margin: 4px 0 0; padding-left: 18px; }
+    .description-list li { margin-bottom: 2px; }
   </style>
 </head>
 <body>
@@ -60,10 +67,30 @@ const DEFAULT_HTML = `<!DOCTYPE html>
     <section>
       <div class="section-title">Experience</div>
       {{#each experience}}
-      <div class="experience-item">
+      <div class="experience-item{{#if hasPositions}} has-positions{{/if}}">
+        {{#if hasPositions}}
+        <h3 class="company">{{company}}</h3>
+        <div class="meta">{{startDate}} – {{endDate}}{{#if location}} · {{location}}{{/if}}</div>
+        <ul class="position-list">
+          {{#each positions}}
+          <li class="position-item">
+            <h4>{{title}}</h4>
+            <div class="meta">{{startDate}} – {{endDate}}</div>
+            {{#if descriptionLines}}
+            <ul class="description-list">{{#each descriptionLines}}<li>{{this}}</li>{{/each}}</ul>
+            {{/if}}
+          </li>
+          {{/each}}
+        </ul>
+        {{else}}
         <h3>{{title}} — {{company}}</h3>
         <div class="meta">{{location}} | {{startDate}} – {{endDate}}</div>
+        {{#if descriptionLines}}
+        <ul class="description-list">{{#each descriptionLines}}<li>{{this}}</li>{{/each}}</ul>
+        {{else}}
         <p class="experience-description">{{description}}</p>
+        {{/if}}
+        {{/if}}
       </div>
       {{/each}}
     </section>

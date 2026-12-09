@@ -23,6 +23,13 @@ const DEFAULT_TEMPLATE = `<!DOCTYPE html>
     section { margin-top: 32px; }
     .section-title { font-size: 16px; font-weight: bold; border-bottom: 1px solid #ddd; padding-bottom: 4px; margin-bottom: 12px; text-transform: uppercase; }
     .summary, .experience-description, .education-summary, .certification-summary { white-space: pre-line; font-size: 14px; }
+    .experience-item.has-positions h3.company { margin-bottom: 2px; }
+    .position-list { margin: 8px 0 0; padding: 0 0 0 14px; border-left: 2px solid #ddd; list-style: none; }
+    .position-item { position: relative; margin: 0 0 12px; padding-left: 12px; }
+    .position-item::before { content: ""; position: absolute; left: -18px; top: 6px; width: 8px; height: 8px; border-radius: 50%; background: #bbb; }
+    .position-item h4 { margin: 0 0 2px; font-size: 14px; }
+    .description-list { margin: 4px 0 0; padding-left: 18px; }
+    .description-list li { margin-bottom: 2px; }
     .skill-category { font-weight: bold; }
     ul { margin: 6px 0 0 18px; }
     .meta { font-size: 13px; color: #666; }
@@ -56,10 +63,30 @@ const DEFAULT_TEMPLATE = `<!DOCTYPE html>
     <section>
       <div class="section-title">Experience</div>
       {{#each experience}}
-      <div class="experience-item">
+      <div class="experience-item{{#if hasPositions}} has-positions{{/if}}">
+        {{#if hasPositions}}
+        <h3 class="company">{{company}}</h3>
+        <div class="meta">{{startDate}} – {{endDate}}{{#if location}} · {{location}}{{/if}}</div>
+        <ul class="position-list">
+          {{#each positions}}
+          <li class="position-item">
+            <h4>{{title}}</h4>
+            <div class="meta">{{startDate}} – {{endDate}}</div>
+            {{#if descriptionLines}}
+            <ul class="description-list">{{#each descriptionLines}}<li>{{this}}</li>{{/each}}</ul>
+            {{/if}}
+          </li>
+          {{/each}}
+        </ul>
+        {{else}}
         <h3>{{title}} — {{company}}</h3>
         <div class="meta">{{location}} | {{startDate}} – {{endDate}}</div>
+        {{#if descriptionLines}}
+        <ul class="description-list">{{#each descriptionLines}}<li>{{this}}</li>{{/each}}</ul>
+        {{else}}
         <p class="experience-description">{{description}}</p>
+        {{/if}}
+        {{/if}}
       </div>
       {{/each}}
     </section>
@@ -94,6 +121,13 @@ const DEFAULT_TEMPLATE = `<!DOCTYPE html>
 `;
 
 const DEFAULT_PROMPT = `You are an expert resume writer. Given a candidate's profile and a job description, generate a tailored resume as JSON with keys: info, summary, skills, education, experience, certifications. Highlight relevant experience and skills for the job.
+
+Experience items support two shapes:
+1) Single-position: { title, company, location, startDate, endDate, descriptionLines: string[] }
+2) Multi-position at one company: { title, company, location, startDate, endDate, positions: [{ title, startDate, endDate, descriptionLines }] }
+  - Use positions (not company-level descriptionLines) when the candidate held multiple roles at the same company.
+  - Parent title must match the most recent position title; parent startDate/endDate cover the full tenure.
+  - Sort positions reverse-chronologically (most recent first). endDate may be "Present".
 
 Respond with valid JSON only: { "resume": ResumeData }`;
 
@@ -166,7 +200,50 @@ async function seed() {
               location: "San Francisco, CA",
               startDate: "2020",
               endDate: "Present",
-              description: "Led frontend team. Built scalable web apps.",
+              descriptionLines: [
+                "Led frontend team. Built scalable web apps.",
+              ],
+            },
+            {
+              title: "Software Engineering Manager",
+              company: "X, The Moonshot Factory",
+              location: "Mountain View, California",
+              startDate: "05/2010",
+              endDate: "04/2019",
+              positions: [
+                {
+                  title: "Software Engineering Manager",
+                  startDate: "01/2016",
+                  endDate: "04/2019",
+                  descriptionLines: [
+                    "Led multidisciplinary engineering teams and owned platform architecture.",
+                  ],
+                },
+                {
+                  title: "Senior Software Engineer",
+                  startDate: "03/2014",
+                  endDate: "01/2016",
+                  descriptionLines: [
+                    "Designed computer vision systems and production backend services.",
+                  ],
+                },
+                {
+                  title: "Software Engineer",
+                  startDate: "01/2011",
+                  endDate: "03/2014",
+                  descriptionLines: [
+                    "Built full-stack applications, APIs, and data pipelines.",
+                  ],
+                },
+                {
+                  title: "Software Engineer Intern",
+                  startDate: "05/2010",
+                  endDate: "12/2010",
+                  descriptionLines: [
+                    "Developed and tested application components and engineering prototypes.",
+                  ],
+                },
+              ],
             },
           ],
           certifications: [

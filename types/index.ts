@@ -26,13 +26,30 @@ export interface EducationItem {
   summary: string;
 }
 
+/** Nested role under a company Experience (multi-position tenure). */
+export interface ExperiencePosition {
+  title: string;
+  startDate: string;
+  endDate: string;
+  descriptionLines: string[];
+}
+
+/**
+ * Work experience at a company.
+ * Single-position: use company-level descriptionLines (no positions).
+ * Multi-position: use positions[]; omit company-level descriptionLines.
+ * Parent title should match the most recent position when positions are present.
+ */
 export interface ExperienceItem {
   title: string;
   company: string;
   location: string;
   startDate: string;
   endDate: string;
-  descriptionLines: string[];
+  /** Present for single-position experiences; omit when using positions. */
+  descriptionLines?: string[];
+  /** Nested roles at the same company (reverse-chronological preferred). */
+  positions?: ExperiencePosition[];
 }
 
 export interface CertificationItem {

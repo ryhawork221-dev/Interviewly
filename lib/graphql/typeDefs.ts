@@ -40,13 +40,23 @@ export const typeDefs = /* GraphQL */ `
     endDate: String!
   }
 
+  type ExperiencePosition {
+    title: String!
+    startDate: String!
+    endDate: String!
+    descriptionLines: [String!]!
+  }
+
   type Experience {
     title: String!
     company: String!
     startDate: String!
     endDate: String!
     location: String!
-    descriptionLines: [String!]!
+    """Single-position bullet lines. Null/omitted when nested positions are used."""
+    descriptionLines: [String!]
+    """Nested roles at the same company. Prefer over company-level descriptionLines."""
+    positions: [ExperiencePosition!]
   }
 
   type Certification {

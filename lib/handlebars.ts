@@ -1,4 +1,5 @@
 import Handlebars from "handlebars";
+import { prepareExperiencesForTemplate } from "@/lib/experience";
 import type { ResumeTemplateData } from "@/types";
 
 export function compileResumeTemplate(template: string, data: ResumeTemplateData): string {
@@ -6,13 +7,15 @@ export function compileResumeTemplate(template: string, data: ResumeTemplateData
   return compiled(data);
 }
 
-// Build data for template - omit empty sections
+// Build data for template - omit empty sections; enrich experience for single + multi-position
 export function buildResumeTemplateData(resume: ResumeTemplateData): ResumeTemplateData {
   const out: ResumeTemplateData = { info: resume.info };
   if (resume.summary?.trim()) out.summary = resume.summary;
   if (resume.skills?.length) out.skills = resume.skills;
   if (resume.education?.length) out.education = resume.education;
-  if (resume.experience?.length) out.experience = resume.experience;
+  if (resume.experience?.length) {
+    out.experience = prepareExperiencesForTemplate(resume.experience) as ResumeTemplateData["experience"];
+  }
   if (resume.projects?.length) out.projects = resume.projects;
   if (resume.certifications?.length) out.certifications = resume.certifications;
   return out;

@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import Handlebars from "handlebars";
+import { prepareExperiencesForTemplate } from "@/lib/experience";
 import { cn } from "@/lib/utils";
 import type { ResumeTemplateData } from "@/types";
 
@@ -10,7 +11,9 @@ function buildResumeTemplateData(resume: ResumeTemplateData): ResumeTemplateData
   if (resume.summary?.trim()) out.summary = resume.summary;
   if (resume.skills?.length) out.skills = resume.skills;
   if (resume.education?.length) out.education = resume.education;
-  if (resume.experience?.length) out.experience = resume.experience;
+  if (resume.experience?.length) {
+    out.experience = prepareExperiencesForTemplate(resume.experience) as ResumeTemplateData["experience"];
+  }
   if (resume.projects?.length) out.projects = resume.projects;
   if (resume.certifications?.length) out.certifications = resume.certifications;
   return out;

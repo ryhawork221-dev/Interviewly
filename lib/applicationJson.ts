@@ -1,4 +1,5 @@
 import type { Document, ObjectId, WithId } from "mongodb";
+import { normalizeExperience } from "@/lib/experience";
 
 function toIso(d: unknown): string {
   if (d instanceof Date) return d.toISOString();
@@ -53,20 +54,6 @@ function normalizeEducation(item: unknown) {
   };
 }
 
-function normalizeExperience(item: unknown) {
-  const row = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
-  return {
-    title: str(row.title),
-    company: str(row.company),
-    startDate: str(row.startDate),
-    endDate: str(row.endDate),
-    location: str(row.location),
-    descriptionLines: Array.isArray(row.descriptionLines)
-      ? row.descriptionLines.map((line) => str(line))
-      : [],
-  };
-}
-
 function normalizeCertification(item: unknown) {
   const row = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
   return {
@@ -83,7 +70,20 @@ export function normalizeResumeBody(resume: unknown) {
     summary: str(r.summary),
     skills: Array.isArray(r.skills) ? r.skills.map(normalizeSkillCategory) : [],
     education: Array.isArray(r.education) ? r.education.map(normalizeEducation) : [],
-    experience: Array.isArray(r.experience) ? r.experience.map(normalizeExperience) : [],
+    experience: Array.isArray(r.experience)
+      ? r.experience.map((item) => {
+          const exp = normalizeExperience(item);
+          return {
+            title: exp.title,
+            company: exp.company,
+            startDate: exp.startDate,
+            endDate: exp.endDate,
+            location: exp.location,
+            descriptionLines: exp.descriptionLines ?? null,
+            positions: exp.positions ?? null,
+          };
+        })
+      : [],
     certifications: Array.isArray(r.certifications)
       ? r.certifications.map(normalizeCertification)
       : [],
